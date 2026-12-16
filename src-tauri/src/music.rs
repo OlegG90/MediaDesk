@@ -1,7 +1,8 @@
-//! Music metadata through lofty: tags and audio properties.
+//! Music metadata through lofty: tags, tag editing, and template renames.
 
+use crate::library::Entry;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,8 +18,29 @@ pub struct MusicInfo {
     pub bit_rate: Option<u32>,
 }
 
+/// The tag fields the window may edit; `None` leaves a field alone.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagEdit {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub track: Option<u32>,
+    pub lyrics: Option<String>,
+}
+
+/// One file's proposed rename, as the preview shows it.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameItem {
+    pub key: String,
+    pub old_name: String,
+    pub new_name: String,
+}
+
 /// Reads a file's tags and encoding properties with lofty.
-pub fn probe(path: &Path) -> Result<MusicInfo, String> {    use lofty::prelude::*;
+pub fn probe(path: &Path) -> Result<MusicInfo, String> {
+    use lofty::prelude::*;
     use lofty::tag::ItemKey;
 
     let tagged = lofty::read_from_path(path).map_err(|e| e.to_string())?;
@@ -35,17 +57,6 @@ pub fn probe(path: &Path) -> Result<MusicInfo, String> {    use lofty::prelude::
         channels: properties.channels(),
         bit_rate: properties.audio_bitrate(),
     })
-}
-
-/// The tag fields the window may edit; `None` leaves a field alone.
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TagEdit {
-    pub title: Option<String>,
-    pub artist: Option<String>,
-    pub album: Option<String>,
-    pub track: Option<u32>,
-    pub lyrics: Option<String>,
 }
 
 /// Writes the given fields to the file's primary tag.
@@ -73,9 +84,75 @@ pub fn set_tags(path: &Path, edit: &TagEdit) -> Result<(), String> {
     tagged.save_to_path(path, lofty::config::WriteOptions::default()).map_err(|e| e.to_string())
 }
 
+/// Replaces the template placeholders with tag values.
+pub fn substitute(template: &str, artist: &str, album: &str, title: &str, track: &str) -> String {
+    template
+        .replace("%artist%", artist)
+        .replace("%album%", album)
+        .replace("%title%", title)
+        .replace("%track%", track)
+}
+
+/// Replaces characters a Windows file name cannot contain.
+pub fn sanitize(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c => c,
+        })
+        .collect();
+    cleaned.trim().to_string()
+}
+
+/// The new stem for a file, from its tags and a template.
+pub fn rename_stem(path: &Path, template: &str) -> Result<String, String> {
+    use lofty::prelude::*;
+
+    let tagged = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+    let tag = tagged.primary_tag();
+    let artist = tag.and_then(|t| t.artist()).map(|s| s.into_owned()).unwrap_or_default();
+    let album = tag.and_then(|t| t.album()).map(|s| s.into_owned()).unwrap_or_default();
+    let title = tag.and_then(|t| t.title()).map(|s| s.into_owned()).unwrap_or_default();
+    let track = tag.and_then(|t| t.track()).map(|n| format!("{n:02}")).unwrap_or_default();
+    Ok(sanitize(&substitute(template, &artist, &album, &title, &track)))
+}
+
+/// The new file name for `path`, or `None` when it would be unchanged.
+pub fn rename_name(path: &Path, template: &str) -> Result<Option<String>, String> {
+    let stem = rename_stem(path, template)?;
+    let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    let new_name = if ext.is_empty() { stem } else { format!("{stem}.{ext}") };
+    let old_name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok((new_name != old_name).then_some(new_name))
+}
+
+/// Renames files by the template, skipping collisions; returns a note per skip.
+pub fn apply_renames(entries: &[Entry], template: &str) -> Result<Vec<String>, String> {
+    let mut notes = Vec::new();
+    let mut targets: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    for entry in entries {
+        let Some(new_name) = rename_name(&entry.path, template)? else {
+            continue;
+        };
+        let new_path = entry.path.with_file_name(&new_name);
+        if new_path == entry.path {
+            continue;
+        }
+        if !targets.insert(new_path.clone()) || new_path.exists() {
+            notes.push(format!("{}: skipped, the name is taken", entry.name));
+            continue;
+        }
+        if let Err(e) = std::fs::rename(&entry.path, &new_path) {
+            notes.push(format!("{}: {e}", entry.name));
+        }
+    }
+    Ok(notes)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::probe;
+    use super::*;
     use std::fs;
 
     #[test]
@@ -84,5 +161,17 @@ mod tests {
         let path = dir.path().join("note.txt");
         fs::write(&path, b"not audio").unwrap();
         assert!(probe(&path).is_err());
+    }
+
+    #[test]
+    fn substitute_replaces_placeholders() {
+        assert_eq!(substitute("%artist% - %title%", "Metallica", "Ride", "Fade", "03"), "Metallica - Fade");
+        assert_eq!(substitute("%track% %title%", "A", "B", "Song", "05"), "05 Song");
+    }
+
+    #[test]
+    fn sanitize_removes_invalid_chars() {
+        assert_eq!(sanitize("a/b\\c:d*e?f\"g<h>i|j"), "a_b_c_d_e_f_g_h_i_j");
+        assert_eq!(sanitize("  spaced  "), "spaced");
     }
 }

@@ -72,6 +72,12 @@ interface TagEdit {
   lyrics?: string
 }
 
+interface RenameItem {
+  key: string
+  oldName: string
+  newName: string
+}
+
 interface Action {
   id: string
   name: string
@@ -150,6 +156,12 @@ const meTrack = document.getElementById('me-track') as HTMLInputElement
 const meLyrics = document.getElementById('me-lyrics') as HTMLTextAreaElement
 const tagEditCancel = document.getElementById('tag-edit-cancel') as HTMLButtonElement
 const musicClose = document.getElementById('music-close') as HTMLButtonElement
+const renameView = document.getElementById('rename-view')!
+const renameForm = document.getElementById('rename-form') as HTMLFormElement
+const renameTemplate = document.getElementById('rename-template') as HTMLInputElement
+const renamePreviewBtn = document.getElementById('rename-preview') as HTMLButtonElement
+const renameList = document.getElementById('rename-list')!
+const renameApplyBtn = document.getElementById('rename-apply') as HTMLButtonElement
 const contextMenu = document.getElementById('context-menu')!
 const ctxOpen = document.getElementById('ctx-open') as HTMLButtonElement
 const ctxDetails = document.getElementById('ctx-details') as HTMLButtonElement
@@ -246,6 +258,7 @@ async function refreshCatalogs(): Promise<void> {
 }
 
 async function refreshSectionSettings(): Promise<void> {
+  renameView.hidden = splitNav(nav)!.media !== 'music'
   await refreshSources()
   await refreshActions()
 }
@@ -553,6 +566,41 @@ async function saveTags(): Promise<void> {
   }
 }
 
+async function previewRename(): Promise<void> {
+  const template = renameTemplate.value.trim()
+  if (!template) return
+  try {
+    const items = await invoke<RenameItem[]>('rename_preview', { mediaType: splitNav(nav)!.media, template })
+    renameList.textContent = ''
+    for (const item of items) {
+      const li = document.createElement('li')
+      li.textContent = `${item.oldName} → ${item.newName}`
+      renameList.appendChild(li)
+    }
+    renameApplyBtn.hidden = items.length === 0
+  } catch (error) {
+    console.error(error)
+  }
+}
+
+async function applyRename(): Promise<void> {
+  const template = renameTemplate.value.trim()
+  if (!template) return
+  try {
+    const notes = await invoke<string[]>('rename_apply', { mediaType: splitNav(nav)!.media, template })
+    await rescan()
+    renameList.textContent = ''
+    renameApplyBtn.hidden = true
+    for (const note of notes) {
+      const li = document.createElement('li')
+      li.textContent = note
+      renameList.appendChild(li)
+    }
+  } catch (error) {
+    console.error(error)
+  }
+}
+
 function hideMusicDetail(): void {
   musicDetail.hidden = true
 }
@@ -653,5 +701,14 @@ musicEdit.addEventListener('submit', (event) => {
   event.preventDefault()
   void saveTags()
 })
+
+renameForm.addEventListener('submit', (event) => {
+  event.preventDefault()
+  void previewRename()
+})
+
+renamePreviewBtn.addEventListener('click', () => void previewRename())
+
+renameApplyBtn.addEventListener('click', () => void applyRename())
 
 show('video:library')

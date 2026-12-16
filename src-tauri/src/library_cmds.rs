@@ -38,6 +38,17 @@ impl Library {
         let cache = self.cache.lock().unwrap();
         cache.resolve(key).map(|e| e.path.clone()).ok_or_else(|| "the file is gone".into())
     }
+
+    /// The full entries of one media type, with their paths.
+    pub(crate) fn entries_of(&self, media_type: MediaType) -> Vec<Entry> {
+        self.cache
+            .lock()
+            .unwrap()
+            .entries
+            .values()
+            .flat_map(|v| v.iter().filter(|e| e.media_type == media_type).cloned())
+            .collect()
+    }
 }
 
 /// The sources, in the order they were added, with their status.

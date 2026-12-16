@@ -391,6 +391,36 @@ button.primary {
   min-width: 180px;
 }
 
+#rename-view h4 {
+  margin: 16px 0 8px;
+}
+
+#rename-form {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+#rename-form input {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-alt);
+  color: var(--fg);
+}
+
+#rename-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+}
+
+#rename-list li {
+  padding: 2px 0;
+  font-family: monospace;
+}
+
 #actions {
   list-style: none;
   padding: 0;

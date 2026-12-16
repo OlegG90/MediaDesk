@@ -39,6 +39,8 @@ pub fn run() {
             video_cmds::open_file,
             music_cmds::music_info,
             music_cmds::set_tags,
+            music_cmds::rename_preview,
+            music_cmds::rename_apply,
             actions_cmds::actions,
             actions_cmds::add_action,
             actions_cmds::remove_action,

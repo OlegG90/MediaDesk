@@ -1,7 +1,8 @@
-//! Music operations: tag metadata.
+//! Music operations: tag metadata and template renames.
 
 use crate::library_cmds::Library;
-use crate::music::{MusicInfo, TagEdit};
+use crate::media::MediaType;
+use crate::music::{MusicInfo, RenameItem, TagEdit};
 use crate::CmdResult;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -10,6 +11,7 @@ use tauri::State;
 use tokio::time::timeout;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+const BULK_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Tag reads, kept in memory so opening the same file again is instant.
 #[derive(Default)]
@@ -56,5 +58,45 @@ pub(crate) async fn set_tags(
         Ok(Ok(Err(message))) => Err(message),
         Ok(Err(_)) => Err("the write crashed".into()),
         Err(_) => Err("the write timed out".into()),
+    }
+}
+
+/// The renames a template would make for one media type's files.
+#[tauri::command(async)]
+pub(crate) async fn rename_preview(
+    library: State<'_, Library>,
+    media_type: MediaType,
+    template: String,
+) -> CmdResult<Vec<RenameItem>> {
+    let entries = library.entries_of(media_type);
+    let handle = tauri::async_runtime::spawn_blocking(move || {
+        let mut items = Vec::new();
+        for entry in entries {
+            if let Some(new_name) = crate::music::rename_name(&entry.path, &template)? {
+                items.push(RenameItem { key: entry.key, old_name: entry.name, new_name });
+            }
+        }
+        Ok::<Vec<RenameItem>, String>(items)
+    });
+    match timeout(BULK_TIMEOUT, handle).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(_)) => Err("the preview crashed".into()),
+        Err(_) => Err("the preview timed out".into()),
+    }
+}
+
+/// Applies the template's renames, skipping collisions; returns the skips.
+#[tauri::command(async)]
+pub(crate) async fn rename_apply(
+    library: State<'_, Library>,
+    media_type: MediaType,
+    template: String,
+) -> CmdResult<Vec<String>> {
+    let entries = library.entries_of(media_type);
+    let handle = tauri::async_runtime::spawn_blocking(move || crate::music::apply_renames(&entries, &template));
+    match timeout(BULK_TIMEOUT, handle).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(_)) => Err("the rename crashed".into()),
+        Err(_) => Err("the rename timed out".into()),
     }
 }

@@ -79,6 +79,15 @@
             <input id="action-args" type="text" placeholder='Args (e.g. --rename "%f")' />
             <button type="submit">Add</button>
           </form>
+          <div id="rename-view" hidden>
+            <h4>Rename by template</h4>
+            <form id="rename-form" autocomplete="off">
+              <input id="rename-template" type="text" placeholder="%artist% - %title%" />
+              <button type="button" id="rename-preview">Preview</button>
+            </form>
+            <ul id="rename-list"></ul>
+            <p><button type="button" id="rename-apply" class="primary" hidden>Apply</button></p>
+          </div>
         </section>
         <section id="settings-view" hidden>
           <h3>System</h3>
