@@ -38,6 +38,7 @@ pub fn run() {
             video_cmds::video_info,
             video_cmds::open_file,
             music_cmds::music_info,
+            music_cmds::set_tags,
             actions_cmds::actions,
             actions_cmds::add_action,
             actions_cmds::remove_action,

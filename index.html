@@ -71,7 +71,14 @@
           <section id="music-detail" hidden>
             <h3 id="music-detail-title"></h3>
             <dl id="music-detail-rows"></dl>
-            <p id="music-detail-lyrics" class="muted"></p>
+            <form id="music-edit" autocomplete="off">
+              <label>Title <input id="me-title" type="text" /></label>
+              <label>Artist <input id="me-artist" type="text" /></label>
+              <label>Album <input id="me-album" type="text" /></label>
+              <label>Track <input id="me-track" type="number" /></label>
+              <label class="stack">Lyrics <textarea id="me-lyrics" rows="4"></textarea></label>
+              <p><button type="submit" class="primary">Save tags</button></p>
+            </form>
             <p>
               <button type="button" id="music-close">Close</button>
             </p>
