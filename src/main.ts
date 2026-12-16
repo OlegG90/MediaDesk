@@ -2,6 +2,14 @@ import { invoke } from '@tauri-apps/api/core'
 import { formatDuration, formatSize } from './format'
 
 type MediaType = 'video' | 'books' | 'music'
+type NavId =
+  | 'video'
+  | 'books'
+  | 'music'
+  | 'settings:video'
+  | 'settings:books'
+  | 'settings:music'
+  | 'settings:system'
 
 interface Status {
   state: 'unknown' | 'available' | 'unavailable'
@@ -48,25 +56,46 @@ interface VideoInfo {
   streams: StreamInfo[]
 }
 
-const SECTIONS: { type: MediaType; label: string }[] = [
-  { type: 'video', label: 'Video' },
-  { type: 'books', label: 'Books' },
-  { type: 'music', label: 'Music' },
-]
+const NAV_LABELS: Record<NavId, string> = {
+  video: 'Video',
+  books: 'Books',
+  music: 'Music',
+  'settings:video': 'Video',
+  'settings:books': 'Books',
+  'settings:music': 'Music',
+  'settings:system': 'System',
+}
 
-let current: MediaType = 'video'
-let view: 'library' | 'settings' = 'library'
+const LIBRARY_NAVS: NavId[] = ['video', 'books', 'music']
+
+function mediaOf(nav: NavId): MediaType | null {
+  switch (nav) {
+    case 'video':
+    case 'settings:video':
+      return 'video'
+    case 'books':
+    case 'settings:books':
+      return 'books'
+    case 'music':
+    case 'settings:music':
+      return 'music'
+    default:
+      return null
+  }
+}
+
+let nav: NavId = 'video'
 let openEntry: Entry | null = null
 
-const sectionsEl = document.getElementById('sections')!
-const settingsNav = document.getElementById('settings-nav') as HTMLButtonElement
-const contentHead = document.getElementById('content-head')!
-const addForm = document.getElementById('add-source') as HTMLFormElement
-const addPath = document.getElementById('add-path') as HTMLInputElement
-const sourcesEl = document.getElementById('sources')!
-const entriesEl = document.getElementById('entries')!
-const rescanEl = document.getElementById('rescan')!
+const libraryView = document.getElementById('library-view')!
+const sourcesView = document.getElementById('sources-view')!
 const settingsView = document.getElementById('settings-view')!
+const contentHead = document.getElementById('content-head')!
+const entriesEl = document.getElementById('entries')!
+const sourcesEl = document.getElementById('sources')!
+const sourcesTitle = document.getElementById('sources-title')!
+const addFolderEl = document.getElementById('add-folder') as HTMLButtonElement
+const rescanEl = document.getElementById('rescan') as HTMLButtonElement
 const setTrayEl = document.getElementById('set-tray') as HTMLInputElement
 const setAutostartEl = document.getElementById('set-autostart') as HTMLInputElement
 const videoDetail = document.getElementById('video-detail')!
@@ -76,60 +105,56 @@ const videoDetailStreams = document.getElementById('video-detail-streams')!
 const videoOpen = document.getElementById('video-open') as HTMLButtonElement
 const videoClose = document.getElementById('video-close') as HTMLButtonElement
 
-function renderSections(): void {
-  sectionsEl.textContent = ''
-  for (const section of SECTIONS) {
-    const li = document.createElement('li')
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.textContent = section.label
-    button.classList.toggle('active', view === 'library' && section.type === current)
-    button.addEventListener('click', () => void select(section.type))
-    li.appendChild(button)
-    sectionsEl.appendChild(li)
+for (const head of document.querySelectorAll<HTMLButtonElement>('.section-head')) {
+  const list = document.getElementById(head.getAttribute('aria-controls')!)!
+  head.addEventListener('click', () => {
+    const open = head.getAttribute('aria-expanded') === 'true'
+    head.setAttribute('aria-expanded', String(!open))
+    list.hidden = open
+  })
+}
+
+for (const item of document.querySelectorAll<HTMLButtonElement>('.side-item')) {
+  item.addEventListener('click', () => show(item.dataset.nav as NavId))
+}
+
+function renderNav(): void {
+  for (const item of document.querySelectorAll<HTMLButtonElement>('.side-item')) {
+    item.classList.toggle('active', item.dataset.nav === nav)
   }
-  settingsNav.classList.toggle('active', view === 'settings')
 }
 
-function showLibrary(): void {
-  view = 'library'
-  settingsView.hidden = true
-  contentHead.hidden = false
-  addForm.hidden = false
-  sourcesEl.hidden = false
-  entriesEl.hidden = false
+function show(next: NavId): void {
+  nav = next
+  const isLibrary = LIBRARY_NAVS.includes(next)
+  const isSources = next.startsWith('settings:') && next !== 'settings:system'
+  libraryView.hidden = !isLibrary
+  sourcesView.hidden = !isSources
+  settingsView.hidden = next !== 'settings:system'
   hideVideoDetail()
-  renderSections()
+  renderNav()
+  if (isLibrary) void refreshLibrary()
+  else if (isSources) void refreshSources()
+  else void loadSettings()
 }
 
-function showSettings(): void {
-  view = 'settings'
-  contentHead.hidden = true
-  addForm.hidden = true
-  sourcesEl.hidden = true
-  entriesEl.hidden = true
-  settingsView.hidden = false
-  hideVideoDetail()
-  renderSections()
-  void loadSettings()
-}
-
-async function select(type: MediaType): Promise<void> {
-  current = type
-  showLibrary()
-  await refresh()
-}
-
-async function refresh(): Promise<void> {
+async function refreshLibrary(): Promise<void> {
+  const media = mediaOf(nav)!
   const [sources, entries] = await Promise.all([
     invoke<Source[]>('sources'),
-    invoke<Entry[]>('entries', { mediaType: current }),
+    invoke<Entry[]>('entries', { mediaType: media }),
   ])
-  const mine = sources.filter((source) => source.mediaType === current)
-  const label = SECTIONS.find((section) => section.type === current)!.label
-  contentHead.textContent = `${label} · ${mine.length} folder(s) · ${entries.length} file(s)`
-  renderSources(mine)
+  const mine = sources.filter((source) => source.mediaType === media)
+  contentHead.textContent = `${NAV_LABELS[nav]} · ${mine.length} folder(s) · ${entries.length} file(s)`
   renderEntries(entries)
+}
+
+async function refreshSources(): Promise<void> {
+  const media = mediaOf(nav)!
+  const sources = await invoke<Source[]>('sources')
+  const mine = sources.filter((source) => source.mediaType === media)
+  sourcesTitle.textContent = `${NAV_LABELS[nav]} folders`
+  renderSources(mine)
 }
 
 async function loadSettings(): Promise<void> {
@@ -162,7 +187,7 @@ function renderEntries(entries: Entry[]): void {
   entriesEl.textContent = ''
   for (const entry of entries) {
     const li = document.createElement('li')
-    if (current === 'video') {
+    if (mediaOf(nav) === 'video') {
       const button = document.createElement('button')
       button.type = 'button'
       button.className = 'entry'
@@ -229,21 +254,24 @@ function hideVideoDetail(): void {
 
 async function removeSource(id: string): Promise<void> {
   await invoke('remove_source', { id })
-  await refresh()
+  await refreshSources()
 }
 
-async function addSource(path: string): Promise<void> {
-  await invoke('add_source', { mediaType: current, path })
-  addPath.value = ''
-  await refresh()
+async function addFolder(): Promise<void> {
+  const path = await invoke<string | null>('pick_folder')
+  if (path) {
+    await invoke('add_source', { mediaType: mediaOf(nav)!, path })
+    await refreshSources()
+  }
 }
 
 async function rescan(): Promise<void> {
   await invoke('rescan')
-  await refresh()
+  await refreshSources()
 }
 
-settingsNav.addEventListener('click', () => showSettings())
+addFolderEl.addEventListener('click', () => void addFolder())
+rescanEl.addEventListener('click', () => void rescan())
 
 setTrayEl.addEventListener('change', () => {
   invoke('set_tray', { enabled: setTrayEl.checked }).catch(console.error)
@@ -259,16 +287,4 @@ videoOpen.addEventListener('click', () => {
 
 videoClose.addEventListener('click', () => hideVideoDetail())
 
-addForm.addEventListener('submit', (event) => {
-  event.preventDefault()
-  const path = addPath.value.trim()
-  if (!path) return
-  void addSource(path)
-})
-
-rescanEl.addEventListener('click', () => {
-  void rescan()
-})
-
-renderSections()
-void refresh()
+show('video')

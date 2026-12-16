@@ -11,32 +11,52 @@
     <div id="app">
       <nav id="sidebar" aria-label="Sections">
         <h2>MediaHub</h2>
-        <ul id="sections"></ul>
-        <hr />
-        <ul id="meta-nav">
-          <li><button type="button" id="settings-nav">Settings</button></li>
+        <h3>
+          <button type="button" class="section-head" aria-expanded="true" aria-controls="library-nav">
+            <span>Library</span><span class="chevron"></span>
+          </button>
+        </h3>
+        <ul id="library-nav" class="section">
+          <li><button type="button" class="side-item" data-nav="video">Video</button></li>
+          <li><button type="button" class="side-item" data-nav="books">Books</button></li>
+          <li><button type="button" class="side-item" data-nav="music">Music</button></li>
+        </ul>
+        <h3>
+          <button type="button" class="section-head" aria-expanded="false" aria-controls="settings-nav">
+            <span>Settings</span><span class="chevron"></span>
+          </button>
+        </h3>
+        <ul id="settings-nav" class="section" hidden>
+          <li><button type="button" class="side-item" data-nav="settings:video">Video</button></li>
+          <li><button type="button" class="side-item" data-nav="settings:books">Books</button></li>
+          <li><button type="button" class="side-item" data-nav="settings:music">Music</button></li>
+          <li><button type="button" class="side-item" data-nav="settings:system">System</button></li>
         </ul>
       </nav>
       <main id="content">
-        <header id="content-head"></header>
-        <form id="add-source" autocomplete="off">
-          <input id="add-path" type="text" placeholder="Folder path, e.g. C:\Videos or \\nas\share" aria-label="Folder path" />
-          <button type="submit" class="primary">Add folder</button>
-          <button type="button" id="rescan">Rescan</button>
-        </form>
-        <ul id="sources"></ul>
-        <ul id="entries"></ul>
-        <section id="video-detail" hidden>
-          <h3 id="video-detail-title"></h3>
-          <dl id="video-detail-rows"></dl>
-          <ul id="video-detail-streams"></ul>
+        <div id="library-view">
+          <header id="content-head"></header>
+          <ul id="entries"></ul>
+          <section id="video-detail" hidden>
+            <h3 id="video-detail-title"></h3>
+            <dl id="video-detail-rows"></dl>
+            <ul id="video-detail-streams"></ul>
+            <p>
+              <button type="button" id="video-open" class="primary">Open</button>
+              <button type="button" id="video-close">Close</button>
+            </p>
+          </section>
+        </div>
+        <section id="sources-view" hidden>
+          <h3 id="sources-title"></h3>
+          <ul id="sources"></ul>
           <p>
-            <button type="button" id="video-open" class="primary">Open</button>
-            <button type="button" id="video-close">Close</button>
+            <button type="button" id="add-folder" class="primary">Add folder…</button>
+            <button type="button" id="rescan">Rescan</button>
           </p>
         </section>
         <section id="settings-view" hidden>
-          <h3>Settings</h3>
+          <h3>System</h3>
           <label class="setting">
             <input type="checkbox" id="set-tray" />
             <span>Hide to tray on close</span>
