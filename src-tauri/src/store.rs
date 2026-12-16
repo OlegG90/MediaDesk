@@ -21,6 +21,8 @@ pub(crate) struct Inner {
     pub(crate) actions: Vec<Action>,
     #[serde(default)]
     pub(crate) tray: bool,
+    #[serde(default)]
+    pub(crate) breader_path: Option<String>,
 }
 
 pub(crate) struct Store {

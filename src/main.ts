@@ -78,6 +78,12 @@ interface RenameItem {
   newName: string
 }
 
+interface BreaderStatus {
+  found: boolean
+  path?: string
+  configured?: string
+}
+
 interface Action {
   id: string
   name: string
@@ -162,6 +168,11 @@ const renameTemplate = document.getElementById('rename-template') as HTMLInputEl
 const renamePreviewBtn = document.getElementById('rename-preview') as HTMLButtonElement
 const renameList = document.getElementById('rename-list')!
 const renameApplyBtn = document.getElementById('rename-apply') as HTMLButtonElement
+const booksHint = document.getElementById('books-hint')!
+const breaderView = document.getElementById('breader-view')!
+const breaderStatus = document.getElementById('breader-status')!
+const breaderForm = document.getElementById('breader-form') as HTMLFormElement
+const breaderPath = document.getElementById('breader-path') as HTMLInputElement
 const contextMenu = document.getElementById('context-menu')!
 const ctxOpen = document.getElementById('ctx-open') as HTMLButtonElement
 const ctxDetails = document.getElementById('ctx-details') as HTMLButtonElement
@@ -250,6 +261,11 @@ async function refreshLibrary(): Promise<void> {
   ])
   const mine = sources.filter((source) => source.mediaType === media)
   contentHead.textContent = `${mediaLabel(media)} · ${mine.length} folder(s) · ${entries.length} file(s)`
+  booksHint.hidden = true
+  if (media === 'books') {
+    const status = await invoke<BreaderStatus>('breader_status')
+    booksHint.hidden = status.found
+  }
   renderEntries(entries, mine)
 }
 
@@ -258,7 +274,10 @@ async function refreshCatalogs(): Promise<void> {
 }
 
 async function refreshSectionSettings(): Promise<void> {
-  renameView.hidden = splitNav(nav)!.media !== 'music'
+  const media = splitNav(nav)!.media
+  renameView.hidden = media !== 'music'
+  breaderView.hidden = media !== 'books'
+  if (media === 'books') void loadBreader()
   await refreshSources()
   await refreshActions()
 }
@@ -403,7 +422,7 @@ function renderFile(entry: Entry): HTMLElement {
   li.dataset.key = entry.key
   const rel = entry.folder ? `${entry.folder}/${entry.name}` : entry.name
   const media = splitNav(nav)!.media
-  if (media === 'video' || media === 'music') {
+  if (media === 'video' || media === 'music' || media === 'books') {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = 'entry'
@@ -411,7 +430,8 @@ function renderFile(entry: Entry): HTMLElement {
     button.title = rel
     button.addEventListener('click', () => {
       if (media === 'video') void showVideoDetail(entry)
-      else void showMusicDetail(entry)
+      else if (media === 'music') void showMusicDetail(entry)
+      else void openBook(entry)
     })
     li.appendChild(button)
   } else {
@@ -605,6 +625,31 @@ function hideMusicDetail(): void {
   musicDetail.hidden = true
 }
 
+async function openBook(entry: Entry): Promise<void> {
+  try {
+    await invoke('open_book', { key: entry.key })
+  } catch (error) {
+    console.error(error)
+  }
+}
+
+async function openEntryInDefault(entry: Entry): Promise<void> {
+  if (splitNav(nav)!.media === 'books') await invoke('open_book', { key: entry.key })
+  else await invoke('open_file', { key: entry.key })
+}
+
+async function loadBreader(): Promise<void> {
+  const status = await invoke<BreaderStatus>('breader_status')
+  breaderStatus.textContent = status.found ? `Found: ${status.path}` : 'Not found'
+  breaderPath.value = status.configured ?? ''
+}
+
+async function saveBreaderPath(): Promise<void> {
+  const path = breaderPath.value.trim()
+  await invoke('set_breader_path', { path: path || null })
+  await loadBreader()
+}
+
 async function removeSource(id: string): Promise<void> {
   await invoke('remove_source', { id })
   await refreshSources()
@@ -656,7 +701,7 @@ entriesEl.addEventListener('contextmenu', (event) => {
 })
 
 ctxOpen.addEventListener('click', () => {
-  if (openEntry) invoke('open_file', { key: openEntry.key }).catch(console.error)
+  if (openEntry) openEntryInDefault(openEntry).catch(console.error)
   hideContextMenu()
 })
 
@@ -710,5 +755,10 @@ renameForm.addEventListener('submit', (event) => {
 renamePreviewBtn.addEventListener('click', () => void previewRename())
 
 renameApplyBtn.addEventListener('click', () => void applyRename())
+
+breaderForm.addEventListener('submit', (event) => {
+  event.preventDefault()
+  void saveBreaderPath()
+})
 
 show('video:library')

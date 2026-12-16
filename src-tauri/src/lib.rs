@@ -1,5 +1,7 @@
 mod actions;
 mod actions_cmds;
+mod books;
+mod books_cmds;
 mod library;
 mod library_cmds;
 mod media;
@@ -41,6 +43,9 @@ pub fn run() {
             music_cmds::set_tags,
             music_cmds::rename_preview,
             music_cmds::rename_apply,
+            books_cmds::breader_status,
+            books_cmds::open_book,
+            books_cmds::set_breader_path,
             actions_cmds::actions,
             actions_cmds::add_action,
             actions_cmds::remove_action,
