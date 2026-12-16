@@ -48,11 +48,20 @@ pub fn run() {
         .expect("error while running MediaHub");
 }
 
+/// Blocks the WebView's native context menu everywhere. MediaHub has no
+/// right-click menu of its own yet; the native one would offer the browser's
+/// (Back, Reload, Inspect) and mislead. Custom context menus (actions, open
+/// with) come as features land and will be enabled then. Edit fields keep
+/// theirs: the native cut/copy/paste stays useful.
+const NO_CONTEXT_MENU_SCRIPT: &str =
+    "document.addEventListener('contextmenu', e => { if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')) return; e.preventDefault(); });";
+
 fn open_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
         .title("MediaHub")
         .inner_size(1100.0, 800.0)
         .min_inner_size(400.0, 300.0)
+        .initialization_script_for_all_frames(NO_CONTEXT_MENU_SCRIPT)
         .build()
         .map(|_| ())
 }
