@@ -2,7 +2,6 @@
 //! scan finds in them. The cache keeps the last good list, so a source that is
 //! off the network still shows what it had.
 
-use crate::fingerprint;
 use crate::media::MediaType;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -52,17 +51,47 @@ impl Status {
     }
 }
 
-/// One file a scan found.
+/// One file a scan found. `key` is the opaque id the window uses to refer to the
+/// file; the backend resolves it back to `path`, which never leaves the core.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub key: String,
     pub path: PathBuf,
+    /// The path relative to the source root, `/`-separated ("" for the root).
+    pub folder: String,
     pub name: String,
     pub size: u64,
     pub mtime: u64,
     pub media_type: MediaType,
     pub source_id: String,
+}
+
+/// The entry as the window sees it: no path.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntryInfo {
+    pub key: String,
+    pub folder: String,
+    pub name: String,
+    pub size: u64,
+    pub mtime: u64,
+    pub media_type: MediaType,
+    pub source_id: String,
+}
+
+impl Entry {
+    pub fn info(&self) -> EntryInfo {
+        EntryInfo {
+            key: self.key.clone(),
+            folder: self.folder.clone(),
+            name: self.name.clone(),
+            size: self.size,
+            mtime: self.mtime,
+            media_type: self.media_type,
+            source_id: self.source_id.clone(),
+        }
+    }
 }
 
 /// Scans one source. The UI calls this on a background thread: a source on a
@@ -101,13 +130,15 @@ fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String>
             walk(&path, source, out)?;
         } else if source.media_type.matches(&name) {
             let meta = item.metadata().map_err(|e| e.to_string())?;
-            let size = meta.len();
+            let rel = rel_path(&path, &source.path);
+            let folder = rel.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
+            let key = format!("{}:{rel}", source.id);
             out.push(Entry {
-                key: fingerprint::of(&path)
-                    .unwrap_or_else(|_| format!("{}-{size}", path.display())),
+                key,
                 path,
+                folder,
                 name,
-                size,
+                size: meta.len(),
                 mtime: meta
                     .modified()
                     .ok()
@@ -122,6 +153,14 @@ fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String>
     Ok(())
 }
 
+/// `path` relative to `root`, with `/` separators; falls back to the whole path
+/// when it isn't under `root`.
+fn rel_path(path: &Path, root: &Path) -> String {
+    path.strip_prefix(root)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| path.to_string_lossy().replace('\\', "/"))
+}
+
 /// The last scan's results, kept on disk so an unavailable source still shows
 /// its files. Versioned: a cache from an older shape is ignored on load.
 #[derive(Debug, Serialize, Deserialize)]
@@ -131,7 +170,7 @@ pub struct Cache {
     pub entries: BTreeMap<String, Vec<Entry>>,
 }
 
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 
 impl Default for Cache {
     fn default() -> Self {
@@ -168,6 +207,11 @@ impl Cache {
         self.statuses.remove(source_id);
         self.entries.remove(source_id);
     }
+
+    /// The entry for `key`, if the last scan found it.
+    pub fn resolve(&self, key: &str) -> Option<&Entry> {
+        self.entries.values().flatten().find(|e| e.key == key)
+    }
 }
 
 #[cfg(test)]
@@ -190,6 +234,18 @@ mod tests {
         assert_eq!(status, Status::available());
         let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["a.mp4", "b.mkv"]);
+    }
+
+    #[test]
+    fn key_and_folder_are_source_relative() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        fs::write(dir.path().join("sub/b.mkv"), b"b").unwrap();
+        let (_, entries) = scan_source(&source(dir.path(), MediaType::Video));
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].key, "s1:sub/b.mkv");
+        assert_eq!(entries[0].folder, "sub");
+        assert_eq!(entries[0].info().folder, "sub");
     }
 
     #[test]
@@ -218,12 +274,14 @@ mod tests {
         cache.save(&path).unwrap();
         let loaded = Cache::load(&path);
         assert_eq!(loaded.entries.get("s1").map(Vec::len).unwrap_or(0), 1);
+        assert_eq!(loaded.resolve("s1:a.mp4").map(|e| e.name.as_str()), Some("a.mp4"));
     }
 
     fn entry(name: &str, source_id: &str) -> Entry {
         Entry {
             key: format!("{source_id}:{name}"),
             path: PathBuf::from(name),
+            folder: String::new(),
             name: name.into(),
             size: 1,
             mtime: 0,

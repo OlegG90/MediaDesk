@@ -1,10 +1,10 @@
 //! Commands for custom actions: list, add, remove, and run.
 
 use crate::actions::Action;
+use crate::library_cmds::Library;
 use crate::media::MediaType;
 use crate::store::{self, Store};
 use crate::CmdResult;
-use std::path::PathBuf;
 use tauri::State;
 
 /// The actions for one media type, in the order they were added.
@@ -34,14 +34,13 @@ pub(crate) fn remove_action(store: State<Store>, id: String) -> CmdResult<()> {
     save(&store)
 }
 
-/// Runs the action over one file.
+/// Runs the action over one file, resolved by key.
 #[tauri::command]
-pub(crate) fn run_action(store: State<Store>, id: String, path: String) -> CmdResult<()> {
+pub(crate) fn run_action(store: State<Store>, library: State<Library>, id: String, key: String) -> CmdResult<()> {
     let action = store.read(|s| s.actions.iter().find(|a| a.id == id).cloned());
-    match action {
-        Some(action) => crate::actions::run(&action, &PathBuf::from(path)),
-        None => Err("the action is gone".into()),
-    }
+    let Some(action) = action else { return Err("the action is gone".into()) };
+    let path = library.resolve(&key)?;
+    crate::actions::run(&action, &path)
 }
 
 fn new_id(actions: &[Action]) -> String {

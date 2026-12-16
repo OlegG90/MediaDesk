@@ -1,6 +1,5 @@
 mod actions;
 mod actions_cmds;
-mod fingerprint;
 mod library;
 mod library_cmds;
 mod media;

@@ -1,6 +1,6 @@
 //! Commands the window calls: the sources, scanning, and the file list.
 
-use crate::library::{Cache, Entry, Source, Status};
+use crate::library::{Cache, Entry, EntryInfo, Source, Status};
 use crate::media::MediaType;
 use crate::store::{self, Store};
 use crate::CmdResult;
@@ -23,6 +23,12 @@ pub(crate) struct Library {
 impl Library {
     pub(crate) fn load(path: &Path) -> Self {
         Library { cache: Mutex::new(Cache::load(path)) }
+    }
+
+    /// Resolves a file key back to its path, or fails when the key is unknown.
+    pub(crate) fn resolve(&self, key: &str) -> Result<PathBuf, String> {
+        let cache = self.cache.lock().unwrap();
+        cache.resolve(key).map(|e| e.path.clone()).ok_or_else(|| "the file is gone".into())
     }
 }
 
@@ -94,16 +100,17 @@ pub(crate) async fn rescan(store: State<'_, Store>, library: State<'_, Library>)
     Ok(store.read(|s| s.sources.clone()))
 }
 
-/// The files of one media type, across all its sources.
+/// The files of one media type, across all its sources (no paths).
 #[tauri::command]
-pub(crate) fn entries(library: State<Library>, media_type: MediaType) -> Vec<Entry> {
-    let mut out: Vec<Entry> = library
+pub(crate) fn entries(library: State<Library>, media_type: MediaType) -> Vec<EntryInfo> {
+    let mut out: Vec<EntryInfo> = library
         .cache
         .lock()
         .unwrap()
         .entries
         .values()
-        .flat_map(|v| v.iter().filter(|e| e.media_type == media_type).cloned())
+        .flat_map(|v| v.iter().filter(|e| e.media_type == media_type))
+        .map(Entry::info)
         .collect();
     out.sort_by_key(|e| e.name.to_lowercase());
     out

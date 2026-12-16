@@ -35,7 +35,7 @@ The shared core lives in this repository for now; after the Video/Music vision i
   - **Scanner** — background threads only, with timeouts; never blocks the UI.
   - **Index cache** (like `breader-cache/library.json`): file → `{key, path, name, ext, size, mtime, mediaType, sourceId, cachedMeta}`. A rescan reads only changes.
   - **Source status**: `available` / `unavailable` with a reason. An unreachable network folder keeps its last cache, shows with a mark, and rescans with backoff. Network folders use polling, not `FileSystemWatcher` (unreliable on SMB).
-  - **File identity** — content-based (size + hash of the file head), like Book Reader's fingerprint, so identity survives moving or renaming.
+  - **File identity** — each file gets an opaque `key` (`sourceId:relativePath`); the backend resolves keys back to paths, which never leave the core. Content identity (a fingerprint that survives rename/move) arrives with sync.
 - Settings merge across windows; the network policy; tray/autostart plumbing.
 
 ### Layer 1 — optional modules

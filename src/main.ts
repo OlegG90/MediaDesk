@@ -21,7 +21,7 @@ interface Source {
 
 interface Entry {
   key: string
-  path: string
+  folder: string
   name: string
   size: number
   mtime: number
@@ -292,16 +292,10 @@ function buildTree(entries: Entry[], sources: Source[]): TreeNode[] {
   for (const entry of entries) {
     const root = rootBySource.get(entry.sourceId)
     if (!root) continue
-    insert(root, dirComponents(entry.path, root.name), entry)
+    const dirs = entry.folder.split('/').filter((part) => part.length > 0)
+    insert(root, dirs, entry)
   }
   return roots
-}
-
-function dirComponents(filePath: string, rootPath: string): string[] {
-  const rel = filePath.startsWith(rootPath) ? filePath.slice(rootPath.length) : filePath
-  const parts = rel.replace(/^[\\/]+/, '').split(/[\\/]/)
-  parts.pop()
-  return parts.filter((part) => part.length > 0)
 }
 
 function insert(node: TreeNode, dirs: string[], entry: Entry): void {
@@ -346,18 +340,19 @@ function renderFolder(folder: TreeNode): HTMLElement {
 
 function renderFile(entry: Entry): HTMLElement {
   const li = document.createElement('li')
-  li.dataset.path = entry.path
+  li.dataset.key = entry.key
+  const rel = entry.folder ? `${entry.folder}/${entry.name}` : entry.name
   if (splitNav(nav)!.media === 'video') {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = 'entry'
     button.textContent = entry.name
-    button.title = entry.path
+    button.title = rel
     button.addEventListener('click', () => void showVideoDetail(entry))
     li.appendChild(button)
   } else {
     li.textContent = entry.name
-    li.title = entry.path
+    li.title = rel
   }
   return li
 }
@@ -383,7 +378,7 @@ async function loadContextActions(entry: Entry): Promise<void> {
     button.type = 'button'
     button.textContent = action.name
     button.addEventListener('click', () => {
-      invoke('run_action', { id: action.id, path: entry.path }).catch(console.error)
+      invoke('run_action', { id: action.id, key: entry.key }).catch(console.error)
       hideContextMenu()
     })
     ctxActions.appendChild(button)
@@ -396,7 +391,7 @@ async function showVideoDetail(entry: Entry): Promise<void> {
   videoDetailRows.textContent = ''
   videoDetailStreams.textContent = ''
   try {
-    const info = await invoke<VideoInfo>('video_info', { path: entry.path })
+    const info = await invoke<VideoInfo>('video_info', { key: entry.key })
     const rows: [string, string][] = []
     if (info.container) rows.push(['Container', info.container])
     if (info.durationSecs != null) rows.push(['Duration', formatDuration(info.durationSecs)])
@@ -481,15 +476,15 @@ addActionForm.addEventListener('submit', (event) => {
 })
 
 entriesEl.addEventListener('contextmenu', (event) => {
-  const li = (event.target as HTMLElement).closest('li[data-path]')
+  const li = (event.target as HTMLElement).closest('li[data-key]')
   if (!li) return
   event.preventDefault()
-  const entry = currentEntries.find((e) => e.path === li.dataset.path)
+  const entry = currentEntries.find((e) => e.key === li.dataset.key)
   if (entry) showContextMenu(entry, event.clientX, event.clientY)
 })
 
 ctxOpen.addEventListener('click', () => {
-  if (openEntry) invoke('open_file', { path: openEntry.path }).catch(console.error)
+  if (openEntry) invoke('open_file', { key: openEntry.key }).catch(console.error)
   hideContextMenu()
 })
 
@@ -510,7 +505,7 @@ setAutostartEl.addEventListener('change', () => {
 })
 
 videoOpen.addEventListener('click', () => {
-  if (openEntry) invoke('open_file', { path: openEntry.path }).catch(console.error)
+  if (openEntry) invoke('open_file', { key: openEntry.key }).catch(console.error)
 })
 
 videoClose.addEventListener('click', () => hideVideoDetail())
