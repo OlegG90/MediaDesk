@@ -73,7 +73,7 @@ pub(crate) async fn rename_preview(
         let mut items = Vec::new();
         for entry in entries {
             if let Some(new_name) = crate::music::rename_name(&entry.path, &template)? {
-                items.push(RenameItem { key: entry.key, old_name: entry.name, new_name });
+                items.push(RenameItem { old_name: entry.name, new_name });
             }
         }
         Ok::<Vec<RenameItem>, String>(items)

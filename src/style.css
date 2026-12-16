@@ -10,6 +10,7 @@
   --radius-sm: 4px;
   --radius-md: 6px;
   --shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  --font-mono: "Cascadia Mono", Consolas, monospace;
   font-family: "Segoe UI", system-ui, sans-serif;
 }
 
@@ -418,7 +419,7 @@ button.primary {
 
 #rename-list li {
   padding: 2px 0;
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 
 #actions {

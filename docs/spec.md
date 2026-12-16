@@ -22,7 +22,7 @@ MediaHub is a **thin launcher** (detect + spawn; it never embeds another app's w
 
 - **Book Reader** (`breader.exe`) — books. Already exists (desktop + Android). Integration: detect `breader.exe` nearby (own folder → configured path); "Open" launches `breader.exe "<path>"` (its single-instance plugin deep-links). All management, reading, catalogs and sync stay inside Book Reader. See the vault note *BookReader-інтеграція*.
 - **Video Catalog/Player** — video. A standalone app on the shared core: a library of attached folders, ffprobe metadata, playback through system apps, rename, custom actions.
-- **Music Catalog/Player** — music. A standalone app on the shared core: a library, tags (`lofty`) + ffprobe, tag editing, template rename, custom actions.
+- **Music Catalog/Player** — music. A standalone app on the shared core: a library, tags and encoding (`lofty`), tag editing, template rename, custom actions.
 - **Agent** — a component of the umbrella, not a standalone app. Its context is always bound to the three apps; it enriches metadata and proposes renames/tag edits across all three.
 
 The shared core lives in this repository for now; after the Video/Music vision is realized, those apps move to their own repositories (like Book Reader) and the core becomes a shared package (like reader-core).
@@ -59,7 +59,7 @@ The PswManager/Book Reader module pattern: `disabledModules` in settings; a disa
 ## Music Catalog/Player
 
 - Lists files from its sources.
-- **Metadata**: tags via `lofty` (artist, album, track, lyrics) + `ffprobe` for encoding (codec/bitrate/rate).
+- **Metadata**: tags and encoding (codec, bitrate, rate) via `lofty`.
 - **Tag editing** natively (artist, lyrics, …).
 - **Rename** by template, natively, with preview/confirm.
 - Custom actions apply.

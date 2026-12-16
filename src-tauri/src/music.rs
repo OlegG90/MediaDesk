@@ -12,6 +12,7 @@ pub struct MusicInfo {
     pub album: Option<String>,
     pub track: Option<u32>,
     pub lyrics: Option<String>,
+    pub codec: Option<String>,
     pub duration_secs: Option<f64>,
     pub sample_rate: Option<u32>,
     pub channels: Option<u8>,
@@ -33,7 +34,6 @@ pub struct TagEdit {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenameItem {
-    pub key: String,
     pub old_name: String,
     pub new_name: String,
 }
@@ -52,6 +52,7 @@ pub fn probe(path: &Path) -> Result<MusicInfo, String> {
         album: tag.and_then(|t| t.album().map(|s| s.into_owned())),
         track: tag.and_then(|t| t.track()),
         lyrics: tag.and_then(|t| t.get_string(ItemKey::Lyrics).map(|s| s.to_owned())),
+        codec: Some(format!("{:?}", tagged.file_type())),
         duration_secs: Some(properties.duration().as_secs_f64()),
         sample_rate: properties.sample_rate(),
         channels: properties.channels(),

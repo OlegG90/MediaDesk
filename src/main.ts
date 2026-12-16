@@ -58,6 +58,7 @@ interface MusicInfo {
   album?: string
   track?: number
   lyrics?: string
+  codec?: string
   durationSecs?: number
   sampleRate?: number
   channels?: number
@@ -73,7 +74,6 @@ interface TagEdit {
 }
 
 interface RenameItem {
-  key: string
   oldName: string
   newName: string
 }
@@ -464,13 +464,7 @@ async function showVideoDetail(entry: Entry): Promise<void> {
     if (info.durationSecs != null) rows.push(['Duration', formatDuration(info.durationSecs)])
     if (info.sizeBytes != null) rows.push(['Size', formatSize(info.sizeBytes)])
     if (info.bitRate != null) rows.push(['Bitrate', `${Math.round(info.bitRate / 1000)} kbps`])
-    for (const [label, value] of rows) {
-      const dt = document.createElement('dt')
-      dt.textContent = label
-      const dd = document.createElement('dd')
-      dd.textContent = value
-      videoDetailRows.append(dt, dd)
-    }
+    renderRows(videoDetailRows, rows)
     for (const stream of info.streams) {
       const li = document.createElement('li')
       li.textContent = streamText(stream)
@@ -496,6 +490,16 @@ function streamText(stream: StreamInfo): string {
   return parts.join(' · ')
 }
 
+function renderRows(el: HTMLElement, rows: [string, string][]): void {
+  for (const [label, value] of rows) {
+    const dt = document.createElement('dt')
+    dt.textContent = label
+    const dd = document.createElement('dd')
+    dd.textContent = value
+    el.append(dt, dd)
+  }
+}
+
 function hideVideoDetail(): void {
   videoDetail.hidden = true
 }
@@ -512,17 +516,12 @@ async function showMusicDetail(entry: Entry): Promise<void> {
     if (info.artist) rows.push(['Artist', info.artist])
     if (info.album) rows.push(['Album', info.album])
     if (info.track != null) rows.push(['Track', String(info.track)])
+    if (info.codec) rows.push(['Codec', info.codec])
     if (info.durationSecs != null) rows.push(['Duration', formatDuration(info.durationSecs)])
     if (info.sampleRate != null) rows.push(['Sample rate', `${info.sampleRate} Hz`])
     if (info.channels != null) rows.push(['Channels', String(info.channels)])
     if (info.bitRate != null) rows.push(['Bitrate', `${Math.round(info.bitRate / 1000)} kbps`])
-    for (const [label, value] of rows) {
-      const dt = document.createElement('dt')
-      dt.textContent = label
-      const dd = document.createElement('dd')
-      dd.textContent = value
-      musicDetailRows.append(dt, dd)
-    }
+    renderRows(musicDetailRows, rows)
     if (info.lyrics) musicDetailLyrics.textContent = info.lyrics
   } catch (error) {
     const dd = document.createElement('dd')
@@ -555,7 +554,8 @@ async function saveTags(): Promise<void> {
   if (meTitle.value.trim()) edit.title = meTitle.value.trim()
   if (meArtist.value.trim()) edit.artist = meArtist.value.trim()
   if (meAlbum.value.trim()) edit.album = meAlbum.value.trim()
-  if (meTrack.value) edit.track = Number(meTrack.value)
+  const track = Number(meTrack.value)
+  if (meTrack.value !== '' && Number.isInteger(track) && track >= 0) edit.track = track
   if (meLyrics.value.trim()) edit.lyrics = meLyrics.value.trim()
   try {
     await invoke('set_tags', { key: musicEntry.key, edit })
