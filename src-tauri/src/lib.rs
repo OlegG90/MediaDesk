@@ -3,6 +3,8 @@ mod actions_cmds;
 mod library;
 mod library_cmds;
 mod media;
+mod music;
+mod music_cmds;
 mod store;
 mod system_cmds;
 mod tray;
@@ -21,6 +23,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(library_cmds::Library::load(&store::cache_dir(&store::state_file()).join("library.json")))
         .manage(video_cmds::VideoInfoCache::default())
+        .manage(music_cmds::MusicInfoCache::default())
         .manage(store::Store::load(&store::state_file()))
         .invoke_handler(tauri::generate_handler![
             library_cmds::sources,
@@ -34,6 +37,7 @@ pub fn run() {
             system_cmds::pick_folder,
             video_cmds::video_info,
             video_cmds::open_file,
+            music_cmds::music_info,
             actions_cmds::actions,
             actions_cmds::add_action,
             actions_cmds::remove_action,

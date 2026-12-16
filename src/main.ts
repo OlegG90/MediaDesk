@@ -52,6 +52,18 @@ interface VideoInfo {
   streams: StreamInfo[]
 }
 
+interface MusicInfo {
+  title?: string
+  artist?: string
+  album?: string
+  track?: number
+  lyrics?: string
+  durationSecs?: number
+  sampleRate?: number
+  channels?: number
+  bitRate?: number
+}
+
 interface Action {
   id: string
   name: string
@@ -115,6 +127,11 @@ const videoDetailRows = document.getElementById('video-detail-rows')!
 const videoDetailStreams = document.getElementById('video-detail-streams')!
 const videoOpen = document.getElementById('video-open') as HTMLButtonElement
 const videoClose = document.getElementById('video-close') as HTMLButtonElement
+const musicDetail = document.getElementById('music-detail')!
+const musicDetailTitle = document.getElementById('music-detail-title')!
+const musicDetailRows = document.getElementById('music-detail-rows')!
+const musicDetailLyrics = document.getElementById('music-detail-lyrics')!
+const musicClose = document.getElementById('music-close') as HTMLButtonElement
 const contextMenu = document.getElementById('context-menu')!
 const ctxOpen = document.getElementById('ctx-open') as HTMLButtonElement
 const ctxActions = document.getElementById('ctx-actions')!
@@ -183,6 +200,7 @@ function show(next: NavId): void {
   sourcesView.hidden = !(split?.section === 'settings')
   settingsView.hidden = next !== 'system'
   hideVideoDetail()
+  hideMusicDetail()
   hideContextMenu()
   renderNav()
   if (!split) void loadSettings()
@@ -350,13 +368,17 @@ function renderFile(entry: Entry): HTMLElement {
   const li = document.createElement('li')
   li.dataset.key = entry.key
   const rel = entry.folder ? `${entry.folder}/${entry.name}` : entry.name
-  if (splitNav(nav)!.media === 'video') {
+  const media = splitNav(nav)!.media
+  if (media === 'video' || media === 'music') {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = 'entry'
     button.textContent = entry.name
     button.title = rel
-    button.addEventListener('click', () => void showVideoDetail(entry))
+    button.addEventListener('click', () => {
+      if (media === 'video') void showVideoDetail(entry)
+      else void showMusicDetail(entry)
+    })
     li.appendChild(button)
   } else {
     li.textContent = entry.name
@@ -441,6 +463,41 @@ function hideVideoDetail(): void {
   videoDetail.hidden = true
 }
 
+async function showMusicDetail(entry: Entry): Promise<void> {
+  musicDetailTitle.textContent = entry.name
+  musicDetailRows.textContent = ''
+  musicDetailLyrics.textContent = ''
+  try {
+    const info = await invoke<MusicInfo>('music_info', { key: entry.key })
+    const rows: [string, string][] = []
+    if (info.title) rows.push(['Title', info.title])
+    if (info.artist) rows.push(['Artist', info.artist])
+    if (info.album) rows.push(['Album', info.album])
+    if (info.track != null) rows.push(['Track', String(info.track)])
+    if (info.durationSecs != null) rows.push(['Duration', formatDuration(info.durationSecs)])
+    if (info.sampleRate != null) rows.push(['Sample rate', `${info.sampleRate} Hz`])
+    if (info.channels != null) rows.push(['Channels', String(info.channels)])
+    if (info.bitRate != null) rows.push(['Bitrate', `${Math.round(info.bitRate / 1000)} kbps`])
+    for (const [label, value] of rows) {
+      const dt = document.createElement('dt')
+      dt.textContent = label
+      const dd = document.createElement('dd')
+      dd.textContent = value
+      musicDetailRows.append(dt, dd)
+    }
+    if (info.lyrics) musicDetailLyrics.textContent = info.lyrics
+  } catch (error) {
+    const dd = document.createElement('dd')
+    dd.textContent = String(error)
+    musicDetailRows.append(dd)
+  }
+  musicDetail.hidden = false
+}
+
+function hideMusicDetail(): void {
+  musicDetail.hidden = true
+}
+
 async function removeSource(id: string): Promise<void> {
   await invoke('remove_source', { id })
   await refreshSources()
@@ -517,5 +574,6 @@ videoOpen.addEventListener('click', () => {
 })
 
 videoClose.addEventListener('click', () => hideVideoDetail())
+musicClose.addEventListener('click', () => hideMusicDetail())
 
 show('video:library')
