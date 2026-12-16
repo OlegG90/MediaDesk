@@ -12,26 +12,36 @@
       <nav id="sidebar" aria-label="Sections">
         <h2>MediaHub</h2>
         <h3>
-          <button type="button" class="section-head" aria-expanded="true" aria-controls="library-nav">
-            <span>Library</span><span class="chevron"></span>
+          <button type="button" class="section-head" aria-expanded="true" aria-controls="nav-video">
+            <span>Video</span><span class="chevron"></span>
           </button>
         </h3>
-        <ul id="library-nav" class="section">
-          <li><button type="button" class="side-item" data-nav="video">Video</button></li>
-          <li><button type="button" class="side-item" data-nav="books">Books</button></li>
-          <li><button type="button" class="side-item" data-nav="music">Music</button></li>
+        <ul id="nav-video" class="section">
+          <li><button type="button" class="side-item" data-nav="video:library">Library</button></li>
+          <li><button type="button" class="side-item" data-nav="video:catalogs">Catalogs</button></li>
+          <li><button type="button" class="side-item" data-nav="video:settings">Settings</button></li>
         </ul>
         <h3>
-          <button type="button" class="section-head" aria-expanded="false" aria-controls="settings-nav">
-            <span>Settings</span><span class="chevron"></span>
+          <button type="button" class="section-head" aria-expanded="false" aria-controls="nav-music">
+            <span>Music</span><span class="chevron"></span>
           </button>
         </h3>
-        <ul id="settings-nav" class="section" hidden>
-          <li><button type="button" class="side-item" data-nav="settings:video">Video</button></li>
-          <li><button type="button" class="side-item" data-nav="settings:books">Books</button></li>
-          <li><button type="button" class="side-item" data-nav="settings:music">Music</button></li>
-          <li><button type="button" class="side-item" data-nav="settings:system">System</button></li>
+        <ul id="nav-music" class="section" hidden>
+          <li><button type="button" class="side-item" data-nav="music:library">Library</button></li>
+          <li><button type="button" class="side-item" data-nav="music:catalogs">Catalogs</button></li>
+          <li><button type="button" class="side-item" data-nav="music:settings">Settings</button></li>
         </ul>
+        <h3>
+          <button type="button" class="section-head" aria-expanded="false" aria-controls="nav-books">
+            <span>Books</span><span class="chevron"></span>
+          </button>
+        </h3>
+        <ul id="nav-books" class="section" hidden>
+          <li><button type="button" class="side-item" data-nav="books:library">Library</button></li>
+          <li><button type="button" class="side-item" data-nav="books:catalogs">Catalogs</button></li>
+          <li><button type="button" class="side-item" data-nav="books:settings">Settings</button></li>
+        </ul>
+        <button type="button" class="side-item system-item" data-nav="system">System</button>
       </nav>
       <main id="content">
         <div id="library-view">
@@ -47,6 +57,10 @@
             </p>
           </section>
         </div>
+        <section id="catalogs-view" hidden>
+          <h3 id="catalogs-title"></h3>
+          <p class="muted">Online catalogs are not implemented yet.</p>
+        </section>
         <section id="sources-view" hidden>
           <h3 id="sources-title"></h3>
           <ul id="sources"></ul>

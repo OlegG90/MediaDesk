@@ -110,6 +110,14 @@ body {
   color: var(--accent-fg);
 }
 
+.side-item.system-item {
+  margin-top: 16px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
 #sidebar ul.section {
   list-style: none;
   padding: 0;

@@ -1,15 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { formatDuration, formatSize } from './format'
 
-type MediaType = 'video' | 'books' | 'music'
-type NavId =
-  | 'video'
-  | 'books'
-  | 'music'
-  | 'settings:video'
-  | 'settings:books'
-  | 'settings:music'
-  | 'settings:system'
+type MediaType = 'video' | 'music' | 'books'
+type Section = 'library' | 'catalogs' | 'settings'
+type NavId = `${MediaType}:${Section}` | 'system'
 
 interface Status {
   state: 'unknown' | 'available' | 'unavailable'
@@ -56,42 +50,32 @@ interface VideoInfo {
   streams: StreamInfo[]
 }
 
-const NAV_LABELS: Record<NavId, string> = {
-  video: 'Video',
-  books: 'Books',
-  music: 'Music',
-  'settings:video': 'Video',
-  'settings:books': 'Books',
-  'settings:music': 'Music',
-  'settings:system': 'System',
+const SECTIONS: { media: MediaType; label: string }[] = [
+  { media: 'video', label: 'Video' },
+  { media: 'music', label: 'Music' },
+  { media: 'books', label: 'Books' },
+]
+
+function splitNav(nav: NavId): { media: MediaType; section: Section } | null {
+  if (nav === 'system') return null
+  const [media, section] = nav.split(':') as [MediaType, Section]
+  return { media, section }
 }
 
-const LIBRARY_NAVS: NavId[] = ['video', 'books', 'music']
-
-function mediaOf(nav: NavId): MediaType | null {
-  switch (nav) {
-    case 'video':
-    case 'settings:video':
-      return 'video'
-    case 'books':
-    case 'settings:books':
-      return 'books'
-    case 'music':
-    case 'settings:music':
-      return 'music'
-    default:
-      return null
-  }
+function mediaLabel(media: MediaType): string {
+  return SECTIONS.find((section) => section.media === media)!.label
 }
 
-let nav: NavId = 'video'
+let nav: NavId = 'video:library'
 let openEntry: Entry | null = null
 
 const libraryView = document.getElementById('library-view')!
+const catalogsView = document.getElementById('catalogs-view')!
 const sourcesView = document.getElementById('sources-view')!
 const settingsView = document.getElementById('settings-view')!
 const contentHead = document.getElementById('content-head')!
 const entriesEl = document.getElementById('entries')!
+const catalogsTitle = document.getElementById('catalogs-title')!
 const sourcesEl = document.getElementById('sources')!
 const sourcesTitle = document.getElementById('sources-title')!
 const addFolderEl = document.getElementById('add-folder') as HTMLButtonElement
@@ -126,34 +110,39 @@ function renderNav(): void {
 
 function show(next: NavId): void {
   nav = next
-  const isLibrary = LIBRARY_NAVS.includes(next)
-  const isSources = next.startsWith('settings:') && next !== 'settings:system'
-  libraryView.hidden = !isLibrary
-  sourcesView.hidden = !isSources
-  settingsView.hidden = next !== 'settings:system'
+  const split = splitNav(next)
+  libraryView.hidden = !(split?.section === 'library')
+  catalogsView.hidden = !(split?.section === 'catalogs')
+  sourcesView.hidden = !(split?.section === 'settings')
+  settingsView.hidden = next !== 'system'
   hideVideoDetail()
   renderNav()
-  if (isLibrary) void refreshLibrary()
-  else if (isSources) void refreshSources()
-  else void loadSettings()
+  if (!split) void loadSettings()
+  else if (split.section === 'library') void refreshLibrary()
+  else if (split.section === 'catalogs') void refreshCatalogs()
+  else void refreshSources()
 }
 
 async function refreshLibrary(): Promise<void> {
-  const media = mediaOf(nav)!
+  const { media } = splitNav(nav)!
   const [sources, entries] = await Promise.all([
     invoke<Source[]>('sources'),
     invoke<Entry[]>('entries', { mediaType: media }),
   ])
   const mine = sources.filter((source) => source.mediaType === media)
-  contentHead.textContent = `${NAV_LABELS[nav]} · ${mine.length} folder(s) · ${entries.length} file(s)`
+  contentHead.textContent = `${mediaLabel(media)} · ${mine.length} folder(s) · ${entries.length} file(s)`
   renderEntries(entries)
 }
 
+async function refreshCatalogs(): Promise<void> {
+  catalogsTitle.textContent = `${mediaLabel(splitNav(nav)!.media)} catalogs`
+}
+
 async function refreshSources(): Promise<void> {
-  const media = mediaOf(nav)!
+  const { media } = splitNav(nav)!
   const sources = await invoke<Source[]>('sources')
   const mine = sources.filter((source) => source.mediaType === media)
-  sourcesTitle.textContent = `${NAV_LABELS[nav]} folders`
+  sourcesTitle.textContent = `${mediaLabel(media)} folders`
   renderSources(mine)
 }
 
@@ -187,7 +176,7 @@ function renderEntries(entries: Entry[]): void {
   entriesEl.textContent = ''
   for (const entry of entries) {
     const li = document.createElement('li')
-    if (mediaOf(nav) === 'video') {
+    if (splitNav(nav)!.media === 'video') {
       const button = document.createElement('button')
       button.type = 'button'
       button.className = 'entry'
@@ -260,7 +249,7 @@ async function removeSource(id: string): Promise<void> {
 async function addFolder(): Promise<void> {
   const path = await invoke<string | null>('pick_folder')
   if (path) {
-    await invoke('add_source', { mediaType: mediaOf(nav)!, path })
+    await invoke('add_source', { mediaType: splitNav(nav)!.media, path })
     await refreshSources()
   }
 }
@@ -287,4 +276,4 @@ videoOpen.addEventListener('click', () => {
 
 videoClose.addEventListener('click', () => hideVideoDetail())
 
-show('video')
+show('video:library')
