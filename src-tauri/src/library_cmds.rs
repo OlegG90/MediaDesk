@@ -6,7 +6,14 @@ use crate::store::{self, Store};
 use crate::CmdResult;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 use tauri::State;
+use tokio::time::timeout;
+
+/// How long one source may take before it counts as unavailable. A folder on a
+/// dead network share can block in `read_dir` for a long time; the timeout
+/// abandons the scan so one source never holds the others up.
+const SCAN_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The in-memory library: a source id → its last scan.
 pub(crate) struct Library {
@@ -43,7 +50,7 @@ pub(crate) async fn add_source(
     store.update(|s| s.sources.push(source.clone()));
     save_store(&store)?;
 
-    let (status, entries) = scan_background(source.clone()).await;
+    let (status, entries) = scan_with_timeout(source.clone()).await;
     source.status = status.clone();
     library.cache.lock().unwrap().apply(&id, status.clone(), entries);
     set_status(&store, &id, status);
@@ -62,14 +69,25 @@ pub(crate) fn remove_source(store: State<Store>, library: State<Library>, id: St
     Ok(())
 }
 
-/// Rescans every source and returns the updated list of sources.
+/// Rescans every source in parallel, each with its own timeout, and returns the
+/// updated list of sources. One source hanging never blocks the others.
 #[tauri::command(async)]
 pub(crate) async fn rescan(store: State<'_, Store>, library: State<'_, Library>) -> CmdResult<Vec<Source>> {
     let sources = store.read(|s| s.sources.clone());
-    for source in &sources {
-        let (status, entries) = scan_background(source.clone()).await;
-        library.cache.lock().unwrap().apply(&source.id, status.clone(), entries);
-        set_status(&store, &source.id, status);
+    let handles: Vec<_> = sources
+        .iter()
+        .cloned()
+        .map(|source| {
+            let id = source.id.clone();
+            let handle = tauri::async_runtime::spawn(scan_with_timeout(source));
+            (id, handle)
+        })
+        .collect();
+
+    for (id, handle) in handles {
+        let (status, entries) = handle.await.map_err(|e| e.to_string())?;
+        library.cache.lock().unwrap().apply(&id, status.clone(), entries);
+        set_status(&store, &id, status);
     }
     save_store(&store)?;
     save_cache(&library);
@@ -91,10 +109,15 @@ pub(crate) fn entries(library: State<Library>, media_type: MediaType) -> Vec<Ent
     out
 }
 
-async fn scan_background(source: Source) -> (Status, Vec<Entry>) {
-    tauri::async_runtime::spawn_blocking(move || crate::library::scan_source(&source))
-        .await
-        .unwrap_or((Status::unavailable("the scan crashed"), Vec::new()))
+/// Scans one source on a blocking thread, with a hard timeout. On timeout the
+/// blocking task is abandoned (the OS call may linger, but the scan is done).
+async fn scan_with_timeout(source: Source) -> (Status, Vec<Entry>) {
+    let handle = tauri::async_runtime::spawn_blocking(move || crate::library::scan_source(&source));
+    match timeout(SCAN_TIMEOUT, handle).await {
+        Ok(Ok((status, entries))) => (status, entries),
+        Ok(Err(_)) => (Status::unavailable("the scan crashed"), Vec::new()),
+        Err(_) => (Status::unavailable("the scan timed out"), Vec::new()),
+    }
 }
 
 fn set_status(store: &Store, id: &str, status: Status) {
