@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::process::Command;
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoInfo {
     pub container: Option<String>,
@@ -14,7 +14,7 @@ pub struct VideoInfo {
     pub streams: Vec<StreamInfo>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamInfo {
     pub codec_type: String,

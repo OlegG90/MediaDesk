@@ -86,6 +86,7 @@ let nav: NavId = 'video:library'
 let viewMode: ViewMode = 'flat'
 let sortBy: SortBy = 'name'
 let sortAsc = true
+let searchQuery = ''
 let openEntry: Entry | null = null
 let currentEntries: Entry[] = []
 let currentSources: Source[] = []
@@ -120,6 +121,7 @@ const ctxActions = document.getElementById('ctx-actions')!
 const modeButtons = document.querySelectorAll<HTMLButtonElement>('#mode-seg button')
 const sortButtons = document.querySelectorAll<HTMLButtonElement>('#sort-seg button')
 const sortDirEl = document.getElementById('sort-dir') as HTMLButtonElement
+const searchEl = document.getElementById('search') as HTMLInputElement
 
 for (const head of document.querySelectorAll<HTMLButtonElement>('.section-head')) {
   const list = document.getElementById(head.getAttribute('aria-controls')!)!
@@ -153,6 +155,11 @@ for (const button of sortButtons) {
 sortDirEl.addEventListener('click', () => {
   sortAsc = !sortAsc
   sortDirEl.textContent = sortAsc ? '↑' : '↓'
+  rerender()
+})
+
+searchEl.addEventListener('input', () => {
+  searchQuery = searchEl.value.trim().toLowerCase()
   rerender()
 })
 
@@ -263,12 +270,13 @@ function renderEntries(entries: Entry[], sources: Source[]): void {
   currentEntries = entries
   currentSources = sources
   entriesEl.textContent = ''
+  const filtered = searchQuery ? entries.filter((e) => e.name.toLowerCase().includes(searchQuery)) : entries
   if (viewMode === 'tree') {
-    for (const root of buildTree(entries, sources)) {
+    for (const root of buildTree(filtered, sources)) {
       entriesEl.appendChild(renderFolder(root))
     }
   } else {
-    for (const entry of sortEntries(entries)) {
+    for (const entry of sortEntries(filtered)) {
       entriesEl.appendChild(renderFile(entry))
     }
   }

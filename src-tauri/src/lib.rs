@@ -20,6 +20,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(library_cmds::Library::load(&store::cache_dir(&store::state_file()).join("library.json")))
+        .manage(video_cmds::VideoInfoCache::default())
         .manage(store::Store::load(&store::state_file()))
         .invoke_handler(tauri::generate_handler![
             library_cmds::sources,
