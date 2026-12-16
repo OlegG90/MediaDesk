@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MediaHub</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <div id="app">
+      <nav id="sidebar" aria-label="Sections">
+        <h2>MediaHub</h2>
+        <ul id="sections"></ul>
+      </nav>
+      <main id="content">
+        <header id="content-head"></header>
+        <form id="add-source" autocomplete="off">
+          <input id="add-path" type="text" placeholder="Folder path, e.g. C:\Videos or \\nas\share" aria-label="Folder path" />
+          <button type="submit" class="primary">Add folder</button>
+          <button type="button" id="rescan">Rescan</button>
+        </form>
+        <ul id="sources"></ul>
+        <ul id="entries"></ul>
+      </main>
+    </div>
+  </body>
+</html>

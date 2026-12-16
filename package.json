@@ -1,0 +1,24 @@
+{
+  "name": "mediahub",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build:web": "tsc --noEmit && vite build",
+    "tauri": "tauri",
+    "build": "tauri build --no-bundle",
+    "test": "vitest run && cargo test --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.11.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0",
+    "vitest": "^5.0.1"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.11.1"
+  },
+  "engines": {
+    "node": "^24.15.0 || >=26.0.0"
+  }
+}

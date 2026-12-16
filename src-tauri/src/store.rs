@@ -1,0 +1,121 @@
+//! The app's settings: the library's sources and the disabled modules.
+
+use crate::library::Source;
+use serde::{Deserialize, Serialize};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+const FILE_NAME: &str = "mediahub.json";
+const APP_DIR: &str = "mediahub";
+
+/// The persisted settings, kept behind a lock so commands can read and update
+/// them from any thread.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Inner {
+    pub(crate) sources: Vec<Source>,
+    pub(crate) disabled_modules: Vec<String>,
+}
+
+pub(crate) struct Store {
+    inner: Mutex<Inner>,
+}
+
+impl Store {
+    pub(crate) fn load(path: &Path) -> Self {
+        let inner = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Inner>(&bytes).ok())
+            .unwrap_or_default();
+        Store { inner: Mutex::new(inner) }
+    }
+
+    pub(crate) fn read<R>(&self, f: impl FnOnce(&Inner) -> R) -> R {
+        f(&self.inner.lock().unwrap())
+    }
+
+    pub(crate) fn update<R>(&self, f: impl FnOnce(&mut Inner) -> R) -> R {
+        f(&mut self.inner.lock().unwrap())
+    }
+
+    pub(crate) fn save_to(&self, path: &Path) -> io::Result<()> {
+        let guard = self.inner.lock().unwrap();
+        let bytes = serde_json::to_vec_pretty(&*guard).map_err(io::Error::other)?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        write_atomically(path, &bytes)
+    }
+}
+
+/// Where the settings file lives: next to the exe when that folder is writable
+/// (portable mode), otherwise `%APPDATA%\mediahub`.
+pub(crate) fn state_file() -> PathBuf {
+    let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    let app_data = std::env::var_os("APPDATA").map(PathBuf::from);
+    match (exe, app_data) {
+        (Some(dir), _) if is_writable(&dir) => dir.join(FILE_NAME),
+        (_, Some(app_data)) => app_data.join(APP_DIR).join(FILE_NAME),
+        (Some(dir), None) => dir.join(FILE_NAME),
+        (None, None) => PathBuf::from(FILE_NAME),
+    }
+}
+
+/// The library cache lives next to the state file, in `mediahub-cache`.
+pub(crate) fn cache_dir(state: &Path) -> PathBuf {
+    state.parent().unwrap_or(Path::new(".")).join("mediahub-cache")
+}
+
+/// Writes `bytes` to `path` through a temp file, so a crash never leaves a
+/// half-written file.
+pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
+}
+
+fn is_writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".mediahub-probe-{}", std::process::id()));
+    match std::fs::File::create(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::Status;
+    use crate::media::MediaType;
+
+    #[test]
+    fn store_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mediahub.json");
+        let store = Store::load(&path);
+        store.update(|s| {
+            s.sources.push(Source {
+                id: "s1".into(),
+                media_type: MediaType::Video,
+                path: "C:/Videos".into(),
+                status: Status::unknown(),
+            })
+        });
+        store.save_to(&path).unwrap();
+        let loaded = Store::load(&path);
+        assert_eq!(loaded.read(|s| s.sources.len()), 1);
+    }
+
+    #[test]
+    fn write_atomically_leaves_no_tmp() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mediahub.json");
+        write_atomically(&path, b"{}").unwrap();
+        assert!(path.exists());
+        assert!(!path.with_extension("tmp").exists());
+    }
+}
