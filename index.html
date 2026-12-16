@@ -59,37 +59,6 @@
             <input id="search" type="search" placeholder="Search" />
           </div>
           <ul id="entries"></ul>
-          <section id="video-detail" hidden>
-            <h3 id="video-detail-title"></h3>
-            <dl id="video-detail-rows"></dl>
-            <ul id="video-detail-streams"></ul>
-            <p>
-              <button type="button" id="video-open" class="primary">Open</button>
-              <button type="button" id="video-close">Close</button>
-            </p>
-          </section>
-          <section id="music-detail" hidden>
-            <h3 id="music-detail-title"></h3>
-            <dl id="music-detail-rows"></dl>
-            <p id="music-detail-lyrics" class="muted"></p>
-            <p>
-              <button type="button" id="music-close">Close</button>
-            </p>
-          </section>
-          <section id="tag-edit" hidden>
-            <h3 id="tag-edit-title"></h3>
-            <form id="music-edit" autocomplete="off">
-              <label>Title <input id="me-title" type="text" /></label>
-              <label>Artist <input id="me-artist" type="text" /></label>
-              <label>Album <input id="me-album" type="text" /></label>
-              <label>Track <input id="me-track" type="number" /></label>
-              <label class="stack">Lyrics <textarea id="me-lyrics" rows="4"></textarea></label>
-              <p>
-                <button type="submit" class="primary">Save</button>
-                <button type="button" id="tag-edit-cancel">Cancel</button>
-              </p>
-            </form>
-          </section>
         </div>
         <section id="catalogs-view" hidden>
           <h3 id="catalogs-title"></h3>
@@ -121,6 +90,37 @@
             <input type="checkbox" id="set-autostart" />
             <span>Launch at startup</span>
           </label>
+        </section>
+        <section id="video-detail" hidden>
+          <h3 id="video-detail-title"></h3>
+          <dl id="video-detail-rows"></dl>
+          <ul id="video-detail-streams"></ul>
+          <p>
+            <button type="button" id="video-open" class="primary">Open</button>
+            <button type="button" id="video-close">Close</button>
+          </p>
+        </section>
+        <section id="music-detail" hidden>
+          <h3 id="music-detail-title"></h3>
+          <dl id="music-detail-rows"></dl>
+          <p id="music-detail-lyrics" class="muted"></p>
+          <p>
+            <button type="button" id="music-close">Close</button>
+          </p>
+        </section>
+        <section id="tag-edit" hidden>
+          <h3 id="tag-edit-title"></h3>
+          <form id="music-edit" autocomplete="off">
+            <label>Title <input id="me-title" type="text" /></label>
+            <label>Artist <input id="me-artist" type="text" /></label>
+            <label>Album <input id="me-album" type="text" /></label>
+            <label>Track <input id="me-track" type="number" /></label>
+            <label class="stack">Lyrics <textarea id="me-lyrics" rows="4"></textarea></label>
+            <p>
+              <button type="submit" class="primary">Save</button>
+              <button type="button" id="tag-edit-cancel">Cancel</button>
+            </p>
+          </form>
         </section>
       </main>
     </div>

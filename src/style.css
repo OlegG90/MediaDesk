@@ -270,15 +270,27 @@ button.primary {
 }
 
 #video-detail,
-#music-detail {
+#music-detail,
+#tag-edit {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1000;
+  min-width: 420px;
+  max-width: 80vw;
+  max-height: 80vh;
+  overflow: auto;
+  background: var(--bg-alt);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 12px;
-  margin-top: 12px;
+  box-shadow: var(--shadow);
+  padding: 16px;
 }
 
 #video-detail h3,
-#music-detail h3 {
+#music-detail h3,
+#tag-edit h3 {
   margin: 0 0 8px;
 }
 
@@ -304,24 +316,6 @@ button.primary {
   white-space: pre-line;
   max-height: 240px;
   overflow: auto;
-  margin: 0 0 8px;
-}
-
-#tag-edit {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 1000;
-  min-width: 420px;
-  background: var(--bg-alt);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow);
-  padding: 16px;
-}
-
-#tag-edit h3 {
   margin: 0 0 8px;
 }
 
