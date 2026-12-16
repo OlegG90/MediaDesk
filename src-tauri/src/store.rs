@@ -16,6 +16,8 @@ const APP_DIR: &str = "mediahub";
 pub(crate) struct Inner {
     pub(crate) sources: Vec<Source>,
     pub(crate) disabled_modules: Vec<String>,
+    #[serde(default)]
+    pub(crate) tray: bool,
 }
 
 pub(crate) struct Store {

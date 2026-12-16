@@ -24,6 +24,11 @@ interface Entry {
   sourceId: string
 }
 
+interface Settings {
+  tray: boolean
+  autostart: boolean
+}
+
 const SECTIONS: { type: MediaType; label: string }[] = [
   { type: 'video', label: 'Video' },
   { type: 'books', label: 'Books' },
@@ -31,14 +36,19 @@ const SECTIONS: { type: MediaType; label: string }[] = [
 ]
 
 let current: MediaType = 'video'
+let view: 'library' | 'settings' = 'library'
 
 const sectionsEl = document.getElementById('sections')!
+const settingsNav = document.getElementById('settings-nav') as HTMLButtonElement
 const contentHead = document.getElementById('content-head')!
-const sourcesEl = document.getElementById('sources')!
-const entriesEl = document.getElementById('entries')!
 const addForm = document.getElementById('add-source') as HTMLFormElement
 const addPath = document.getElementById('add-path') as HTMLInputElement
+const sourcesEl = document.getElementById('sources')!
+const entriesEl = document.getElementById('entries')!
 const rescanEl = document.getElementById('rescan')!
+const settingsView = document.getElementById('settings-view')!
+const setTrayEl = document.getElementById('set-tray') as HTMLInputElement
+const setAutostartEl = document.getElementById('set-autostart') as HTMLInputElement
 
 function renderSections(): void {
   sectionsEl.textContent = ''
@@ -47,16 +57,38 @@ function renderSections(): void {
     const button = document.createElement('button')
     button.type = 'button'
     button.textContent = section.label
-    button.classList.toggle('active', section.type === current)
+    button.classList.toggle('active', view === 'library' && section.type === current)
     button.addEventListener('click', () => void select(section.type))
     li.appendChild(button)
     sectionsEl.appendChild(li)
   }
+  settingsNav.classList.toggle('active', view === 'settings')
+}
+
+function showLibrary(): void {
+  view = 'library'
+  settingsView.hidden = true
+  contentHead.hidden = false
+  addForm.hidden = false
+  sourcesEl.hidden = false
+  entriesEl.hidden = false
+  renderSections()
+}
+
+function showSettings(): void {
+  view = 'settings'
+  contentHead.hidden = true
+  addForm.hidden = true
+  sourcesEl.hidden = true
+  entriesEl.hidden = true
+  settingsView.hidden = false
+  renderSections()
+  void loadSettings()
 }
 
 async function select(type: MediaType): Promise<void> {
   current = type
-  renderSections()
+  showLibrary()
   await refresh()
 }
 
@@ -70,6 +102,12 @@ async function refresh(): Promise<void> {
   contentHead.textContent = `${label} · ${mine.length} folder(s) · ${entries.length} file(s)`
   renderSources(mine)
   renderEntries(entries)
+}
+
+async function loadSettings(): Promise<void> {
+  const settings = await invoke<Settings>('get_settings')
+  setTrayEl.checked = settings.tray
+  setAutostartEl.checked = settings.autostart
 }
 
 function renderSources(sources: Source[]): void {
@@ -117,6 +155,16 @@ async function rescan(): Promise<void> {
   await invoke('rescan')
   await refresh()
 }
+
+settingsNav.addEventListener('click', () => showSettings())
+
+setTrayEl.addEventListener('change', () => {
+  invoke('set_tray', { enabled: setTrayEl.checked }).catch(console.error)
+})
+
+setAutostartEl.addEventListener('change', () => {
+  invoke('set_autostart', { enabled: setAutostartEl.checked }).catch(console.error)
+})
 
 addForm.addEventListener('submit', (event) => {
   event.preventDefault()

@@ -83,6 +83,46 @@ body {
   color: var(--accent-fg);
 }
 
+#meta-nav {
+  list-style: none;
+  padding: 8px 0 0;
+  margin: 12px 0 0;
+  border-top: 1px solid var(--border);
+}
+
+#meta-nav button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+#meta-nav button:hover {
+  background: var(--border);
+}
+
+#meta-nav button.active {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+#settings-view h3 {
+  margin: 0 0 8px;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+
 #content {
   flex: 1;
   padding: 16px;

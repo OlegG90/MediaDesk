@@ -12,6 +12,10 @@
       <nav id="sidebar" aria-label="Sections">
         <h2>MediaHub</h2>
         <ul id="sections"></ul>
+        <hr />
+        <ul id="meta-nav">
+          <li><button type="button" id="settings-nav">Settings</button></li>
+        </ul>
       </nav>
       <main id="content">
         <header id="content-head"></header>
@@ -22,6 +26,17 @@
         </form>
         <ul id="sources"></ul>
         <ul id="entries"></ul>
+        <section id="settings-view" hidden>
+          <h3>Settings</h3>
+          <label class="setting">
+            <input type="checkbox" id="set-tray" />
+            <span>Hide to tray on close</span>
+          </label>
+          <label class="setting">
+            <input type="checkbox" id="set-autostart" />
+            <span>Launch at startup</span>
+          </label>
+        </section>
       </main>
     </div>
   </body>

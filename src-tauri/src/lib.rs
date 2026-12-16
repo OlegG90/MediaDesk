@@ -3,11 +3,17 @@ mod library;
 mod library_cmds;
 mod media;
 mod store;
+mod system_cmds;
+mod tray;
 
 pub(crate) type CmdResult<T> = Result<T, String>;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .manage(library_cmds::Library::load(&store::cache_dir(&store::state_file()).join("library.json")))
         .manage(store::Store::load(&store::state_file()))
         .invoke_handler(tauri::generate_handler![
@@ -16,7 +22,17 @@ pub fn run() {
             library_cmds::remove_source,
             library_cmds::rescan,
             library_cmds::entries,
+            system_cmds::get_settings,
+            system_cmds::set_tray,
+            system_cmds::set_autostart,
         ])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if tray::keep_open(window) {
+                    api.prevent_close();
+                }
+            }
+        })
         .setup(|app| {
             open_window(app.handle())?;
             Ok(())
