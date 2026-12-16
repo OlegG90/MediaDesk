@@ -136,6 +136,64 @@ body {
   color: var(--muted);
 }
 
+#toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.seg button {
+  border: 0;
+  border-radius: 0;
+  background: var(--bg-alt);
+  color: var(--fg);
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.seg button.active {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+#sort-dir {
+  padding: 4px 10px;
+}
+
+#entries .tree-folder > ul {
+  list-style: none;
+  padding: 0 0 0 16px;
+  margin: 0;
+}
+
+#entries .tree-folder-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+#entries .tree-folder-head .tree-chevron {
+  width: 12px;
+  display: inline-block;
+  font-size: 10px;
+}
+
 #sources-view h3,
 #settings-view h3 {
   margin: 0 0 8px;

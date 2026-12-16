@@ -4,6 +4,8 @@ import { formatDuration, formatSize } from './format'
 type MediaType = 'video' | 'music' | 'books'
 type Section = 'library' | 'catalogs' | 'settings'
 type NavId = `${MediaType}:${Section}` | 'system'
+type ViewMode = 'flat' | 'tree'
+type SortBy = 'name' | 'date'
 
 interface Status {
   state: 'unknown' | 'available' | 'unavailable'
@@ -58,6 +60,12 @@ interface Action {
   args: string
 }
 
+interface TreeNode {
+  name: string
+  files: Entry[]
+  children: TreeNode[]
+}
+
 const SECTIONS: { media: MediaType; label: string }[] = [
   { media: 'video', label: 'Video' },
   { media: 'music', label: 'Music' },
@@ -75,8 +83,12 @@ function mediaLabel(media: MediaType): string {
 }
 
 let nav: NavId = 'video:library'
+let viewMode: ViewMode = 'flat'
+let sortBy: SortBy = 'name'
+let sortAsc = true
 let openEntry: Entry | null = null
 let currentEntries: Entry[] = []
+let currentSources: Source[] = []
 
 const libraryView = document.getElementById('library-view')!
 const catalogsView = document.getElementById('catalogs-view')!
@@ -105,6 +117,9 @@ const videoClose = document.getElementById('video-close') as HTMLButtonElement
 const contextMenu = document.getElementById('context-menu')!
 const ctxOpen = document.getElementById('ctx-open') as HTMLButtonElement
 const ctxActions = document.getElementById('ctx-actions')!
+const modeButtons = document.querySelectorAll<HTMLButtonElement>('#mode-seg button')
+const sortButtons = document.querySelectorAll<HTMLButtonElement>('#sort-seg button')
+const sortDirEl = document.getElementById('sort-dir') as HTMLButtonElement
 
 for (const head of document.querySelectorAll<HTMLButtonElement>('.section-head')) {
   const list = document.getElementById(head.getAttribute('aria-controls')!)!
@@ -117,6 +132,34 @@ for (const head of document.querySelectorAll<HTMLButtonElement>('.section-head')
 
 for (const item of document.querySelectorAll<HTMLButtonElement>('.side-item')) {
   item.addEventListener('click', () => show(item.dataset.nav as NavId))
+}
+
+for (const button of modeButtons) {
+  button.addEventListener('click', () => {
+    viewMode = button.dataset.mode as ViewMode
+    setSegActive(modeButtons, 'mode', viewMode)
+    rerender()
+  })
+}
+
+for (const button of sortButtons) {
+  button.addEventListener('click', () => {
+    sortBy = button.dataset.sort as SortBy
+    setSegActive(sortButtons, 'sort', sortBy)
+    rerender()
+  })
+}
+
+sortDirEl.addEventListener('click', () => {
+  sortAsc = !sortAsc
+  sortDirEl.textContent = sortAsc ? '↑' : '↓'
+  rerender()
+})
+
+function setSegActive(buttons: NodeListOf<HTMLButtonElement>, key: 'mode' | 'sort', value: string): void {
+  for (const button of buttons) {
+    button.classList.toggle('active', button.dataset[key] === value)
+  }
 }
 
 function renderNav(): void {
@@ -149,7 +192,7 @@ async function refreshLibrary(): Promise<void> {
   ])
   const mine = sources.filter((source) => source.mediaType === media)
   contentHead.textContent = `${mediaLabel(media)} · ${mine.length} folder(s) · ${entries.length} file(s)`
-  renderEntries(entries)
+  renderEntries(entries, mine)
 }
 
 async function refreshCatalogs(): Promise<void> {
@@ -216,26 +259,107 @@ function renderActions(actions: Action[]): void {
   }
 }
 
-function renderEntries(entries: Entry[]): void {
+function renderEntries(entries: Entry[], sources: Source[]): void {
   currentEntries = entries
+  currentSources = sources
   entriesEl.textContent = ''
-  entries.forEach((entry, index) => {
-    const li = document.createElement('li')
-    li.dataset.index = String(index)
-    if (splitNav(nav)!.media === 'video') {
-      const button = document.createElement('button')
-      button.type = 'button'
-      button.className = 'entry'
-      button.textContent = entry.name
-      button.title = entry.path
-      button.addEventListener('click', () => void showVideoDetail(entry))
-      li.appendChild(button)
-    } else {
-      li.textContent = entry.name
-      li.title = entry.path
+  if (viewMode === 'tree') {
+    for (const root of buildTree(entries, sources)) {
+      entriesEl.appendChild(renderFolder(root))
     }
-    entriesEl.appendChild(li)
+  } else {
+    for (const entry of sortEntries(entries)) {
+      entriesEl.appendChild(renderFile(entry))
+    }
+  }
+}
+
+function rerender(): void {
+  renderEntries(currentEntries, currentSources)
+}
+
+function sortEntries(entries: Entry[]): Entry[] {
+  const sorted = [...entries].sort((a, b) => {
+    const cmp = sortBy === 'name' ? a.name.localeCompare(b.name) : a.mtime - b.mtime
+    return sortAsc ? cmp : -cmp
   })
+  return sorted
+}
+
+function buildTree(entries: Entry[], sources: Source[]): TreeNode[] {
+  const roots: TreeNode[] = sources.map((source) => ({ name: source.path, files: [], children: [] }))
+  const rootBySource = new Map(sources.map((source, index) => [source.id, roots[index]]))
+  for (const entry of entries) {
+    const root = rootBySource.get(entry.sourceId)
+    if (!root) continue
+    insert(root, dirComponents(entry.path, root.name), entry)
+  }
+  return roots
+}
+
+function dirComponents(filePath: string, rootPath: string): string[] {
+  const rel = filePath.startsWith(rootPath) ? filePath.slice(rootPath.length) : filePath
+  const parts = rel.replace(/^[\\/]+/, '').split(/[\\/]/)
+  parts.pop()
+  return parts.filter((part) => part.length > 0)
+}
+
+function insert(node: TreeNode, dirs: string[], entry: Entry): void {
+  if (dirs.length === 0) {
+    node.files.push(entry)
+    return
+  }
+  const [head, ...rest] = dirs
+  let child = node.children.find((c) => c.name === head)
+  if (!child) {
+    child = { name: head, files: [], children: [] }
+    node.children.push(child)
+  }
+  insert(child, rest, entry)
+}
+
+function renderFolder(folder: TreeNode): HTMLElement {
+  const li = document.createElement('li')
+  li.className = 'tree-folder'
+
+  const head = document.createElement('button')
+  head.type = 'button'
+  head.className = 'tree-folder-head'
+  const chevron = document.createElement('span')
+  chevron.className = 'tree-chevron'
+  chevron.textContent = '▾'
+  head.append(chevron, document.createTextNode(folder.name))
+
+  const list = document.createElement('ul')
+  head.addEventListener('click', () => {
+    const collapsed = list.hidden
+    list.hidden = !collapsed
+    chevron.textContent = collapsed ? '▾' : '▸'
+  })
+
+  li.append(head, list)
+  const children = [...folder.children].sort((a, b) => a.name.localeCompare(b.name))
+  for (const child of children) list.appendChild(renderFolder(child))
+  for (const entry of sortEntries(folder.files)) list.appendChild(renderFile(entry))
+  return li
+}
+
+function renderFile(entry: Entry): HTMLElement {
+  const li = document.createElement('li')
+  li.dataset.path = entry.path
+  if (splitNav(nav)!.media === 'video') {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'entry'
+    button.textContent = entry.name
+    button.title = entry.path
+    button.addEventListener('click', () => void showVideoDetail(entry))
+    li.appendChild(button)
+  } else {
+    li.textContent = entry.name
+    li.title = entry.path
+  }
+  return li
 }
 
 function showContextMenu(entry: Entry, x: number, y: number): void {
@@ -357,11 +481,11 @@ addActionForm.addEventListener('submit', (event) => {
 })
 
 entriesEl.addEventListener('contextmenu', (event) => {
-  const li = (event.target as HTMLElement).closest('li')
-  if (!li || li.dataset.index == null) return
+  const li = (event.target as HTMLElement).closest('li[data-path]')
+  if (!li) return
   event.preventDefault()
-  const entry = currentEntries[Number(li.dataset.index)]
-  showContextMenu(entry, event.clientX, event.clientY)
+  const entry = currentEntries.find((e) => e.path === li.dataset.path)
+  if (entry) showContextMenu(entry, event.clientX, event.clientY)
 })
 
 ctxOpen.addEventListener('click', () => {

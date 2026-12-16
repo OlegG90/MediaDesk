@@ -46,6 +46,17 @@
       <main id="content">
         <div id="library-view">
           <header id="content-head"></header>
+          <div id="toolbar">
+            <div class="seg" id="mode-seg">
+              <button type="button" data-mode="flat" class="active">List</button>
+              <button type="button" data-mode="tree">Folders</button>
+            </div>
+            <div class="seg" id="sort-seg">
+              <button type="button" data-sort="name" class="active">Name</button>
+              <button type="button" data-sort="date">Date</button>
+            </div>
+            <button type="button" id="sort-dir" title="Sort direction">↑</button>
+          </div>
           <ul id="entries"></ul>
           <section id="video-detail" hidden>
             <h3 id="video-detail-title"></h3>
