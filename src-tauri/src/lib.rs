@@ -46,6 +46,7 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            library_cmds::start_poller(app.handle().clone());
             open_window(app.handle())?;
             Ok(())
         })

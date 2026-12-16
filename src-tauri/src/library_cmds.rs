@@ -1,19 +1,27 @@
 //! Commands the window calls: the sources, scanning, and the file list.
 
-use crate::library::{Cache, Entry, EntryInfo, Source, Status};
+use crate::library::{Cache, Entry, EntryInfo, Source, State as SourceState, Status};
 use crate::media::MediaType;
 use crate::store::{self, Store};
 use crate::CmdResult;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
-use tauri::State;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager, State};
 use tokio::time::timeout;
 
 /// How long one source may take before it counts as unavailable. A folder on a
 /// dead network share can block in `read_dir` for a long time; the timeout
 /// abandons the scan so one source never holds the others up.
 const SCAN_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How often the poller wakes to retry offline sources.
+const POLL_INTERVAL: Duration = Duration::from_secs(30);
+/// The delay before the first retry of a failing source.
+const POLL_BASE: Duration = Duration::from_secs(30);
+/// The longest a source waits between retries.
+const POLL_MAX: Duration = Duration::from_secs(600);
 
 /// The in-memory library: a source id → its last scan.
 pub(crate) struct Library {
@@ -127,6 +135,58 @@ async fn scan_with_timeout(source: Source) -> (Status, Vec<Entry>) {
     }
 }
 
+/// Starts the background poller: it retries offline sources with backoff, so a
+/// network share that comes back is picked up without a manual rescan.
+pub(crate) fn start_poller(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut failures: BTreeMap<String, u32> = BTreeMap::new();
+        let mut next: BTreeMap<String, Instant> = BTreeMap::new();
+        let mut tick = tokio::time::interval(POLL_INTERVAL);
+        loop {
+            tick.tick().await;
+            let now = Instant::now();
+            let due: Vec<Source> = app.state::<Store>().read(|s| {
+                s.sources
+                    .iter()
+                    .filter(|src| matches!(src.status.state, SourceState::Unavailable))
+                    .filter(|src| next.get(&src.id).is_none_or(|at| *at <= now))
+                    .cloned()
+                    .collect()
+            });
+            if due.is_empty() {
+                failures.clear();
+                next.clear();
+                continue;
+            }
+            for source in due {
+                let id = source.id.clone();
+                let (status, entries) = scan_with_timeout(source).await;
+                app.state::<Library>().cache.lock().unwrap().apply(&id, status.clone(), entries);
+                set_status(&app.state::<Store>(), &id, status.clone());
+                match status.state {
+                    SourceState::Unavailable => {
+                        let n = failures.entry(id.clone()).or_insert(0);
+                        *n = n.saturating_add(1);
+                        next.insert(id, now + backoff(*n));
+                    }
+                    _ => {
+                        failures.remove(&id);
+                        next.remove(&id);
+                    }
+                }
+            }
+            let _ = app.state::<Store>().save_to(&store::state_file());
+            save_cache(&app.state::<Library>());
+        }
+    });
+}
+
+/// The delay before retrying a source that has failed `failures` times in a row.
+fn backoff(failures: u32) -> Duration {
+    let shift = failures.saturating_sub(1).min(5);
+    (POLL_BASE * 2u32.pow(shift)).min(POLL_MAX)
+}
+
 fn set_status(store: &Store, id: &str, status: Status) {
     store.update(|s| {
         if let Some(src) = s.sources.iter_mut().find(|src| src.id == id) {
@@ -152,4 +212,17 @@ fn save_cache(library: &Library) {
     let cache = library.cache.lock().unwrap();
     let path = store::cache_dir(&store::state_file()).join("library.json");
     let _ = cache.save(&path);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_grows_and_caps() {
+        assert_eq!(backoff(1), Duration::from_secs(30));
+        assert_eq!(backoff(2), Duration::from_secs(60));
+        assert_eq!(backoff(3), Duration::from_secs(120));
+        assert_eq!(backoff(7), Duration::from_secs(600));
+    }
 }
