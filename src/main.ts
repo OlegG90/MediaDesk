@@ -139,15 +139,20 @@ const videoClose = document.getElementById('video-close') as HTMLButtonElement
 const musicDetail = document.getElementById('music-detail')!
 const musicDetailTitle = document.getElementById('music-detail-title')!
 const musicDetailRows = document.getElementById('music-detail-rows')!
+const musicDetailLyrics = document.getElementById('music-detail-lyrics')!
+const tagEdit = document.getElementById('tag-edit')!
+const tagEditTitle = document.getElementById('tag-edit-title')!
 const musicEdit = document.getElementById('music-edit') as HTMLFormElement
 const meTitle = document.getElementById('me-title') as HTMLInputElement
 const meArtist = document.getElementById('me-artist') as HTMLInputElement
 const meAlbum = document.getElementById('me-album') as HTMLInputElement
 const meTrack = document.getElementById('me-track') as HTMLInputElement
 const meLyrics = document.getElementById('me-lyrics') as HTMLTextAreaElement
+const tagEditCancel = document.getElementById('tag-edit-cancel') as HTMLButtonElement
 const musicClose = document.getElementById('music-close') as HTMLButtonElement
 const contextMenu = document.getElementById('context-menu')!
 const ctxOpen = document.getElementById('ctx-open') as HTMLButtonElement
+const ctxEditTags = document.getElementById('ctx-edit-tags') as HTMLButtonElement
 const ctxActions = document.getElementById('ctx-actions')!
 const modeButtons = document.querySelectorAll<HTMLButtonElement>('#mode-seg button')
 const sortButtons = document.querySelectorAll<HTMLButtonElement>('#sort-seg button')
@@ -215,6 +220,7 @@ function show(next: NavId): void {
   settingsView.hidden = next !== 'system'
   hideVideoDetail()
   hideMusicDetail()
+  tagEdit.hidden = true
   hideContextMenu()
   renderNav()
   if (!split) void loadSettings()
@@ -405,6 +411,7 @@ function showContextMenu(entry: Entry, x: number, y: number): void {
   openEntry = entry
   contextMenu.style.left = `${x}px`
   contextMenu.style.top = `${y}px`
+  ctxEditTags.hidden = splitNav(nav)!.media !== 'music'
   contextMenu.hidden = false
   void loadContextActions(entry)
 }
@@ -481,9 +488,14 @@ async function showMusicDetail(entry: Entry): Promise<void> {
   musicEntry = entry
   musicDetailTitle.textContent = entry.name
   musicDetailRows.textContent = ''
+  musicDetailLyrics.textContent = ''
   try {
     const info = await invoke<MusicInfo>('music_info', { key: entry.key })
     const rows: [string, string][] = []
+    if (info.title) rows.push(['Title', info.title])
+    if (info.artist) rows.push(['Artist', info.artist])
+    if (info.album) rows.push(['Album', info.album])
+    if (info.track != null) rows.push(['Track', String(info.track)])
     if (info.durationSecs != null) rows.push(['Duration', formatDuration(info.durationSecs)])
     if (info.sampleRate != null) rows.push(['Sample rate', `${info.sampleRate} Hz`])
     if (info.channels != null) rows.push(['Channels', String(info.channels)])
@@ -495,17 +507,30 @@ async function showMusicDetail(entry: Entry): Promise<void> {
       dd.textContent = value
       musicDetailRows.append(dt, dd)
     }
-    meTitle.value = info.title ?? ''
-    meArtist.value = info.artist ?? ''
-    meAlbum.value = info.album ?? ''
-    meTrack.value = info.track != null ? String(info.track) : ''
-    meLyrics.value = info.lyrics ?? ''
+    if (info.lyrics) musicDetailLyrics.textContent = info.lyrics
   } catch (error) {
     const dd = document.createElement('dd')
     dd.textContent = String(error)
     musicDetailRows.append(dd)
   }
   musicDetail.hidden = false
+}
+
+async function openTagEdit(entry: Entry): Promise<void> {
+  hideContextMenu()
+  musicEntry = entry
+  tagEditTitle.textContent = entry.name
+  try {
+    const info = await invoke<MusicInfo>('music_info', { key: entry.key })
+    meTitle.value = info.title ?? ''
+    meArtist.value = info.artist ?? ''
+    meAlbum.value = info.album ?? ''
+    meTrack.value = info.track != null ? String(info.track) : ''
+    meLyrics.value = info.lyrics ?? ''
+  } catch (error) {
+    console.error(error)
+  }
+  tagEdit.hidden = false
 }
 
 async function saveTags(): Promise<void> {
@@ -518,7 +543,8 @@ async function saveTags(): Promise<void> {
   if (meLyrics.value.trim()) edit.lyrics = meLyrics.value.trim()
   try {
     await invoke('set_tags', { key: musicEntry.key, edit })
-    await showMusicDetail(musicEntry)
+    tagEdit.hidden = true
+    if (!musicDetail.hidden) void showMusicDetail(musicEntry)
   } catch (error) {
     console.error(error)
   }
@@ -583,6 +609,10 @@ ctxOpen.addEventListener('click', () => {
   hideContextMenu()
 })
 
+ctxEditTags.addEventListener('click', () => {
+  if (openEntry) void openTagEdit(openEntry)
+})
+
 document.addEventListener('click', (event) => {
   if (!contextMenu.hidden && !contextMenu.contains(event.target as Node)) hideContextMenu()
 })
@@ -605,6 +635,9 @@ videoOpen.addEventListener('click', () => {
 
 videoClose.addEventListener('click', () => hideVideoDetail())
 musicClose.addEventListener('click', () => hideMusicDetail())
+tagEditCancel.addEventListener('click', () => {
+  tagEdit.hidden = true
+})
 musicEdit.addEventListener('submit', (event) => {
   event.preventDefault()
   void saveTags()

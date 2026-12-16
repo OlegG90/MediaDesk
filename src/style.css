@@ -307,6 +307,24 @@ button.primary {
   margin: 0 0 8px;
 }
 
+#tag-edit {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1000;
+  min-width: 420px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
+  padding: 16px;
+}
+
+#tag-edit h3 {
+  margin: 0 0 8px;
+}
+
 #music-edit label {
   display: flex;
   align-items: center;
