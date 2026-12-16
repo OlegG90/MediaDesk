@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   clearScreen: false,
   server: {
-    port: 1420,
+    port: 1422,
     strictPort: true,
     // The Rust side (its target/ holds gigabytes of build output) isn't the
     // page: watching it slows the start down.
