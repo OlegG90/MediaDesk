@@ -195,3 +195,56 @@ button.primary {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+#entries button.entry {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+#entries button.entry:hover {
+  text-decoration: underline;
+}
+
+#video-detail {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  margin-top: 12px;
+}
+
+#video-detail h3 {
+  margin: 0 0 8px;
+}
+
+#video-detail dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+}
+
+#video-detail dt {
+  color: var(--muted);
+}
+
+#video-detail dd {
+  margin: 0;
+}
+
+#video-detail-streams {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+}
+
+#video-detail-streams li {
+  padding: 2px 0;
+}

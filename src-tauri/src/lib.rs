@@ -5,6 +5,8 @@ mod media;
 mod store;
 mod system_cmds;
 mod tray;
+mod video;
+mod video_cmds;
 
 pub(crate) type CmdResult<T> = Result<T, String>;
 
@@ -14,6 +16,7 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
+        .plugin(tauri_plugin_opener::init())
         .manage(library_cmds::Library::load(&store::cache_dir(&store::state_file()).join("library.json")))
         .manage(store::Store::load(&store::state_file()))
         .invoke_handler(tauri::generate_handler![
@@ -25,6 +28,8 @@ pub fn run() {
             system_cmds::get_settings,
             system_cmds::set_tray,
             system_cmds::set_autostart,
+            video_cmds::video_info,
+            video_cmds::open_file,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {

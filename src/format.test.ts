@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatSize } from './format'
+import { formatDuration, formatSize } from './format'
 
 describe('formatSize', () => {
   it('formats bytes', () => {
@@ -17,5 +17,23 @@ describe('formatSize', () => {
   it('refuses invalid input', () => {
     expect(formatSize(-1)).toBe('—')
     expect(formatSize(Number.NaN)).toBe('—')
+  })
+})
+
+describe('formatDuration', () => {
+  it('formats minutes and seconds', () => {
+    expect(formatDuration(0)).toBe('0:00')
+    expect(formatDuration(65)).toBe('1:05')
+    expect(formatDuration(600)).toBe('10:00')
+  })
+
+  it('formats hours', () => {
+    expect(formatDuration(3600)).toBe('1:00:00')
+    expect(formatDuration(7325)).toBe('2:02:05')
+  })
+
+  it('refuses invalid input', () => {
+    expect(formatDuration(-1)).toBe('—')
+    expect(formatDuration(Number.NaN)).toBe('—')
   })
 })

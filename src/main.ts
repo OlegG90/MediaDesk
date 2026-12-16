@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { formatDuration, formatSize } from './format'
 
 type MediaType = 'video' | 'books' | 'music'
 
@@ -29,6 +30,24 @@ interface Settings {
   autostart: boolean
 }
 
+interface StreamInfo {
+  codecType: string
+  codecName?: string
+  width?: number
+  height?: number
+  channels?: number
+  sampleRate?: number
+  language?: string
+}
+
+interface VideoInfo {
+  container?: string
+  durationSecs?: number
+  sizeBytes?: number
+  bitRate?: number
+  streams: StreamInfo[]
+}
+
 const SECTIONS: { type: MediaType; label: string }[] = [
   { type: 'video', label: 'Video' },
   { type: 'books', label: 'Books' },
@@ -37,6 +56,7 @@ const SECTIONS: { type: MediaType; label: string }[] = [
 
 let current: MediaType = 'video'
 let view: 'library' | 'settings' = 'library'
+let openEntry: Entry | null = null
 
 const sectionsEl = document.getElementById('sections')!
 const settingsNav = document.getElementById('settings-nav') as HTMLButtonElement
@@ -49,6 +69,12 @@ const rescanEl = document.getElementById('rescan')!
 const settingsView = document.getElementById('settings-view')!
 const setTrayEl = document.getElementById('set-tray') as HTMLInputElement
 const setAutostartEl = document.getElementById('set-autostart') as HTMLInputElement
+const videoDetail = document.getElementById('video-detail')!
+const videoDetailTitle = document.getElementById('video-detail-title')!
+const videoDetailRows = document.getElementById('video-detail-rows')!
+const videoDetailStreams = document.getElementById('video-detail-streams')!
+const videoOpen = document.getElementById('video-open') as HTMLButtonElement
+const videoClose = document.getElementById('video-close') as HTMLButtonElement
 
 function renderSections(): void {
   sectionsEl.textContent = ''
@@ -72,6 +98,7 @@ function showLibrary(): void {
   addForm.hidden = false
   sourcesEl.hidden = false
   entriesEl.hidden = false
+  hideVideoDetail()
   renderSections()
 }
 
@@ -82,6 +109,7 @@ function showSettings(): void {
   sourcesEl.hidden = true
   entriesEl.hidden = true
   settingsView.hidden = false
+  hideVideoDetail()
   renderSections()
   void loadSettings()
 }
@@ -134,10 +162,69 @@ function renderEntries(entries: Entry[]): void {
   entriesEl.textContent = ''
   for (const entry of entries) {
     const li = document.createElement('li')
-    li.textContent = entry.name
-    li.title = entry.path
+    if (current === 'video') {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'entry'
+      button.textContent = entry.name
+      button.title = entry.path
+      button.addEventListener('click', () => void showVideoDetail(entry))
+      li.appendChild(button)
+    } else {
+      li.textContent = entry.name
+      li.title = entry.path
+    }
     entriesEl.appendChild(li)
   }
+}
+
+async function showVideoDetail(entry: Entry): Promise<void> {
+  openEntry = entry
+  videoDetailTitle.textContent = entry.name
+  videoDetailRows.textContent = ''
+  videoDetailStreams.textContent = ''
+  try {
+    const info = await invoke<VideoInfo>('video_info', { path: entry.path })
+    const rows: [string, string][] = []
+    if (info.container) rows.push(['Container', info.container])
+    if (info.durationSecs != null) rows.push(['Duration', formatDuration(info.durationSecs)])
+    if (info.sizeBytes != null) rows.push(['Size', formatSize(info.sizeBytes)])
+    if (info.bitRate != null) rows.push(['Bitrate', `${Math.round(info.bitRate / 1000)} kbps`])
+    for (const [label, value] of rows) {
+      const dt = document.createElement('dt')
+      dt.textContent = label
+      const dd = document.createElement('dd')
+      dd.textContent = value
+      videoDetailRows.append(dt, dd)
+    }
+    for (const stream of info.streams) {
+      const li = document.createElement('li')
+      li.textContent = streamText(stream)
+      videoDetailStreams.appendChild(li)
+    }
+  } catch (error) {
+    const dd = document.createElement('dd')
+    dd.textContent = String(error)
+    videoDetailRows.append(dd)
+  }
+  videoDetail.hidden = false
+}
+
+function streamText(stream: StreamInfo): string {
+  const parts = [stream.codecType]
+  if (stream.codecName) parts.push(stream.codecName)
+  if (stream.codecType === 'video' && stream.width && stream.height) parts.push(`${stream.width}×${stream.height}`)
+  if (stream.codecType === 'audio') {
+    if (stream.channels) parts.push(`${stream.channels} ch`)
+    if (stream.sampleRate) parts.push(`${Math.round(stream.sampleRate / 1000)} kHz`)
+  }
+  if (stream.language) parts.push(stream.language)
+  return parts.join(' · ')
+}
+
+function hideVideoDetail(): void {
+  videoDetail.hidden = true
+  openEntry = null
 }
 
 async function removeSource(id: string): Promise<void> {
@@ -165,6 +252,12 @@ setTrayEl.addEventListener('change', () => {
 setAutostartEl.addEventListener('change', () => {
   invoke('set_autostart', { enabled: setAutostartEl.checked }).catch(console.error)
 })
+
+videoOpen.addEventListener('click', () => {
+  if (openEntry) invoke('open_file', { path: openEntry.path }).catch(console.error)
+})
+
+videoClose.addEventListener('click', () => hideVideoDetail())
 
 addForm.addEventListener('submit', (event) => {
   event.preventDefault()
