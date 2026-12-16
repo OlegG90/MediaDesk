@@ -26,7 +26,7 @@ pub(crate) fn get_settings(app: AppHandle, store: State<Store>) -> CmdResult<Set
 #[tauri::command]
 pub(crate) fn set_tray(store: State<Store>, enabled: bool) -> CmdResult<()> {
     store.update(|s| s.tray = enabled);
-    store.save_to(&crate::store::state_file()).map_err(|e| e.to_string())
+    store.save()
 }
 
 #[tauri::command]

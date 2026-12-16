@@ -54,7 +54,7 @@ pub(crate) async fn add_source(
     media_type: MediaType,
     path: String,
 ) -> CmdResult<Source> {
-    let id = store.read(|s| new_id(&s.sources));
+    let id = store.read(|s| store::next_id(s.sources.iter().map(|x| x.id.as_str()), "source"));
     let mut source = Source {
         id: id.clone(),
         media_type,
@@ -62,13 +62,13 @@ pub(crate) async fn add_source(
         status: Status::unknown(),
     };
     store.update(|s| s.sources.push(source.clone()));
-    save_store(&store)?;
+    store.save()?;
 
     let (status, entries) = scan_with_timeout(source.clone()).await;
     source.status = status.clone();
     library.cache.lock().unwrap().apply(&id, status.clone(), entries);
     set_status(&store, &id, status);
-    save_store(&store)?;
+    store.save()?;
     save_cache(&library);
     Ok(source)
 }
@@ -77,7 +77,7 @@ pub(crate) async fn add_source(
 #[tauri::command]
 pub(crate) fn remove_source(store: State<Store>, library: State<Library>, id: String) -> CmdResult<()> {
     store.update(|s| s.sources.retain(|src| src.id != id));
-    save_store(&store)?;
+    store.save()?;
     library.cache.lock().unwrap().remove(&id);
     save_cache(&library);
     Ok(())
@@ -103,7 +103,6 @@ pub(crate) async fn rescan(store: State<'_, Store>, library: State<'_, Library>)
         library.cache.lock().unwrap().apply(&id, status.clone(), entries);
         set_status(&store, &id, status);
     }
-    save_store(&store)?;
     save_cache(&library);
     Ok(store.read(|s| s.sources.clone()))
 }
@@ -193,19 +192,6 @@ fn set_status(store: &Store, id: &str, status: Status) {
             src.status = status;
         }
     });
-}
-
-fn new_id(sources: &[Source]) -> String {
-    let max = sources
-        .iter()
-        .filter_map(|s| s.id.strip_prefix("source-")?.parse::<usize>().ok())
-        .max()
-        .unwrap_or(0);
-    format!("source-{}", max + 1)
-}
-
-fn save_store(store: &Store) -> Result<(), String> {
-    store.save_to(&store::state_file()).map_err(|e| e.to_string())
 }
 
 fn save_cache(library: &Library) {

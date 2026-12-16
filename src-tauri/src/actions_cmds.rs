@@ -22,16 +22,16 @@ pub(crate) fn add_action(
     command: String,
     args: String,
 ) -> CmdResult<()> {
-    let id = store.read(|s| new_id(&s.actions));
+    let id = store.read(|s| store::next_id(s.actions.iter().map(|a| a.id.as_str()), "action"));
     store.update(|s| s.actions.push(Action { id, name, media_type, command, args }));
-    save(&store)
+    store.save()
 }
 
 /// Removes an action by id.
 #[tauri::command]
 pub(crate) fn remove_action(store: State<Store>, id: String) -> CmdResult<()> {
     store.update(|s| s.actions.retain(|a| a.id != id));
-    save(&store)
+    store.save()
 }
 
 /// Runs the action over one file, resolved by key.
@@ -41,17 +41,4 @@ pub(crate) fn run_action(store: State<Store>, library: State<Library>, id: Strin
     let Some(action) = action else { return Err("the action is gone".into()) };
     let path = library.resolve(&key)?;
     crate::actions::run(&action, &path)
-}
-
-fn new_id(actions: &[Action]) -> String {
-    let max = actions
-        .iter()
-        .filter_map(|a| a.id.strip_prefix("action-")?.parse::<usize>().ok())
-        .max()
-        .unwrap_or(0);
-    format!("action-{}", max + 1)
-}
-
-fn save(store: &Store) -> Result<(), String> {
-    store.save_to(&store::state_file()).map_err(|e| e.to_string())
 }

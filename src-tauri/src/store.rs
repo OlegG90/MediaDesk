@@ -1,4 +1,4 @@
-//! The app's settings: the library's sources and the disabled modules.
+//! The app's settings: the library's sources and the custom actions.
 
 use crate::actions::Action;
 use crate::library::Source;
@@ -15,10 +15,10 @@ const APP_DIR: &str = "mediahub";
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Inner {
+    #[serde(default)]
     pub(crate) sources: Vec<Source>,
     #[serde(default)]
     pub(crate) actions: Vec<Action>,
-    pub(crate) disabled_modules: Vec<String>,
     #[serde(default)]
     pub(crate) tray: bool,
 }
@@ -52,6 +52,18 @@ impl Store {
         }
         write_atomically(path, &bytes)
     }
+
+    /// Saves to the state file, mapping the I/O error to a sentence.
+    pub(crate) fn save(&self) -> Result<(), String> {
+        self.save_to(&state_file()).map_err(|e| e.to_string())
+    }
+}
+
+/// The next `"<prefix>-N"` id after the largest N among the given ids.
+pub(crate) fn next_id<'a>(ids: impl Iterator<Item = &'a str>, prefix: &str) -> String {
+    let needle = format!("{prefix}-");
+    let max = ids.filter_map(|id| id.strip_prefix(&needle)?.parse::<usize>().ok()).max().unwrap_or(0);
+    format!("{needle}{}", max + 1)
 }
 
 /// Where the settings file lives: next to the exe when that folder is writable

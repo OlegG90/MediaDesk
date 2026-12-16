@@ -7,6 +7,9 @@
   --accent-fg: #ffffff;
   --border: #e5e5e5;
   --nav-width: 220px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
   font-family: "Segoe UI", system-ui, sans-serif;
 }
 
@@ -97,7 +100,7 @@ body {
   border: 0;
   background: none;
   color: var(--fg);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
@@ -146,7 +149,7 @@ body {
 .seg {
   display: inline-flex;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 
@@ -206,7 +209,7 @@ body {
 button {
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--bg-alt);
   color: var(--fg);
   cursor: pointer;
@@ -232,7 +235,7 @@ button.primary {
   gap: 8px;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   margin-bottom: 6px;
 }
 
@@ -268,7 +271,7 @@ button.primary {
 
 #video-detail {
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 12px;
   margin-top: 12px;
 }
@@ -324,7 +327,7 @@ button.primary {
 #add-action input {
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--bg-alt);
   color: var(--fg);
 }
@@ -355,7 +358,7 @@ button.primary {
   gap: 8px;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   margin-bottom: 6px;
 }
 
@@ -365,8 +368,8 @@ button.primary {
   min-width: 160px;
   background: var(--bg-alt);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
   padding: 4px;
 }
 
@@ -378,7 +381,7 @@ button.primary {
   background: none;
   color: var(--fg);
   padding: 6px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 

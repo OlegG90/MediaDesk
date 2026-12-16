@@ -493,7 +493,7 @@ document.addEventListener('click', (event) => {
 })
 
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') hideContextMenu()
+  if (event.code === 'Escape') hideContextMenu()
 })
 
 setTrayEl.addEventListener('change', () => {
