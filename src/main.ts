@@ -152,6 +152,7 @@ const tagEditCancel = document.getElementById('tag-edit-cancel') as HTMLButtonEl
 const musicClose = document.getElementById('music-close') as HTMLButtonElement
 const contextMenu = document.getElementById('context-menu')!
 const ctxOpen = document.getElementById('ctx-open') as HTMLButtonElement
+const ctxDetails = document.getElementById('ctx-details') as HTMLButtonElement
 const ctxEditTags = document.getElementById('ctx-edit-tags') as HTMLButtonElement
 const ctxActions = document.getElementById('ctx-actions')!
 const modeButtons = document.querySelectorAll<HTMLButtonElement>('#mode-seg button')
@@ -411,7 +412,9 @@ function showContextMenu(entry: Entry, x: number, y: number): void {
   openEntry = entry
   contextMenu.style.left = `${x}px`
   contextMenu.style.top = `${y}px`
-  ctxEditTags.hidden = splitNav(nav)!.media !== 'music'
+  const media = splitNav(nav)!.media
+  ctxDetails.hidden = media === 'books'
+  ctxEditTags.hidden = media !== 'music'
   contextMenu.hidden = false
   void loadContextActions(entry)
 }
@@ -606,6 +609,14 @@ entriesEl.addEventListener('contextmenu', (event) => {
 
 ctxOpen.addEventListener('click', () => {
   if (openEntry) invoke('open_file', { key: openEntry.key }).catch(console.error)
+  hideContextMenu()
+})
+
+ctxDetails.addEventListener('click', () => {
+  if (!openEntry) return
+  const media = splitNav(nav)!.media
+  if (media === 'video') void showVideoDetail(openEntry)
+  else if (media === 'music') void showMusicDetail(openEntry)
   hideContextMenu()
 })
 
