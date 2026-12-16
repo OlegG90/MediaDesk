@@ -144,19 +144,17 @@ pub(crate) fn start_poller(app: AppHandle) {
         loop {
             tick.tick().await;
             let now = Instant::now();
-            let due: Vec<Source> = app.state::<Store>().read(|s| {
-                s.sources
-                    .iter()
-                    .filter(|src| matches!(src.status.state, SourceState::Unavailable))
-                    .filter(|src| next.get(&src.id).is_none_or(|at| *at <= now))
-                    .cloned()
-                    .collect()
-            });
-            if due.is_empty() {
-                failures.clear();
-                next.clear();
-                continue;
-            }
+            let sources = app.state::<Store>().read(|s| s.sources.clone());
+            let due = due_sources(&sources, &next, now);
+            // Forget sources that came back or were removed; keep the rest's
+            // backoff state so a still-offline source keeps backing off.
+            let unavailable: Vec<String> = sources
+                .iter()
+                .filter(|src| matches!(src.status.state, SourceState::Unavailable))
+                .map(|src| src.id.clone())
+                .collect();
+            failures.retain(|id, _| unavailable.contains(id));
+            next.retain(|id, _| unavailable.contains(id));
             for source in due {
                 let id = source.id.clone();
                 let (status, entries) = scan_with_timeout(source).await;
@@ -186,6 +184,16 @@ fn backoff(failures: u32) -> Duration {
     (POLL_BASE * 2u32.pow(shift)).min(POLL_MAX)
 }
 
+/// The sources to retry this tick: unavailable and past their next-retry time.
+fn due_sources(sources: &[Source], next: &BTreeMap<String, Instant>, now: Instant) -> Vec<Source> {
+    sources
+        .iter()
+        .filter(|src| matches!(src.status.state, SourceState::Unavailable))
+        .filter(|src| next.get(&src.id).is_none_or(|at| *at <= now))
+        .cloned()
+        .collect()
+}
+
 fn set_status(store: &Store, id: &str, status: Status) {
     store.update(|s| {
         if let Some(src) = s.sources.iter_mut().find(|src| src.id == id) {
@@ -210,5 +218,21 @@ mod tests {
         assert_eq!(backoff(2), Duration::from_secs(60));
         assert_eq!(backoff(3), Duration::from_secs(120));
         assert_eq!(backoff(7), Duration::from_secs(600));
+    }
+
+    #[test]
+    fn due_sources_skips_not_yet_due() {
+        let source = Source {
+            id: "s1".into(),
+            media_type: MediaType::Video,
+            path: PathBuf::from("C:/v"),
+            status: Status::unavailable("gone"),
+        };
+        let now = Instant::now();
+        let mut next = BTreeMap::new();
+        next.insert("s1".into(), now + Duration::from_secs(60));
+        assert!(due_sources(std::slice::from_ref(&source), &next, now).is_empty());
+        next.insert("s1".into(), now);
+        assert_eq!(due_sources(std::slice::from_ref(&source), &next, now).len(), 1);
     }
 }
