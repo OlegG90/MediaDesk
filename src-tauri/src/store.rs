@@ -1,5 +1,6 @@
 //! The app's settings: the library's sources and the disabled modules.
 
+use crate::actions::Action;
 use crate::library::Source;
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -15,6 +16,8 @@ const APP_DIR: &str = "mediahub";
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Inner {
     pub(crate) sources: Vec<Source>,
+    #[serde(default)]
+    pub(crate) actions: Vec<Action>,
     pub(crate) disabled_modules: Vec<String>,
     #[serde(default)]
     pub(crate) tray: bool,

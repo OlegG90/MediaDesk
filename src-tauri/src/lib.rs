@@ -1,3 +1,5 @@
+mod actions;
+mod actions_cmds;
 mod fingerprint;
 mod library;
 mod library_cmds;
@@ -32,6 +34,10 @@ pub fn run() {
             system_cmds::pick_folder,
             video_cmds::video_info,
             video_cmds::open_file,
+            actions_cmds::actions,
+            actions_cmds::add_action,
+            actions_cmds::remove_action,
+            actions_cmds::run_action,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {

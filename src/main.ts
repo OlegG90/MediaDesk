@@ -50,6 +50,14 @@ interface VideoInfo {
   streams: StreamInfo[]
 }
 
+interface Action {
+  id: string
+  name: string
+  mediaType: MediaType
+  command: string
+  args: string
+}
+
 const SECTIONS: { media: MediaType; label: string }[] = [
   { media: 'video', label: 'Video' },
   { media: 'music', label: 'Music' },
@@ -68,6 +76,7 @@ function mediaLabel(media: MediaType): string {
 
 let nav: NavId = 'video:library'
 let openEntry: Entry | null = null
+let currentEntries: Entry[] = []
 
 const libraryView = document.getElementById('library-view')!
 const catalogsView = document.getElementById('catalogs-view')!
@@ -80,6 +89,11 @@ const sourcesEl = document.getElementById('sources')!
 const sourcesTitle = document.getElementById('sources-title')!
 const addFolderEl = document.getElementById('add-folder') as HTMLButtonElement
 const rescanEl = document.getElementById('rescan') as HTMLButtonElement
+const actionsEl = document.getElementById('actions')!
+const addActionForm = document.getElementById('add-action') as HTMLFormElement
+const actionName = document.getElementById('action-name') as HTMLInputElement
+const actionCommand = document.getElementById('action-command') as HTMLInputElement
+const actionArgs = document.getElementById('action-args') as HTMLInputElement
 const setTrayEl = document.getElementById('set-tray') as HTMLInputElement
 const setAutostartEl = document.getElementById('set-autostart') as HTMLInputElement
 const videoDetail = document.getElementById('video-detail')!
@@ -88,6 +102,9 @@ const videoDetailRows = document.getElementById('video-detail-rows')!
 const videoDetailStreams = document.getElementById('video-detail-streams')!
 const videoOpen = document.getElementById('video-open') as HTMLButtonElement
 const videoClose = document.getElementById('video-close') as HTMLButtonElement
+const contextMenu = document.getElementById('context-menu')!
+const ctxOpen = document.getElementById('ctx-open') as HTMLButtonElement
+const ctxActions = document.getElementById('ctx-actions')!
 
 for (const head of document.querySelectorAll<HTMLButtonElement>('.section-head')) {
   const list = document.getElementById(head.getAttribute('aria-controls')!)!
@@ -116,11 +133,12 @@ function show(next: NavId): void {
   sourcesView.hidden = !(split?.section === 'settings')
   settingsView.hidden = next !== 'system'
   hideVideoDetail()
+  hideContextMenu()
   renderNav()
   if (!split) void loadSettings()
   else if (split.section === 'library') void refreshLibrary()
   else if (split.section === 'catalogs') void refreshCatalogs()
-  else void refreshSources()
+  else void refreshSectionSettings()
 }
 
 async function refreshLibrary(): Promise<void> {
@@ -138,12 +156,23 @@ async function refreshCatalogs(): Promise<void> {
   catalogsTitle.textContent = `${mediaLabel(splitNav(nav)!.media)} catalogs`
 }
 
+async function refreshSectionSettings(): Promise<void> {
+  await refreshSources()
+  await refreshActions()
+}
+
 async function refreshSources(): Promise<void> {
   const { media } = splitNav(nav)!
   const sources = await invoke<Source[]>('sources')
   const mine = sources.filter((source) => source.mediaType === media)
   sourcesTitle.textContent = `${mediaLabel(media)} folders`
   renderSources(mine)
+}
+
+async function refreshActions(): Promise<void> {
+  const { media } = splitNav(nav)!
+  const actions = await invoke<Action[]>('actions', { mediaType: media })
+  renderActions(actions)
 }
 
 async function loadSettings(): Promise<void> {
@@ -172,10 +201,27 @@ function renderSources(sources: Source[]): void {
   }
 }
 
-function renderEntries(entries: Entry[]): void {
-  entriesEl.textContent = ''
-  for (const entry of entries) {
+function renderActions(actions: Action[]): void {
+  actionsEl.textContent = ''
+  for (const action of actions) {
     const li = document.createElement('li')
+    const span = document.createElement('span')
+    span.textContent = `${action.name} · ${action.command}`
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.textContent = 'Remove'
+    remove.addEventListener('click', () => void removeAction(action.id))
+    li.append(span, remove)
+    actionsEl.appendChild(li)
+  }
+}
+
+function renderEntries(entries: Entry[]): void {
+  currentEntries = entries
+  entriesEl.textContent = ''
+  entries.forEach((entry, index) => {
+    const li = document.createElement('li')
+    li.dataset.index = String(index)
     if (splitNav(nav)!.media === 'video') {
       const button = document.createElement('button')
       button.type = 'button'
@@ -189,6 +235,34 @@ function renderEntries(entries: Entry[]): void {
       li.title = entry.path
     }
     entriesEl.appendChild(li)
+  })
+}
+
+function showContextMenu(entry: Entry, x: number, y: number): void {
+  openEntry = entry
+  contextMenu.style.left = `${x}px`
+  contextMenu.style.top = `${y}px`
+  contextMenu.hidden = false
+  void loadContextActions(entry)
+}
+
+function hideContextMenu(): void {
+  contextMenu.hidden = true
+}
+
+async function loadContextActions(entry: Entry): Promise<void> {
+  const { media } = splitNav(nav)!
+  const actions = await invoke<Action[]>('actions', { mediaType: media })
+  ctxActions.textContent = ''
+  for (const action of actions) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = action.name
+    button.addEventListener('click', () => {
+      invoke('run_action', { id: action.id, path: entry.path }).catch(console.error)
+      hideContextMenu()
+    })
+    ctxActions.appendChild(button)
   }
 }
 
@@ -238,7 +312,6 @@ function streamText(stream: StreamInfo): string {
 
 function hideVideoDetail(): void {
   videoDetail.hidden = true
-  openEntry = null
 }
 
 async function removeSource(id: string): Promise<void> {
@@ -259,8 +332,50 @@ async function rescan(): Promise<void> {
   await refreshSources()
 }
 
+async function addAction(): Promise<void> {
+  const name = actionName.value.trim()
+  const command = actionCommand.value.trim()
+  const args = actionArgs.value.trim()
+  if (!name || !command) return
+  await invoke('add_action', { mediaType: splitNav(nav)!.media, name, command, args })
+  actionName.value = ''
+  actionCommand.value = ''
+  actionArgs.value = ''
+  await refreshActions()
+}
+
+async function removeAction(id: string): Promise<void> {
+  await invoke('remove_action', { id })
+  await refreshActions()
+}
+
 addFolderEl.addEventListener('click', () => void addFolder())
 rescanEl.addEventListener('click', () => void rescan())
+addActionForm.addEventListener('submit', (event) => {
+  event.preventDefault()
+  void addAction()
+})
+
+entriesEl.addEventListener('contextmenu', (event) => {
+  const li = (event.target as HTMLElement).closest('li')
+  if (!li || li.dataset.index == null) return
+  event.preventDefault()
+  const entry = currentEntries[Number(li.dataset.index)]
+  showContextMenu(entry, event.clientX, event.clientY)
+})
+
+ctxOpen.addEventListener('click', () => {
+  if (openEntry) invoke('open_file', { path: openEntry.path }).catch(console.error)
+  hideContextMenu()
+})
+
+document.addEventListener('click', (event) => {
+  if (!contextMenu.hidden && !contextMenu.contains(event.target as Node)) hideContextMenu()
+})
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') hideContextMenu()
+})
 
 setTrayEl.addEventListener('change', () => {
   invoke('set_tray', { enabled: setTrayEl.checked }).catch(console.error)

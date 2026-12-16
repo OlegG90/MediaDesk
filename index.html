@@ -68,6 +68,14 @@
             <button type="button" id="add-folder" class="primary">Add folder…</button>
             <button type="button" id="rescan">Rescan</button>
           </p>
+          <h4>Actions</h4>
+          <ul id="actions"></ul>
+          <form id="add-action" autocomplete="off">
+            <input id="action-name" type="text" placeholder="Name" />
+            <input id="action-command" type="text" placeholder="Command (e.g. filebot)" />
+            <input id="action-args" type="text" placeholder='Args (e.g. --rename "%f")' />
+            <button type="submit">Add</button>
+          </form>
         </section>
         <section id="settings-view" hidden>
           <h3>System</h3>
@@ -81,6 +89,11 @@
           </label>
         </section>
       </main>
+    </div>
+
+    <div id="context-menu" hidden>
+      <button type="button" id="ctx-open">Open</button>
+      <div id="ctx-actions"></div>
     </div>
   </body>
 </html>
