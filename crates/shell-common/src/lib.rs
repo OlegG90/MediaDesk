@@ -7,6 +7,7 @@ pub mod dialogs;
 pub mod library_cmds;
 pub mod open_with;
 pub mod open_with_cmds;
+pub mod section_cmds;
 pub mod sections;
 pub mod standalone;
 mod tray;
@@ -17,11 +18,16 @@ use tauri::{AppHandle, Builder, Context, Manager, WindowEvent, Wry};
 
 pub(crate) type CmdResult<T> = Result<T, String>;
 
+/// Started with this, an app closes the copy of it that runs, if one does.
+pub(crate) const QUIT: &str = "--quit";
+
 /// The handler of the commands every app has, and of the app's own.
 #[macro_export]
 macro_rules! section_commands {
     ($($own:tt)*) => {
         tauri::generate_handler![
+            $crate::section_cmds::open_section,
+            $crate::section_cmds::take_over_section,
             $crate::library_cmds::sources,
             $crate::library_cmds::add_source,
             $crate::library_cmds::remove_source,
@@ -47,22 +53,29 @@ pub fn run(
     media_types: Vec<MediaType>,
     configure: impl FnOnce(Builder<Wry>) -> Builder<Wry>,
     tray_on: impl Fn(&AppHandle) -> bool + Send + Sync + 'static,
-    context: Context,
+    mut context: Context,
 ) {
-    let mut builder = Builder::default();
-    // First of the plugins: a second start ends here and shows the first one's
-    // window. A development build may run beside the installed app.
-    if !cfg!(debug_assertions) {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show_window(app)));
+    // A development build may run beside the installed app.
+    if cfg!(debug_assertions) {
+        context.config_mut().identifier.push_str(".dev");
     }
-    let builder = builder
+    let builder = Builder::default()
+        // First of the plugins: a second start ends here, and the first one
+        // shows its window or quits.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if args.iter().any(|arg| arg == QUIT) {
+                tray::quit(app);
+            } else {
+                tray::show_window(app);
+            }
+        }))
         .plugin(sections::init(media_types))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init());
     configure(builder)
         .on_window_event(move |window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if tray::keep_open(window, tray_on(window.app_handle())) {
+                if tray::keep_open(window, tray_on(window.app_handle())) || tray::finish_writes(window) {
                     api.prevent_close();
                 }
             }

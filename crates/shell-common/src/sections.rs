@@ -1,6 +1,7 @@
-//! The sections a shell hosts: loading their state, and what runs beside them.
+//! The sections a shell hosts, and what runs beside them.
 
-use crate::dialogs;
+use crate::{dialogs, QUIT};
+use media_core::lock::Holder;
 use media_core::media::MediaType;
 use media_core::scanner;
 use media_core::section::{self, Sections};
@@ -17,17 +18,23 @@ pub const UMBRELLA: &str = "mediahub";
 /// codecs doesn't redraw the window for every file.
 const NOTIFY_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Loads the sections and keeps them up to date. A plugin, so that it runs
-/// after the single-instance guard and before the sections' own plugins.
+/// Gets the sections ready to open, and keeps the open ones up to date. A
+/// plugin, so that it runs after the single-instance guard and before the
+/// sections' own plugins.
 pub(crate) fn init(media_types: Vec<MediaType>) -> TauriPlugin<Wry> {
     Builder::new("sections")
         .setup(move |app, _| {
+            if std::env::args().any(|arg| arg == QUIT) {
+                // The app to close isn't running: the guard would have told it.
+                std::process::exit(0);
+            }
             if let Err(reason) = split_old_settings() {
                 // Running on would show the sections without their folders.
                 dialogs::cannot_start(&app.package_info().name, &reason);
                 std::process::exit(1);
             }
-            app.manage(Sections::load(&media_types));
+            let me = Holder { app: app.package_info().name.clone(), exe: std::env::current_exe()? };
+            app.manage(Sections::new(me, &media_types));
             for media_type in media_types {
                 start_notifier(app.clone(), media_type);
                 start_poller(app.clone(), media_type);
@@ -52,7 +59,7 @@ fn split_old_settings() -> Result<(), String> {
 fn start_notifier(app: AppHandle, media_type: MediaType) {
     tauri::async_runtime::spawn(async move {
         let sections = app.state::<Sections>();
-        let Ok(section) = sections.get(media_type) else { return };
+        let Ok(section) = sections.opened(media_type).await else { return };
         let mut changes = section.library.changes();
         while changes.changed().await.is_ok() {
             let _ = app.emit("library-changed", media_type);
@@ -64,7 +71,7 @@ fn start_notifier(app: AppHandle, media_type: MediaType) {
 /// Starts the background poller that retries a section's offline sources.
 fn start_poller(app: AppHandle, media_type: MediaType) {
     tauri::async_runtime::spawn(async move {
-        if let Ok(section) = app.state::<Sections>().get(media_type) {
+        if let Ok(section) = app.state::<Sections>().opened(media_type).await {
             scanner::poll(section).await;
         }
     });

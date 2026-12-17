@@ -2,14 +2,18 @@
 //! hides it behind a tray icon instead, and the app keeps running until Quit.
 
 use crate::window::LABEL;
+use media_core::busy;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Window};
 
 const TRAY_ID: &str = "main";
+/// How often a closing app looks whether its writes are done.
+const WRITES_CHECK: Duration = Duration::from_millis(100);
 
-/// Set by the tray's Quit: from then on the window closes like any other.
+/// Set by Quit, the tray's or another app's: from then on the window closes like any other.
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
 /// Hides the window in the tray when it is asked to close and the tray setting
@@ -20,6 +24,23 @@ pub fn keep_open(window: &Window, on: bool) -> bool {
     }
     // Without an icon the window could never come back: then it closes after all.
     show_icon(window.app_handle()).is_ok()
+}
+
+/// Puts the closing off while files are being written: the window is out of
+/// sight until they are done, then it closes. False when nothing is written.
+pub(crate) fn finish_writes(window: &Window) -> bool {
+    if !busy::is_writing() {
+        return false;
+    }
+    let _ = window.hide();
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn(async move {
+        while busy::is_writing() {
+            tokio::time::sleep(WRITES_CHECK).await;
+        }
+        quit(&app);
+    });
+    true
 }
 
 /// Takes the tray icon away: the window is on screen again.
@@ -71,7 +92,7 @@ pub(crate) fn show_window(app: &AppHandle) {
 }
 
 /// Closes the window for good; the app ends with it.
-fn quit(app: &AppHandle) {
+pub(crate) fn quit(app: &AppHandle) {
     QUITTING.store(true, Ordering::Relaxed);
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.close();

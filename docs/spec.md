@@ -101,7 +101,13 @@ Declarative, config-driven: `{id, name, scope (1 / N files), command, args-templ
 
 `tauri-plugin-autostart` + tray (as in Book Reader: close hides to the tray, Quit in the menu). Toggles in Settings. VDesk and MDesk have a tray setting of their own and no autostart.
 
-Each app runs once: a second start brings the first one's window to the front.
+Each app runs once: a second start brings the first one's window to the front, and a start with `--quit` closes it.
+
+## One app at a time
+
+One app at a time has a section's files: it keeps `vdesk.lock` or `mdesk.lock` beside them open, with its own name and path inside, and Windows lets go of it when the app ends, also after a crash. While another app has a section, its pages say which one, with a button that closes that app and opens the section here. It also opens by itself when the window comes to the front after that app was closed. The same goes for MediaHub and for the standalone apps.
+
+An app that is closed while it writes tags or renames files finishes that first, out of sight.
 
 ## Out of scope (first version)
 

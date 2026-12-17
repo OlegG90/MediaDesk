@@ -31,7 +31,7 @@ pub fn init() -> TauriPlugin<Wry> {
             app.manage(commands::MusicInfoCache::default());
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                if let Ok(section) = section(&app.state::<Sections>()) {
+                if let Ok(section) = app.state::<Sections>().opened(MediaType::Music).await {
                     codecs::keep_read(&section.library, music::read_codec).await;
                 }
             });

@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { DetailsPane, type Details } from './details'
-import { find, whenReleased } from './dom'
+import { attempt, find, whenReleased } from './dom'
 import { openFileMenu, openWithMenu, type MenuItem } from './file-menu'
 import type { IconName } from './icons'
 import { buildItems, type Item } from './library'
@@ -36,6 +36,8 @@ export interface SectionView {
   readonly icon: IconName
   /** The section's pages for the navigation pane; their ids are `Page`s. */
   readonly pages: NavItem[]
+  /** Ends once the section is open here: until then another app may have it. */
+  readonly opened: Promise<void>
   /** Adds what belongs to the app around the section to the end of its settings. */
   addSettings(...elements: HTMLElement[]): void
   /** Looks for changes in the section's folders. */
@@ -47,6 +49,12 @@ export interface SectionView {
 }
 
 const TEMPLATE = `
+  <section class="held-view page" hidden>
+    <h1></h1>
+    <p class="why"></p>
+    <p class="error" hidden></p>
+    <p><button type="button" class="primary"></button></p>
+  </section>
   <div class="library-view"></div>
   <section class="catalogs-view page">
     <h1></h1>
@@ -63,9 +71,11 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
   const { media, label, nouns, open } = options
   container.innerHTML = TEMPLATE
   container.hidden = true
+  const heldView = find(container, '.held-view')
   const libraryView = find(container, '.library-view')
   const catalogsView = find(container, '.catalogs-view')
   const settingsView = find(container, '.settings-view')
+  find(heldView, 'h1').textContent = label
   find(catalogsView, 'h1').textContent = `${label} catalogs`
   find(settingsView, 'h1').textContent = `${label} settings`
   if (options.settings) settingsView.append(options.settings)
@@ -114,10 +124,66 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
     details.update(items)
   }
   const refreshNow = (): void => void refresh().catch(console.error)
-  // Listening first: a change during the first read is then not missed.
-  listen<MediaType>('library-changed', ({ payload }) => {
-    if (payload === media) refreshNow()
-  }).then(refreshNow, console.error)
+  const rescan = (): void => void invoke('rescan', { mediaType: media }).catch(console.error)
+
+  let page: Page = 'library'
+  /** Whether the section is open here; undefined until the first answer. */
+  let isOpen: boolean | undefined
+  function showPage(): void {
+    heldView.hidden = isOpen !== false
+    libraryView.hidden = !isOpen || page !== 'library'
+    catalogsView.hidden = !isOpen || page !== 'catalogs'
+    settingsView.hidden = !isOpen || page !== 'settings'
+    if (!isOpen) return
+    details.hide()
+    options.onShow?.()
+    if (page === 'library') list.open()
+    else if (page === 'settings') settings.refreshActions().catch(console.error)
+  }
+
+  const why = find(heldView, '.why')
+  const heldError = find(heldView, '.error')
+  const takeOver = find<HTMLButtonElement>(heldView, 'button')
+  const opened = new Promise<void>((resolve) => {
+    const setOpen = (open: boolean): void => {
+      if (isOpen) return
+      isOpen = open
+      showPage()
+      if (!open) return
+      window.removeEventListener('focus', tryOpen)
+      resolve()
+      // Listening first: a change during the first read is then not missed.
+      listen<MediaType>('library-changed', ({ payload }) => {
+        if (payload === media) refreshNow()
+      }).then(refreshNow, console.error)
+      rescan()
+    }
+    const tryOpen = (): void => {
+      invoke<string | null>('open_section', { mediaType: media }).then(
+        (holder) => {
+          setOpen(holder === null)
+          if (holder === null) return
+          why.textContent = `${holder} is open and has the ${label} library. Only one app at a time can use it.`
+          takeOver.textContent = `Close ${holder} and open ${label} here`
+        },
+        (error) => {
+          why.textContent = `The ${label} library can't be opened: ${error}`
+          takeOver.textContent = 'Try again'
+          setOpen(false)
+        },
+      )
+    }
+    takeOver.addEventListener('click', () => {
+      takeOver.disabled = true
+      void attempt(heldError, async () => {
+        await invoke('take_over_section', { mediaType: media })
+        setOpen(true)
+      }).finally(() => (takeOver.disabled = false))
+    })
+    // The other app may be closed by now.
+    window.addEventListener('focus', tryOpen)
+    tryOpen()
+  })
 
   return {
     media,
@@ -128,17 +194,16 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
       { id: 'catalogs', label: 'Catalogs', icon: 'globe' },
       { id: 'settings', label: 'Settings', icon: 'settings' },
     ],
+    opened,
     addSettings: (...elements) => settingsView.append(...elements),
-    rescan: () => void invoke('rescan', { mediaType: media }).catch(console.error),
-    show(page) {
+    rescan: () => {
+      // Opening scans by itself.
+      if (isOpen) rescan()
+    },
+    show(shown) {
+      page = shown
       container.hidden = false
-      libraryView.hidden = page !== 'library'
-      catalogsView.hidden = page !== 'catalogs'
-      settingsView.hidden = page !== 'settings'
-      details.hide()
-      options.onShow?.()
-      if (page === 'library') list.open()
-      else if (page === 'settings') settings.refreshActions().catch(console.error)
+      showPage()
     },
     hide() {
       container.hidden = true

@@ -28,7 +28,7 @@ pub fn init() -> TauriPlugin<Wry> {
             app.manage(commands::VideoInfoCache::default());
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                if let Ok(section) = section(&app.state::<Sections>()) {
+                if let Ok(section) = app.state::<Sections>().opened(MediaType::Video).await {
                     codecs::keep_read(&section.library, video::read_codec).await;
                 }
             });

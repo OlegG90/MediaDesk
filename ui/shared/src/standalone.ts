@@ -20,7 +20,7 @@ export function runStandalone(mount: (container: HTMLElement) => SectionView): v
   rescanOnFocus([section])
 }
 
-function traySetting({ media }: SectionView): HTMLElement[] {
+function traySetting({ media, opened }: SectionView): HTMLElement[] {
   const tray = el('input')
   tray.type = 'checkbox'
   const error = el('p', 'error')
@@ -29,6 +29,7 @@ function traySetting({ media }: SectionView): HTMLElement[] {
     void attempt(error, () => invoke('set_tray', { mediaType: media, enabled: tray.checked }))
   })
   void attempt(error, async () => {
+    await opened
     tray.checked = await invoke<boolean>('get_tray', { mediaType: media })
   })
   const label = el('label', 'card setting', el('span', 'card-text', 'Hide to tray on close'), tray)

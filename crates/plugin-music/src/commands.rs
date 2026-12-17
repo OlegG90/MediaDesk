@@ -2,6 +2,7 @@
 
 use crate::music::{MusicInfo, RenameItem, TagEdit};
 use crate::{section, CmdResult};
+use media_core::busy::Write;
 use media_core::library::Entry;
 use media_core::section::Sections;
 use std::collections::BTreeMap;
@@ -52,7 +53,10 @@ pub(crate) async fn set_tags(
     edit: TagEdit,
 ) -> CmdResult<()> {
     let path = section(&sections)?.library.resolve(&key)?;
-    let handle = tauri::async_runtime::spawn_blocking(move || crate::music::set_tags(&path, &edit));
+    let handle = tauri::async_runtime::spawn_blocking(move || {
+        let _write = Write::start();
+        crate::music::set_tags(&path, &edit)
+    });
     match timeout(PROBE_TIMEOUT, handle).await {
         Ok(Ok(Ok(()))) => {
             cache.0.lock().unwrap().remove(&key);
@@ -95,7 +99,10 @@ pub(crate) async fn rename_apply(
     template: String,
 ) -> CmdResult<Vec<String>> {
     let entries = section(&sections)?.library.media_within_reach();
-    let handle = tauri::async_runtime::spawn_blocking(move || crate::music::apply_renames(&entries, &template));
+    let handle = tauri::async_runtime::spawn_blocking(move || {
+        let _write = Write::start();
+        crate::music::apply_renames(&entries, &template)
+    });
     match timeout(BULK_TIMEOUT, handle).await {
         Ok(Ok(notes)) => Ok(notes),
         Ok(Err(_)) => Err("the rename crashed".into()),

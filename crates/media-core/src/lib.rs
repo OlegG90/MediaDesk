@@ -3,8 +3,10 @@
 //! The async functions need a Tokio runtime with time enabled.
 
 pub mod actions;
+pub mod busy;
 pub mod codecs;
 pub mod library;
+pub mod lock;
 pub mod media;
 pub mod scanner;
 pub mod section;
