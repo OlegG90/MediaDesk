@@ -693,7 +693,7 @@ addActionForm.addEventListener('submit', (event) => {
 })
 
 entriesEl.addEventListener('contextmenu', (event) => {
-  const li = (event.target as HTMLElement).closest('li[data-key]')
+  const li = (event.target as HTMLElement).closest<HTMLElement>('li[data-key]')
   if (!li) return
   event.preventDefault()
   const entry = currentEntries.find((e) => e.key === li.dataset.key)
