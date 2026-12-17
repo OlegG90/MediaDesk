@@ -1,6 +1,6 @@
 [package]
 name = "shell-common"
-description = "What every MediaHub app's shell shares: the window, the tray, the folder picker, \"Open with\""
+description = "What every app's shell shares: the window, the tray, the sections' commands, the folder picker, \"Open with\""
 version.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -8,10 +8,13 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+media-core.workspace = true
 serde.workspace = true
 tauri = { workspace = true, features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener.workspace = true
+tauri-plugin-single-instance.workspace = true
+tokio.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

@@ -31,10 +31,13 @@ interface SectionOptions {
 
 /** A mounted section, as the shell drives it. */
 export interface SectionView {
+  readonly media: MediaType
   readonly label: string
   readonly icon: IconName
   /** The section's pages for the navigation pane; their ids are `Page`s. */
   readonly pages: NavItem[]
+  /** Adds what belongs to the app around the section to the end of its settings. */
+  addSettings(...elements: HTMLElement[]): void
   /** Looks for changes in the section's folders. */
   rescan(): void
   show(page: Page): void
@@ -117,6 +120,7 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
   }).then(refreshNow, console.error)
 
   return {
+    media,
     label,
     icon: options.icon,
     pages: [
@@ -124,6 +128,7 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
       { id: 'catalogs', label: 'Catalogs', icon: 'globe' },
       { id: 'settings', label: 'Settings', icon: 'settings' },
     ],
+    addSettings: (...elements) => settingsView.append(...elements),
     rescan: () => void invoke('rescan', { mediaType: media }).catch(console.error),
     show(page) {
       container.hidden = false

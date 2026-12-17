@@ -693,6 +693,10 @@ input[type="checkbox"] {
   margin: 24px 0 8px;
 }
 
+.setting {
+  margin-bottom: 4px;
+}
+
 .cards {
   display: grid;
   gap: 4px;

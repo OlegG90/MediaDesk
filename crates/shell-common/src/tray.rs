@@ -60,8 +60,8 @@ fn show_icon(app: &AppHandle) -> tauri::Result<()> {
     builder.build(app).map(|_| ())
 }
 
-/// Brings the hidden window back.
-fn show_window(app: &AppHandle) {
+/// Brings the window to the front, also from the tray.
+pub(crate) fn show_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.show();
         let _ = window.unminimize();

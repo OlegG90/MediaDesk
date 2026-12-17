@@ -1,19 +1,15 @@
 import { defineConfig } from 'vite'
 
+// One config for every app: the root is the app's `ui` folder, given on the command line.
 export default defineConfig({
   clearScreen: false,
   server: {
     port: 1422,
     strictPort: true,
-    // The Rust side (its target/ holds gigabytes of build output) isn't the
-    // page: watching it slows the start down.
-    watch: { ignored: ['**/src-tauri/**', '**/crates/**', '**/target/**'] },
   },
-  // The app's one page.
-  optimizeDeps: { entries: ['index.html'] },
   build: {
     target: 'es2022',
-    outDir: 'dist',
+    outDir: '../dist',
     emptyOutDir: true,
   },
 })

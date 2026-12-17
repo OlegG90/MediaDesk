@@ -9,12 +9,12 @@ use tauri::State;
 
 /// The section's actions, in the order they were added.
 #[tauri::command]
-pub(crate) fn actions(sections: State<Sections>, media_type: MediaType) -> CmdResult<Vec<Action>> {
+pub fn actions(sections: State<Sections>, media_type: MediaType) -> CmdResult<Vec<Action>> {
     Ok(sections.get(media_type)?.store.read(|s| s.actions.clone()))
 }
 
 #[tauri::command]
-pub(crate) fn add_action(
+pub fn add_action(
     sections: State<Sections>,
     media_type: MediaType,
     name: String,
@@ -31,7 +31,7 @@ pub(crate) fn add_action(
 
 /// Removes an action by id.
 #[tauri::command]
-pub(crate) fn remove_action(sections: State<Sections>, media_type: MediaType, id: String) -> CmdResult<()> {
+pub fn remove_action(sections: State<Sections>, media_type: MediaType, id: String) -> CmdResult<()> {
     let store = &sections.get(media_type)?.store;
     store.update(|s| s.actions.retain(|a| a.id != id));
     store.save()
@@ -39,7 +39,7 @@ pub(crate) fn remove_action(sections: State<Sections>, media_type: MediaType, id
 
 /// Runs the action over one file, resolved by key.
 #[tauri::command]
-pub(crate) fn run_action(sections: State<Sections>, media_type: MediaType, id: String, key: String) -> CmdResult<()> {
+pub fn run_action(sections: State<Sections>, media_type: MediaType, id: String, key: String) -> CmdResult<()> {
     let section = sections.get(media_type)?;
     let action = section.store.read(|s| s.actions.iter().find(|a| a.id == id).cloned());
     let Some(action) = action else { return Err("the action is gone".into()) };

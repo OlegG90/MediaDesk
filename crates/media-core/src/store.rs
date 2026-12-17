@@ -21,6 +21,9 @@ pub struct SectionSettings {
     /// The name of the app last chosen in "Open with", by file extension.
     #[serde(default)]
     pub last_apps: BTreeMap<String, String>,
+    /// Closing the window of the section's own app hides it in the tray.
+    #[serde(default)]
+    pub tray: bool,
 }
 
 /// The persisted settings, kept behind a lock so commands can read and update

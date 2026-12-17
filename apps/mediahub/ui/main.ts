@@ -1,6 +1,5 @@
-import './style.css'
 import * as music from '@mediahub/ui-music'
-import { attempt, NavPane, type Page, type SectionView } from '@mediahub/ui-shared'
+import { attempt, NavPane, rescanOnFocus, type Page, type SectionView } from '@mediahub/ui-shared'
 import * as video from '@mediahub/ui-video'
 import { invoke } from '@tauri-apps/api/core'
 import { BooksPage, breaderStatus } from './books'
@@ -13,8 +12,6 @@ interface Settings {
 /** The app's own pages; the sections' pages are `<section>:<page>`. */
 const APP = 'app'
 const BOOKS = 'books'
-/** Coming back to the window rescans the folders, but not more often than this. */
-const RESCAN_AFTER = 60_000
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
 
@@ -82,13 +79,5 @@ setAutostartEl.addEventListener('change', () => {
   invoke('set_autostart', { enabled: setAutostartEl.checked }).catch(console.error)
 })
 
-let scanned = -Infinity
-function rescan(): void {
-  if (performance.now() - scanned < RESCAN_AFTER) return
-  scanned = performance.now()
-  for (const section of Object.values(sections)) section.rescan()
-}
-
 show('video:library')
-rescan()
-window.addEventListener('focus', rescan)
+rescanOnFocus(Object.values(sections))

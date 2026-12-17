@@ -1,15 +1,15 @@
 //! Commands for "Open with": the apps for a file, the last chosen one first.
 
+use crate::open_with::{self, App};
 use crate::CmdResult;
 use media_core::media::MediaType;
 use media_core::section::Sections;
-use shell_common::open_with::{self, App};
 use tauri::async_runtime::spawn_blocking;
 use tauri::State;
 
 /// The apps registered for the file; the one last chosen for its extension leads.
 #[tauri::command(async)]
-pub(crate) async fn apps(
+pub async fn apps(
     sections: State<'_, Sections>,
     media_type: MediaType,
     key: String,
@@ -25,7 +25,7 @@ pub(crate) async fn apps(
 
 /// Opens the file in the app, and remembers the choice.
 #[tauri::command(async)]
-pub(crate) async fn open_with(
+pub async fn open_with(
     sections: State<'_, Sections>,
     media_type: MediaType,
     key: String,
@@ -42,7 +42,7 @@ pub(crate) async fn open_with(
 /// Shows Windows' dialog to choose another app for the file. Windows doesn't
 /// say which one it was, so its own order leads from then on.
 #[tauri::command(async)]
-pub(crate) async fn choose_app(
+pub async fn choose_app(
     sections: State<'_, Sections>,
     media_type: MediaType,
     key: String,

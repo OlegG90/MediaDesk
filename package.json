@@ -6,10 +6,12 @@
     "ui/*"
   ],
   "scripts": {
-    "dev": "vite",
-    "build:web": "tsc --noEmit && vite build",
-    "tauri": "tauri",
-    "build": "tauri build --no-bundle",
+    "dev": "cd apps/mediahub && tauri dev",
+    "dev:video": "cd apps/video && tauri dev",
+    "dev:music": "cd apps/music && tauri dev",
+    "vite": "vite -c vite.config.ts",
+    "build:web": "tsc --noEmit && vite build apps/mediahub/ui -c vite.config.ts && vite build apps/video/ui -c vite.config.ts && vite build apps/music/ui -c vite.config.ts",
+    "build": "npm run build:web && cargo build --release -p mediahub -p vdesk -p mdesk --features tauri/custom-protocol",
     "test": "vitest run && cargo test --workspace"
   },
   "devDependencies": {

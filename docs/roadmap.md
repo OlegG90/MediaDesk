@@ -6,7 +6,7 @@
 2. **Video Catalog/Player (M-02)** — on the core: the file list, ffprobe metadata, playback through system apps, custom actions.
 3. **Music Catalog/Player (M-03)** — on the core: tags (`lofty`), tag editing, template rename.
 4. **Books (M-04)** — detect `breader.exe` + launch (researched: vault note *BookReader-інтеграція*). A `--print-library` CLI can come later for a rich library view.
-5. **Umbrella (M-05)** — detect the three apps, one entry point, tray/autostart.
+5. **Umbrella (M-05)** — the sections in one window, standalone `vdesk.exe` and `mdesk.exe`, tray/autostart.
 6. **Agent (M-06)** — Pi Coding Agent with the three apps' context (spike: headless invocation, the JSON-plan → preview → apply contract).
 7. **Online catalogs (M-07)** — Jellyfin and Navidrome clients (+ current-media offline cache).
 

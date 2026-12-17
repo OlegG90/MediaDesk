@@ -19,7 +19,7 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
 }
 
 /// Says why the app can't start, before there is a window to say it in.
-pub fn cannot_start(app: &str, reason: &str) {
+pub(crate) fn cannot_start(app: &str, reason: &str) {
     #[cfg(windows)]
     {
         use windows::core::HSTRING;

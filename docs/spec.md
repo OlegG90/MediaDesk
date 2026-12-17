@@ -1,6 +1,6 @@
 # MediaHub — Specification
 
-A thin desktop umbrella (Windows) over three standalone media apps — a book reader, a video catalog/player, and a music catalog/player — plus an agent whose context is always bound to those three apps. Each media app can run on its own; MediaHub finds them, gives one entry point, a shared tray/autostart, and the agent.
+A thin desktop umbrella (Windows) over three standalone media apps — a book reader, a video catalog/player, and a music catalog/player — plus an agent whose context is always bound to those three apps. Each media app can run on its own; MediaHub gives them one window, a shared tray and autostart, and the agent.
 
 Guiding principles: **no installation step on the desktop, small size, fast start, offline-first, a limited feature set, modular (PswManager/BookReader-style layer 0 / layer 1).** The network is optional; browsing local folders never needs it.
 
@@ -9,20 +9,20 @@ Guiding principles: **no installation step on the desktop, small size, fast star
 | | |
 |---|---|
 | Display name | MediaHub |
-| Executable | `mediahub.exe` |
+| Executables | `mediahub.exe`; `vdesk.exe` (VDesk, Video) and `mdesk.exe` (MDesk, Music) |
 | Platforms | Windows 11 (WebView2 is part of the OS) |
 | UI language | English only |
-| Distribution | a single portable `mediahub.exe`, no installer, not code-signed, no auto-update |
+| Distribution | portable executables, each usable alone, no installer, not code-signed, no auto-update |
 | Audience | Personal tool |
 | License | MIT |
 
 ## The umbrella and its apps
 
-MediaHub is a **thin launcher** (detect + spawn; it never embeds another app's window). It discovers three standalone apps and delegates to them:
+Each section is a module: a Tauri plugin and a UI package. Two kinds of shell host it: MediaHub, which puts the sections in one window with one tray icon, and the section's own app, which gives it the whole window. MediaHub runs the sections in its own process; it never embeds another app's window. The apps:
 
 - **Book Reader** (`breader.exe`) — books. Already exists (desktop + Android). Integration: detect `breader.exe` nearby (own folder → configured path); the Books page launches it; the path is in MediaHub's settings. All management, reading, catalogs and sync stay inside Book Reader. See the vault note *BookReader-інтеграція*.
-- **Video Catalog/Player** — video. A standalone app on the shared core: a library of attached folders, ffprobe metadata, playback through system apps, rename, custom actions.
-- **Music Catalog/Player** — music. A standalone app on the shared core: a library, tags and encoding (`lofty`), tag editing, template rename, custom actions.
+- **Video Catalog/Player** (`vdesk.exe`) — video. A standalone app on the shared core: a library of attached folders, ffprobe metadata, playback through system apps, rename, custom actions.
+- **Music Catalog/Player** (`mdesk.exe`) — music. A standalone app on the shared core: a library, tags and encoding (`lofty`), tag editing, template rename, custom actions.
 - **Agent** — a component of the umbrella, not a standalone app. Its context is always bound to the three apps; it enriches metadata and proposes renames/tag edits across all three.
 
 The shared core lives in this repository for now; after the Video/Music vision is realized, those apps move to their own repositories (like Book Reader) and the core becomes a shared package (like reader-core).
@@ -38,8 +38,8 @@ The shared core lives in this repository for now; after the Video/Music vision i
   - **File identity** — each file gets an opaque `key` (`sourceId:relativePath`); the backend resolves keys back to paths, which never leave the core. Content identity (a fingerprint that survives rename/move) arrives with sync.
   - **Codecs** — a background task per section reads each file's codec once and keeps it in the index cache until the file's size or time changes. Files in an unavailable source wait until it is back.
   - **Copies** — a file with the same name and size in another source is marked as being there too. The link is only shown: sources are never synced or merged.
-- **State** — each section keeps its own: folders, custom actions and the apps last used in `vdesk.json` (Video) and `mdesk.json` (Music), with the index cache beside it in `vdesk-cache` / `mdesk-cache`. `mediahub.json` holds only the umbrella's settings: the tray and the path to Book Reader. Each file is next to the exe when that folder is writable, otherwise in `%APPDATA%\<name>`.
-  - An older `mediahub.json`, which held everything, is split at the start. A copy stays as `mediahub.before-split.json`; the folders and actions of books are not carried over. If the split fails, MediaHub says why and doesn't start.
+- **State** — each section keeps its own: folders, custom actions and the apps last used in `vdesk.json` (Video) and `mdesk.json` (Music), with the index cache beside it in `vdesk-cache` / `mdesk-cache`. `mediahub.json` holds only the umbrella's settings: the tray and the path to Book Reader. Each file is next to the exe when that folder is writable, otherwise in `%APPDATA%\<name>`. So MediaHub and a standalone app share a library when their executables are in one folder, or both in folders that aren't writable.
+  - An older `mediahub.json`, which held everything, is split by whichever app starts first. A copy stays as `mediahub.before-split.json`; the folders and actions of books are not carried over. If the split fails, the app says why and doesn't start.
 - Settings merge across windows; the network policy; tray/autostart plumbing.
 
 ### Layer 1 — optional modules
@@ -99,10 +99,12 @@ Declarative, config-driven: `{id, name, scope (1 / N files), command, args-templ
 
 ## Tray / autostart
 
-`tauri-plugin-autostart` + tray (as in Book Reader: close hides to the tray, Quit in the menu). Toggles in Settings. Owned by the umbrella.
+`tauri-plugin-autostart` + tray (as in Book Reader: close hides to the tray, Quit in the menu). Toggles in Settings. VDesk and MDesk have a tray setting of their own and no autostart.
+
+Each app runs once: a second start brings the first one's window to the front.
 
 ## Out of scope (first version)
 
-- Embedding another app's window (thin launcher only).
+- Embedding another app's window.
 - Mobile counterparts for Video/Music (decide when they move to their own repos).
 - Full Jellyfin/Navidrome library sync — only caching the current media.
