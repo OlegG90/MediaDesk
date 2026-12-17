@@ -27,6 +27,7 @@ tauri.workspace = true
 tauri-plugin-autostart = "2"
 serde.workspace = true
 sha2 = "0.10"
+tokio.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

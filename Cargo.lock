@@ -1967,6 +1967,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-autostart",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -3068,9 +3069,11 @@ dependencies = [
 name = "shell-common"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "tauri",
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
+ "windows",
 ]
 
 [[package]]

@@ -2,7 +2,7 @@
 
 use crate::music::{MusicInfo, RenameItem, TagEdit};
 use crate::CmdResult;
-use media_core::library::Library;
+use media_core::library::{Entry, Library};
 use media_core::media::MediaType;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -15,8 +15,9 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const BULK_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Tag reads, kept in memory so opening the same file again is instant.
+/// Each is kept with the entry it was read for: a changed file is read again.
 #[derive(Default)]
-pub(crate) struct MusicInfoCache(Mutex<BTreeMap<String, MusicInfo>>);
+pub(crate) struct MusicInfoCache(Mutex<BTreeMap<String, (Entry, MusicInfo)>>);
 
 /// The file's tags and encoding, read with lofty on a background thread; the
 /// result is cached by file key.
@@ -26,10 +27,11 @@ pub(crate) async fn music_info(
     cache: State<'_, MusicInfoCache>,
     key: String,
 ) -> CmdResult<MusicInfo> {
-    if let Some(info) = cache.0.lock().unwrap().get(&key) {
+    let entry = library.entry(&key)?;
+    if let Some((_, info)) = cache.0.lock().unwrap().get(&key).filter(|(read, _)| *read == entry) {
         return Ok(info.clone());
     }
-    let path = library.resolve(&key)?;
+    let path = entry.path.clone();
     let handle = tauri::async_runtime::spawn_blocking(move || crate::music::probe(&path));
     let info = match timeout(PROBE_TIMEOUT, handle).await {
         Ok(Ok(Ok(info))) => info,
@@ -37,7 +39,7 @@ pub(crate) async fn music_info(
         Ok(Err(_)) => return Err("the probe crashed".into()),
         Err(_) => return Err("the probe timed out".into()),
     };
-    cache.0.lock().unwrap().insert(key, info.clone());
+    cache.0.lock().unwrap().insert(key, (entry, info.clone()));
     Ok(info)
 }
 
@@ -68,18 +70,19 @@ pub(crate) async fn rename_preview(
     library: State<'_, Library>,
     template: String,
 ) -> CmdResult<Vec<RenameItem>> {
-    let entries = library.entries_of(MediaType::Music);
+    let entries = library.media_within_reach(MediaType::Music);
     let handle = tauri::async_runtime::spawn_blocking(move || {
         let mut items = Vec::new();
         for entry in entries {
-            if let Some(new_name) = crate::music::rename_name(&entry.path, &template)? {
+            // A file that can't be read keeps its name; applying says so.
+            if let Ok(Some(new_name)) = crate::music::rename_name(&entry.path, &template) {
                 items.push(RenameItem { old_name: entry.name, new_name });
             }
         }
-        Ok::<Vec<RenameItem>, String>(items)
+        items
     });
     match timeout(BULK_TIMEOUT, handle).await {
-        Ok(Ok(result)) => result,
+        Ok(Ok(items)) => Ok(items),
         Ok(Err(_)) => Err("the preview crashed".into()),
         Err(_) => Err("the preview timed out".into()),
     }
@@ -91,10 +94,10 @@ pub(crate) async fn rename_apply(
     library: State<'_, Library>,
     template: String,
 ) -> CmdResult<Vec<String>> {
-    let entries = library.entries_of(MediaType::Music);
+    let entries = library.media_within_reach(MediaType::Music);
     let handle = tauri::async_runtime::spawn_blocking(move || crate::music::apply_renames(&entries, &template));
     match timeout(BULK_TIMEOUT, handle).await {
-        Ok(Ok(result)) => result,
+        Ok(Ok(notes)) => Ok(notes),
         Ok(Err(_)) => Err("the rename crashed".into()),
         Err(_) => Err("the rename timed out".into()),
     }

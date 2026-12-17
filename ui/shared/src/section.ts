@@ -1,29 +1,31 @@
 import { invoke } from '@tauri-apps/api/core'
-import { ContextMenu, type MenuItem } from './context-menu'
-import { find } from './dom'
-import { FileList, newListState, type ListState } from './list'
-import { SectionSettings, sourcesOf } from './settings'
-import type { Entry, MediaType } from './types'
+import { listen } from '@tauri-apps/api/event'
+import { DetailsPane, type Details } from './details'
+import { find, whenReleased } from './dom'
+import { openFileMenu, openWithMenu, type MenuItem } from './file-menu'
+import type { IconName } from './icons'
+import { buildItems, isOffline, type Item } from './library'
+import { FileList, type Nouns } from './list'
+import type { NavItem } from './pane'
+import { SectionSettings } from './settings'
+import type { Entry, MediaType, Source } from './types'
 
 export type Page = 'library' | 'catalogs' | 'settings'
 
-/** What a shell may pass when it mounts a section. */
-export interface MountOptions {
-  /** Shared by the sections of one window, so they all list files the same way. */
-  listState?: ListState
-}
-
 /** What makes a section its own. */
-interface SectionOptions extends MountOptions {
+interface SectionOptions {
   media: MediaType
   label: string
-  /** A click on a file. */
-  select: (entry: Entry) => void
-  /** The menu's own items, above the custom actions. */
-  menu: MenuItem[]
+  icon: IconName
+  nouns: Nouns
+  open: (entry: Entry) => void
+  /** Reads a file for the details pane; without it a click opens the file. */
+  details?: (entry: Entry) => Promise<Details>
+  /** The menu's own items, after the common ones and above the custom actions. */
+  menu?: MenuItem[]
   /** Markup above the file list. */
   notice?: HTMLElement
-  /** Markup below the folders and actions in the settings. */
+  /** Markup below the actions in the settings. */
   settings?: HTMLElement
   /** Runs each time a page is shown, before it loads. */
   onShow?: (page: Page) => void
@@ -31,68 +33,123 @@ interface SectionOptions extends MountOptions {
 
 /** A mounted section, as the shell drives it. */
 export interface SectionView {
+  readonly label: string
+  readonly icon: IconName
+  /** The section's pages for the navigation pane; their ids are `Page`s. */
+  readonly pages: NavItem[]
   show(page: Page): void
   hide(): void
-  /** Rescans every folder, for a section that changed files itself. */
-  rescan(): Promise<void>
+  /** Reads the file's details again if they are open, for a section that changed it. */
+  reloadDetails(entry: Entry): void
 }
 
 const TEMPLATE = `
-  <div class="library-view">
-    <header class="content-head"></header>
-    <div class="list"></div>
-  </div>
-  <section class="catalogs-view">
-    <h3 class="catalogs-title"></h3>
+  <div class="library-view"></div>
+  <section class="catalogs-view page">
+    <h1></h1>
     <p class="muted">Online catalogs are not implemented yet.</p>
   </section>
-  <section class="settings-view">
+  <section class="settings-view page">
+    <h1></h1>
     <div class="common"></div>
   </section>
 `
 
 /** Builds a section's pages in `container`, hidden until one is shown. */
 export function mountSection(container: HTMLElement, options: SectionOptions): SectionView {
-  const { media, label } = options
+  const { media, label, nouns, open } = options
   container.innerHTML = TEMPLATE
   container.hidden = true
-  const pages: [Page, HTMLElement][] = [
-    ['library', find(container, '.library-view')],
-    ['catalogs', find(container, '.catalogs-view')],
-    ['settings', find(container, '.settings-view')],
-  ]
-  const head = find(container, '.content-head')
-  if (options.notice) head.after(options.notice)
-  if (options.settings) find(container, '.settings-view').append(options.settings)
-  find(container, '.catalogs-title').textContent = `${label} catalogs`
+  const libraryView = find(container, '.library-view')
+  const catalogsView = find(container, '.catalogs-view')
+  const settingsView = find(container, '.settings-view')
+  find(catalogsView, 'h1').textContent = `${label} catalogs`
+  find(settingsView, 'h1').textContent = `${label} settings`
+  if (options.settings) settingsView.append(options.settings)
 
-  const menu = new ContextMenu(container, media, options.menu)
-  const settings = new SectionSettings(find(container, '.common'), media, label)
-  const list = new FileList(find(container, '.list'), {
-    state: options.listState ?? newListState(),
-    onSelect: options.select,
-    onContextMenu: (entry, x, y) => menu.show(entry, x, y),
-  })
+  let items: Item[] = []
 
-  async function refreshLibrary(): Promise<void> {
-    list.syncToolbar()
-    const [sources, entries] = await Promise.all([sourcesOf(media), invoke<Entry[]>('entries', { mediaType: media })])
-    head.textContent = `${label} · ${sources.length} folder(s) · ${entries.length} file(s)`
-    list.show(entries, sources)
+  const details =
+    options.details && new DetailsPane({ open, load: options.details, onClose: () => list.select(null) })
+  const showDetails = (item: Item): void => {
+    void details?.show(item)
+    list.select(item.entry.key)
   }
+  const list = new FileList({
+    media,
+    icon: options.icon,
+    nouns,
+    onSelect: (item) => {
+      if (details) showDetails(item)
+      else if (!isOffline(item.source)) open(item.entry)
+    },
+    onContextMenu: (item, at) =>
+      void openFileMenu(item, at, [
+        { label: 'Open', run: open },
+        // A section without details hands its files to one app.
+        ...(details
+          ? [
+              { label: 'Open with', items: openWithMenu },
+              { label: 'Details', run: () => showDetails(item), offline: true },
+            ]
+          : []),
+        ...(options.menu ?? []),
+      ]),
+  })
+  if (options.notice) list.element.prepend(options.notice)
+  libraryView.append(list.element)
+  if (details) libraryView.append(details.element)
+  const settings = new SectionSettings(find(container, '.common'), media)
+
+  let shownSources = ''
+  let shownEntries = ''
+  let latest = 0
+  async function refresh(): Promise<void> {
+    const turn = ++latest
+    const [all, entries] = await Promise.all([
+      invoke<Source[]>('sources'),
+      invoke<Entry[]>('entries', { mediaType: media }),
+    ])
+    await whenReleased()
+    // A later read overtook this one.
+    if (turn !== latest) return
+    const own = all.filter((source) => source.mediaType === media)
+    const [sourcesNow, entriesNow] = [JSON.stringify(own), JSON.stringify(entries)]
+    if (sourcesNow === shownSources && entriesNow === shownEntries) return
+    shownSources = sourcesNow
+    shownEntries = entriesNow
+    items = buildItems(entries, own)
+    list.update(items, own)
+    details?.update(items)
+  }
+  const refreshNow = (): void => void refresh().catch(console.error)
+  // Listening first: a change during the first read is then not missed.
+  listen('library-changed', refreshNow).then(refreshNow, console.error)
 
   return {
+    label,
+    icon: options.icon,
+    pages: [
+      { id: 'library', label: nouns.all, icon: options.icon },
+      { id: 'catalogs', label: 'Catalogs', icon: 'globe' },
+      { id: 'settings', label: 'Settings', icon: 'settings' },
+    ],
     show(page) {
       container.hidden = false
-      for (const [name, element] of pages) element.hidden = name !== page
-      menu.hide()
+      libraryView.hidden = page !== 'library'
+      catalogsView.hidden = page !== 'catalogs'
+      settingsView.hidden = page !== 'settings'
+      details?.hide()
       options.onShow?.(page)
-      if (page === 'library') void refreshLibrary()
-      else if (page === 'settings') void settings.refresh()
+      if (page === 'library') list.open()
+      else if (page === 'settings') settings.refreshActions().catch(console.error)
     },
     hide() {
       container.hidden = true
     },
-    rescan: () => settings.rescan(),
+    reloadDetails({ key }) {
+      const item = items.find(({ entry }) => entry.key === key)
+      if (item && details?.key === key) void details.show(item)
+    },
   }
 }

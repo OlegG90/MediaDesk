@@ -5,8 +5,9 @@ use crate::library::{self, Entry, Library, Source, State, Status};
 use crate::media::MediaType;
 use crate::store::{self, Store};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 /// How long one source may take before it counts as unavailable. A folder on a
@@ -28,14 +29,25 @@ pub async fn add_source(
     media_type: MediaType,
     path: PathBuf,
 ) -> Result<Source, String> {
-    let id = store.read(|s| store::next_id(s.sources.iter().map(|x| x.id.as_str()), "source"));
-    let mut source = Source { id, media_type, path, status: Status::unknown() };
-    store.update(|s| s.sources.push(source.clone()));
+    let mut source = store.update(|s| {
+        let is_same = |src: &Source| {
+            let lower = |path: &Path| path.to_string_lossy().to_lowercase();
+            src.media_type == media_type && lower(&src.path) == lower(&path)
+        };
+        if s.sources.iter().any(is_same) {
+            return Err("the folder is already in the list".to_string());
+        }
+        let id = store::next_id(s.sources.iter().map(|x| x.id.as_str()), "source");
+        let source = Source { id, media_type, path: path.clone(), status: Status::unknown() };
+        s.sources.push(source.clone());
+        Ok(source)
+    })?;
     store.save()?;
+    library.notify();
 
     let (status, entries) = scan_with_timeout(source.clone()).await;
     source.status = status.clone();
-    record(store, library, &source.id, status, entries);
+    record(store, library, &source, status, entries);
     store.save()?;
     library.save();
     Ok(source)
@@ -53,16 +65,15 @@ pub fn remove_source(store: &Store, library: &Library, id: &str) -> Result<(), S
 /// Rescans every source in parallel, each with its own timeout, and returns the
 /// updated list of sources. One source hanging never blocks the others.
 pub async fn rescan(store: &Store, library: &Library) -> Result<Vec<Source>, String> {
-    let sources = store.read(|s| s.sources.clone());
-    let handles: Vec<_> = sources
-        .into_iter()
-        .map(|source| (source.id.clone(), tokio::spawn(scan_with_timeout(source))))
-        .collect();
-
-    for (id, handle) in handles {
-        let (status, entries) = handle.await.map_err(|e| e.to_string())?;
-        record(store, library, &id, status, entries);
+    let mut scans = JoinSet::new();
+    for source in store.read(|s| s.sources.clone()) {
+        scans.spawn(async move { (scan_with_timeout(source.clone()).await, source) });
     }
+    while let Some(scan) = scans.join_next().await {
+        let ((status, entries), source) = scan.map_err(|e| e.to_string())?;
+        record(store, library, &source, status, entries);
+    }
+    store.save()?;
     library.save();
     Ok(store.read(|s| s.sources.clone()))
 }
@@ -89,9 +100,9 @@ pub async fn poll(store: &Store, library: &Library) {
         next.retain(|id, _| unavailable.contains(id));
         for source in due {
             let id = source.id.clone();
-            let (status, entries) = scan_with_timeout(source).await;
+            let (status, entries) = scan_with_timeout(source.clone()).await;
             let state = status.state;
-            record(store, library, &id, status, entries);
+            record(store, library, &source, status, entries);
             match state {
                 State::Unavailable => {
                     let n = failures.entry(id.clone()).or_insert(0);
@@ -120,14 +131,23 @@ async fn scan_with_timeout(source: Source) -> (Status, Vec<Entry>) {
     }
 }
 
-/// Records a scan's outcome in the library and on the source itself.
-fn record(store: &Store, library: &Library, id: &str, status: Status, entries: Vec<Entry>) {
-    library.apply(id, status.clone(), entries);
-    store.update(|s| {
-        if let Some(src) = s.sources.iter_mut().find(|src| src.id == id) {
-            src.status = status;
-        }
+/// Records a scan's outcome on the source itself and in the library, unless
+/// the source was removed while it was being scanned. Its id may then already
+/// be another folder's.
+fn record(store: &Store, library: &Library, scanned: &Source, status: Status, entries: Vec<Entry>) {
+    let is_same = |src: &Source| {
+        src.id == scanned.id && src.path == scanned.path && src.media_type == scanned.media_type
+    };
+    let before = store.update(|s| {
+        let source = s.sources.iter_mut().find(|src| is_same(src))?;
+        Some(std::mem::replace(&mut source.status, status.clone()))
     });
+    let Some(before) = before else { return };
+    let changed = before != status;
+    library.apply(&scanned.id, status, entries);
+    if changed {
+        library.notify();
+    }
 }
 
 /// The delay before retrying a source that has failed `failures` times in a row.
@@ -174,6 +194,20 @@ mod tests {
         assert_eq!(due_sources(std::slice::from_ref(&source), &next, now).len(), 1);
     }
 
+    #[tokio::test]
+    async fn a_late_scan_leaves_a_folder_with_the_same_id_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::load(dir.path().join("app.json"));
+        let library = Library::load(dir.path().join("library.json"));
+        let old = add_source(&store, &library, MediaType::Video, dir.path().join("old")).await.unwrap();
+        remove_source(&store, &library, &old.id).unwrap();
+        let new = add_source(&store, &library, MediaType::Video, dir.path().into()).await.unwrap();
+        assert_eq!(new.id, old.id);
+
+        record(&store, &library, &old, Status::unavailable("gone"), Vec::new());
+        assert_eq!(store.read(|s| s.sources[0].status.clone()), Status::available());
+    }
+
     /// The library and settings survive a reload after a source is added,
     /// rescanned and removed.
     #[tokio::test]
@@ -187,6 +221,7 @@ mod tests {
 
         let source = add_source(&store, &library, MediaType::Video, media.path().into()).await.unwrap();
         assert_eq!(source.id, "source-1");
+        assert!(add_source(&store, &library, MediaType::Video, media.path().into()).await.is_err());
         assert_eq!(source.status, Status::available());
         assert_eq!(Library::load(cache.clone()).entries(MediaType::Video).len(), 1);
         assert_eq!(Store::load(settings.clone()).read(|s| s.sources.clone()), vec![source]);

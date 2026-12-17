@@ -1,8 +1,10 @@
 //! What every app's shell shares, whichever sections it hosts: the window, the
-//! tray and the folder picker. The app's name comes from `productName` in its
+//! tray, the folder picker and "Open with". The app's name comes from `productName` in its
 //! Tauri config.
 
 pub mod dialogs;
+#[cfg(windows)]
+pub mod open_with;
 pub mod tray;
 pub mod window;
 

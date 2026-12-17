@@ -1,4 +1,4 @@
-import { find, mountSection, type Entry, type MountOptions, type SectionView } from '@mediahub/ui-shared'
+import { find, mountSection, type SectionView } from '@mediahub/ui-shared'
 import { invoke } from '@tauri-apps/api/core'
 
 interface BreaderStatus {
@@ -8,25 +8,22 @@ interface BreaderStatus {
 }
 
 const SETTINGS = `
-  <h4>Book Reader</h4>
+  <h2>Book Reader</h2>
   <p class="breader-status muted"></p>
-  <form autocomplete="off">
-    <input type="text" placeholder="Path to breader.exe (optional)" />
+  <form class="inline-form" autocomplete="off">
+    <input type="text" placeholder="Path to breader.exe (optional)" aria-label="Path to breader.exe" />
     <button type="submit">Save</button>
   </form>
 `
 
 /** Builds the Books section in `container`; it opens books in Book Reader. */
-export function mount(container: HTMLElement, options: MountOptions = {}): SectionView {
-  const open = (entry: Entry): void => void invoke('open_book', { key: entry.key }).catch(console.error)
-
+export function mount(container: HTMLElement): SectionView {
   const hint = document.createElement('p')
   hint.className = 'muted'
   hint.hidden = true
   hint.textContent = 'Book Reader not found. Put breader.exe next to MediaHub, or set its path in Books → Settings.'
 
   const settings = document.createElement('div')
-  settings.className = 'breader-view'
   settings.innerHTML = SETTINGS
   const path = find<HTMLInputElement>(settings, 'input')
   find(settings, 'form').addEventListener('submit', (event) => {
@@ -47,11 +44,11 @@ export function mount(container: HTMLElement, options: MountOptions = {}): Secti
   }
 
   return mountSection(container, {
-    ...options,
     media: 'books',
     label: 'Books',
-    select: open,
-    menu: [{ label: 'Open', run: open }],
+    icon: 'books',
+    nouns: { all: 'All books', one: 'book', many: 'books' },
+    open: (entry) => void invoke('open_book', { key: entry.key }).catch(console.error),
     notice: hint,
     settings,
     onShow: (page) => {

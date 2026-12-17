@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::process::Command;
 
 #[derive(Clone, Serialize)]
@@ -53,17 +54,53 @@ struct FfFormat {
 
 /// Reads a media file's container, codecs and tracks with ffprobe.
 pub fn probe(path: &str) -> Result<VideoInfo, String> {
-    let output = Command::new("ffprobe")
+    let output = ffprobe()
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(path)
         .output()
         .map_err(|e| format!("ffprobe is not available: {e}"))?;
     if !output.status.success() {
-        let message = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("ffprobe failed: {}", message.trim()));
+        return Err("the file can't be read: it may be damaged or still downloading".into());
     }
     let parsed: FfprobeOutput = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
     Ok(into_info(parsed))
+}
+
+/// The codec of a file's picture, or of its sound when it has no picture, as
+/// ffprobe names it.
+pub fn read_codec(path: &Path) -> Result<Option<String>, String> {
+    // `V` leaves out cover art, which counts as a video stream too.
+    match first_codec(path, "V:0")? {
+        None => first_codec(path, "a:0"),
+        codec => Ok(codec),
+    }
+}
+
+fn first_codec(path: &Path, streams: &str) -> Result<Option<String>, String> {
+    let output = ffprobe()
+        .args(["-v", "error", "-select_streams", streams, "-show_entries", "stream=codec_name"])
+        .args(["-of", "default=noprint_wrappers=1:nokey=1"])
+        .arg(path)
+        .output()
+        .map_err(|e| format!("ffprobe is not available: {e}"))?;
+    if !output.status.success() {
+        // A file that opens but makes no sense to ffprobe won't until it changes.
+        return std::fs::File::open(path).map(|_| None).map_err(|e| e.to_string());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).lines().next().map(|line| line.trim().to_string()))
+}
+
+/// ffprobe without the console window Windows would flash for it.
+fn ffprobe() -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new("ffprobe");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
 }
 
 fn into_info(parsed: FfprobeOutput) -> VideoInfo {

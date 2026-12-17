@@ -7,25 +7,23 @@ interface RenameItem {
 }
 
 const TEMPLATE = `
-  <h4>Rename by template</h4>
-  <form autocomplete="off">
-    <input type="text" placeholder="%artist% - %title%" />
+  <h2>Rename by template</h2>
+  <form class="inline-form" autocomplete="off">
+    <input type="text" placeholder="%artist% - %title%" aria-label="Template" />
     <button type="button" class="preview">Preview</button>
   </form>
-  <ul></ul>
+  <ul class="mono"></ul>
   <p><button type="button" class="apply primary" hidden>Apply</button></p>
 `
 
 /** Renames the library's music by a tag template: preview, then apply. */
 export class RenameForm {
   readonly element = document.createElement('div')
-  private readonly onRenamed: () => Promise<void>
   private readonly template: HTMLInputElement
   private readonly list: HTMLElement
   private readonly applyButton: HTMLElement
 
-  constructor(onRenamed: () => Promise<void>) {
-    this.onRenamed = onRenamed
+  constructor() {
     this.element.className = 'rename-view'
     this.element.innerHTML = TEMPLATE
     this.template = find<HTMLInputElement>(this.element, 'input')
@@ -63,11 +61,12 @@ export class RenameForm {
     if (!template) return
     try {
       const notes = await invoke<string[]>('plugin:music|rename_apply', { template })
-      await this.onRenamed()
       this.applyButton.hidden = true
       this.showLines(notes)
     } catch (error) {
       console.error(error)
+    } finally {
+      invoke('rescan').catch(console.error)
     }
   }
 

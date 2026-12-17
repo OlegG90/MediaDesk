@@ -33,9 +33,11 @@ The shared core lives in this repository for now; after the Video/Music vision i
 
 - **Virtual library**: each media type (`video` / `books` / `music`) holds a list of **sources** — local and network (UNC) folders. One mechanism for all three.
   - **Scanner** — background threads only, with timeouts; never blocks the UI.
-  - **Index cache** (like `breader-cache/library.json`): file → `{key, path, name, ext, size, mtime, mediaType, sourceId, cachedMeta}`. A rescan reads only changes.
+  - **Index cache** (like `breader-cache/library.json`): file → `{key, path, folder, name, size, mtime, mediaType, sourceId, kind}`, and the codecs. A rescan walks the whole folder but opens only new and changed files.
   - **Source status**: `available` / `unavailable` with a reason. An unreachable network folder keeps its last cache, shows with a mark, and rescans with backoff. Network folders use polling, not `FileSystemWatcher` (unreliable on SMB).
   - **File identity** — each file gets an opaque `key` (`sourceId:relativePath`); the backend resolves keys back to paths, which never leave the core. Content identity (a fingerprint that survives rename/move) arrives with sync.
+  - **Codecs** — a background task per section reads each file's codec once and keeps it in the index cache until the file's size or time changes. Files in an unavailable source wait until it is back.
+  - **Copies** — a file with the same name and size in another source is marked as being there too. The link is only shown: sources are never synced or merged.
 - Settings merge across windows; the network policy; tray/autostart plumbing.
 
 ### Layer 1 — optional modules
@@ -48,11 +50,23 @@ The PswManager/Book Reader module pattern: `disabledModules` in settings; a disa
 - `capability:custom-actions` — the custom-actions engine.
 - Inside Video/Music: formats and operations (metadata, rename) as their own modules.
 
+## Sections
+
+Every section shows its files the same way; the layout follows Book Reader's, the look is WinUI 3.
+
+- **Navigation pane**: foldable groups, a width changed by dragging its edge. Each section has three pages: its files, its catalogs (Jellyfin, Plex and the like) and its settings.
+- **Files page**: the section's folders, local or network, where they are added and removed; removing one leaves its files alone. A search here looks in all of them.
+- **An open folder** shows its subfolders and files: rows or icons with the extension and codec; search, a filter by format and codec, sort by name, folder, date or size, both ways.
+- **What lies beside the media** is listed too: in Video, separate sound tracks and subtitles, and any other file, as in Music. Files that aren't media can be hidden. Books lists books only.
+- **Open with**, as in Windows: the apps registered for the file's extension, the one last chosen first, and Windows' own dialog for another.
+- **Details** beside the list, with every place the file is in. While a source is unavailable its files are dimmed and can't be opened.
+- The folders are rescanned at the start and when the window is back in front, at most once a minute.
+
 ## Video Catalog/Player
 
-- Lists files from its sources; search, sort, filter.
+- Lists files from its sources (see Sections).
 - **Metadata** via `ffprobe` (JSON): container, video/audio codecs, resolution, bitrate, duration, tracks/subtitles.
-- **Playback** through system apps: "Open with the default app" (`ShellExecute`) plus a configurable list of players.
+- **Playback** through system apps: "Open with the default app" (`ShellExecute`) or another registered one (see Open with).
 - **Rename** by template, natively: `preview → confirm → apply`; never overwrites (a duplicate does not clobber the existing file).
 - Custom actions apply (see below).
 
@@ -87,6 +101,5 @@ Declarative, config-driven: `{id, name, mediaType, scope (1 / N files), command,
 ## Out of scope (first version)
 
 - Embedding another app's window (thin launcher only).
-- Full "Open with" enumeration from the registry (ProgID, 32/64-bit registry, UWP apps) — later, possibly as a custom action.
 - Mobile counterparts for Video/Music (decide when they move to their own repos).
 - Full Jellyfin/Navidrome library sync — only caching the current media.

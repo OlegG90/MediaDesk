@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDuration, formatSize } from './format'
+import { formatCodec, formatDuration, formatSize } from './format'
 
 describe('formatSize', () => {
   it('formats bytes', () => {
@@ -36,4 +36,15 @@ describe('formatDuration', () => {
     expect(formatDuration(-1)).toBe('—')
     expect(formatDuration(Number.NaN)).toBe('—')
   })
+})
+
+it('writes codecs the way people do', () => {
+  expect(['h264', 'hevc', 'av1', 'pcm_s16le', 'ALAC', 'Opus'].map(formatCodec)).toEqual([
+    'H.264',
+    'HEVC',
+    'AV1',
+    'PCM',
+    'ALAC',
+    'Opus',
+  ])
 })

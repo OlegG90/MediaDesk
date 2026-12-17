@@ -1,35 +1,24 @@
 import './style.css'
-import { mountSection, type Entry, type MountOptions, type SectionView } from '@mediahub/ui-shared'
+import { mountSection, type SectionView } from '@mediahub/ui-shared'
 import { invoke } from '@tauri-apps/api/core'
-import { MusicDetail } from './detail'
+import { musicDetails } from './detail'
 import { RenameForm } from './rename'
 import { TagEditor } from './tag-editor'
 
 /** Builds the Music section in `container`. */
-export function mount(container: HTMLElement, options: MountOptions = {}): SectionView {
-  const open = (entry: Entry): void => void invoke('plugin:music|open_file', { key: entry.key }).catch(console.error)
-  const detail = new MusicDetail()
-  const showDetail = (entry: Entry): void => void detail.show(entry)
-  const tags = new TagEditor((entry) => {
-    if (!detail.element.hidden) showDetail(entry)
-  })
-  const rename = new RenameForm(() => view.rescan())
+export function mount(container: HTMLElement): SectionView {
+  const tags = new TagEditor((entry) => view.reloadDetails(entry))
   const view = mountSection(container, {
-    ...options,
     media: 'music',
     label: 'Music',
-    select: showDetail,
-    menu: [
-      { label: 'Open', run: open },
-      { label: 'Details', run: showDetail },
-      { label: 'Edit tags…', run: (entry) => void tags.show(entry) },
-    ],
-    settings: rename.element,
-    onShow: () => {
-      detail.hide()
-      tags.hide()
-    },
+    icon: 'music',
+    nouns: { all: 'All tracks', one: 'track', many: 'tracks' },
+    open: (entry) => void invoke('plugin:music|open_file', { key: entry.key }).catch(console.error),
+    details: musicDetails,
+    menu: [{ label: 'Edit tags…', run: (entry) => void tags.show(entry), mediaOnly: true }],
+    settings: new RenameForm().element,
+    onShow: () => tags.hide(),
   })
-  container.append(detail.element, tags.element)
+  container.append(tags.element)
   return view
 }

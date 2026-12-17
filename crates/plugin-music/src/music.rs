@@ -2,7 +2,7 @@
 
 use media_core::library::Entry;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,12 +52,38 @@ pub fn probe(path: &Path) -> Result<MusicInfo, String> {
         album: tag.and_then(|t| t.album().map(|s| s.into_owned())),
         track: tag.and_then(|t| t.track()),
         lyrics: tag.and_then(|t| t.get_string(ItemKey::Lyrics).map(|s| s.to_owned())),
-        codec: Some(format!("{:?}", tagged.file_type())),
+        codec: codec_of(path, tagged.file_type()),
         duration_secs: Some(properties.duration().as_secs_f64()),
         sample_rate: properties.sample_rate(),
         channels: properties.channels(),
         bit_rate: properties.audio_bitrate(),
     })
+}
+
+/// The file's codec, from its header alone.
+pub fn read_codec(path: &Path) -> Result<Option<String>, String> {
+    match lofty::probe::Probe::open(path).and_then(|probe| probe.guess_file_type().map_err(Into::into)) {
+        Ok(probe) => Ok(probe.file_type().and_then(|file_type| codec_of(path, file_type))),
+        // A file that opens but makes no sense to lofty won't until it changes.
+        Err(_) => std::fs::File::open(path).map(|_| None).map_err(|e| e.to_string()),
+    }
+}
+
+/// The codec of a file of the given type; an MP4 container can hold several.
+fn codec_of(path: &Path, file_type: lofty::file::FileType) -> Option<String> {
+    use lofty::file::{AudioFile, FileType};
+
+    match file_type {
+        FileType::Mpeg => Some("MP3".into()),
+        FileType::Aac => Some("AAC".into()),
+        FileType::Flac => Some("FLAC".into()),
+        FileType::Mp4 => {
+            let mut file = std::fs::File::open(path).ok()?;
+            let mp4 = lofty::mp4::Mp4File::read_from(&mut file, lofty::config::ParseOptions::new()).ok()?;
+            mp4.properties().codec().map(|codec| format!("{codec:?}"))
+        }
+        other => Some(format!("{other:?}")),
+    }
 }
 
 /// Writes the given fields to the file's primary tag.
@@ -129,18 +155,24 @@ pub fn rename_name(path: &Path, template: &str) -> Result<Option<String>, String
 }
 
 /// Renames files by the template, skipping collisions; returns a note per skip.
-pub fn apply_renames(entries: &[Entry], template: &str) -> Result<Vec<String>, String> {
+pub fn apply_renames(entries: &[Entry], template: &str) -> Vec<String> {
     let mut notes = Vec::new();
-    let mut targets: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     for entry in entries {
-        let Some(new_name) = rename_name(&entry.path, template)? else {
-            continue;
+        let new_name = match rename_name(&entry.path, template) {
+            Ok(Some(new_name)) => new_name,
+            Ok(None) => continue,
+            Err(e) => {
+                notes.push(format!("{}: {e}", entry.name));
+                continue;
+            }
         };
         let new_path = entry.path.with_file_name(&new_name);
         if new_path == entry.path {
             continue;
         }
-        if !targets.insert(new_path.clone()) || new_path.exists() {
+        // Windows takes a name in other capitals for the same file.
+        let is_itself = new_name.to_lowercase() == entry.name.to_lowercase();
+        if !is_itself && new_path.exists() {
             notes.push(format!("{}: skipped, the name is taken", entry.name));
             continue;
         }
@@ -148,7 +180,7 @@ pub fn apply_renames(entries: &[Entry], template: &str) -> Result<Vec<String>, S
             notes.push(format!("{}: {e}", entry.name));
         }
     }
-    Ok(notes)
+    notes
 }
 
 #[cfg(test)]

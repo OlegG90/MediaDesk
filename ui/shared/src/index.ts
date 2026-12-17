@@ -1,7 +1,8 @@
 import './style.css'
 
-export { find, renderError, renderRows } from './dom'
-export { formatDuration, formatSize } from './format'
-export { newListState } from './list'
-export { mountSection, type MountOptions, type Page, type SectionView } from './section'
-export type { Entry, MediaType } from './types'
+export type { Details } from './details'
+export { find } from './dom'
+export { formatDuration } from './format'
+export { NavPane } from './pane'
+export { mountSection, type Page, type SectionView } from './section'
+export type { Entry } from './types'

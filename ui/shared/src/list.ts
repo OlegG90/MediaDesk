@@ -1,152 +1,480 @@
-import { find } from './dom'
-import { buildTree, sortEntries, type SortBy, type TreeNode } from './tree'
-import type { Entry, Source } from './types'
+import { invoke } from '@tauri-apps/api/core'
+import { attempt, button, el, keep, kept, redraw } from './dom'
+import { openFlyout, type FlyoutEntry, type Point } from './flyout'
+import { formatDate, formatSize } from './format'
+import { icon, type IconName } from './icons'
+import {
+  folderContents,
+  isInside,
+  isOffline,
+  kindOf,
+  placeOf,
+  searchItems,
+  sortItems,
+  sourceNames,
+  valuesOf,
+  type Item,
+  type SortKey,
+} from './library'
+import { addFolder, rescan } from './sources'
+import type { FileKind, MediaType, Source } from './types'
 
-type ViewMode = 'flat' | 'tree'
+type Layout = 'list' | 'icons'
 
-/** How the file list is shown. Sections given the same state stay in step. */
-export interface ListState {
-  mode: ViewMode
-  sortBy: SortBy
-  ascending: boolean
-  search: string
+/** How the section calls its files. */
+export interface Nouns {
+  /** Every file, e.g. `All videos`. */
+  all: string
+  one: string
+  many: string
 }
 
-export const newListState = (): ListState => ({ mode: 'flat', sortBy: 'name', ascending: true, search: '' })
+/** How the files are shown, kept on this PC. */
+interface ViewState {
+  /** Leaves out what isn't media. */
+  hideOther?: boolean
+  sort: SortKey
+  ascending: boolean
+  /** A search through every folder and the folders themselves each have their own. */
+  layouts: { all: Layout; folder: Layout }
+}
 
-const TEMPLATE = `
-  <div class="toolbar">
-    <div class="seg mode-seg">
-      <button type="button" data-value="flat">List</button>
-      <button type="button" data-value="tree">Folders</button>
-    </div>
-    <div class="seg sort-seg">
-      <button type="button" data-value="name">Name</button>
-      <button type="button" data-value="date">Date</button>
-    </div>
-    <button type="button" class="sort-dir" title="Sort direction"></button>
-    <input class="search" type="search" placeholder="Search" />
-  </div>
-  <ul class="entries"></ul>
-`
+const SORTS: Record<SortKey, string> = { name: 'Name', folder: 'Folder', date: 'Date modified', size: 'Size' }
+
+const ICONS: Partial<Record<FileKind, IconName>> = { audio: 'music', subtitles: 'subtitles', other: 'file' }
+
+const isLayout = (value: unknown): value is Layout => value === 'list' || value === 'icons'
+
+function isViewState(value: unknown): value is ViewState {
+  const { sort, layouts } = (value ?? {}) as Partial<ViewState>
+  return sort !== undefined && Object.hasOwn(SORTS, sort) && isLayout(layouts?.all) && isLayout(layouts.folder)
+}
+
+/** What narrows the list: one value of one property. */
+interface Filter {
+  by: 'source' | 'ext' | 'codec'
+  value: string
+}
+
+const ALL = 'All files'
+
+const passes = (item: Item, { by, value }: Filter): boolean => (by === 'source' ? item.source.id : item[by]) === value
 
 interface ListOptions {
-  state: ListState
-  onSelect: (entry: Entry) => void
-  onContextMenu: (entry: Entry, x: number, y: number) => void
+  media: MediaType
+  icon: IconName
+  nouns: Nouns
+  onSelect: (item: Item) => void
+  onContextMenu: (item: Item, at: Point) => void
 }
 
-/** The file list with its toolbar, as a flat list or as folders. */
+/** The section's folders, and the files of the one that is open, with search, filter, order and layout. */
 export class FileList {
-  private entries: Entry[] = []
+  readonly element = el('div', 'files')
+  private readonly options: ListOptions
+  private readonly viewKey: string
+  private readonly view: ViewState
+  private readonly search = el('input', 'search')
+  private readonly filterButton: HTMLButtonElement
+  private readonly sortButton: HTMLButtonElement
+  private readonly layoutButton: HTMLButtonElement
+  private readonly head = el('div', 'files-head')
+  private readonly error = el('p', 'error')
+  // Kept between redraws: each is off while what it started runs.
+  private readonly rescanButton = button('rescan', ['Rescan'], () => void rescan(this.rescanButton))
+  private readonly addButton = button('add-folder primary', ['Add folder…'], () => {
+    void this.run(() => addFolder(this.options.media, this.addButton))
+  })
+  private readonly notices = el('div')
+  private readonly list = el('ul')
+  private readonly empty = el('div', 'empty muted')
+
+  /** In the order chosen. */
+  private items: Item[] = []
   private sources: Source[] = []
-  private readonly state: ListState
-  private readonly onSelect: (entry: Entry) => void
-  private readonly list: HTMLElement
-  private readonly modeButtons: NodeListOf<HTMLButtonElement>
-  private readonly sortButtons: NodeListOf<HTMLButtonElement>
-  private readonly sortDir: HTMLElement
-  private readonly search: HTMLInputElement
+  private names = new Map<string, string>()
+  private loaded = false
+  /** The source that is open; undefined shows the list of them. */
+  private source: Source | undefined
+  /** The folder open in the source. */
+  private at: string[] = []
+  private filter: Filter | undefined
+  private selected: string | null = null
 
-  constructor(container: HTMLElement, { state, onSelect, onContextMenu }: ListOptions) {
-    container.innerHTML = TEMPLATE
-    this.state = state
-    this.onSelect = onSelect
-    this.list = find(container, '.entries')
-    this.modeButtons = container.querySelectorAll<HTMLButtonElement>('.mode-seg button')
-    this.sortButtons = container.querySelectorAll<HTMLButtonElement>('.sort-seg button')
-    this.sortDir = find(container, '.sort-dir')
-    this.search = find<HTMLInputElement>(container, '.search')
+  constructor(options: ListOptions) {
+    this.options = options
+    this.viewKey = `${options.media}-view`
+    this.view = kept(
+      this.viewKey,
+      { sort: 'name', ascending: true, layouts: { all: 'list', folder: 'list' } },
+      isViewState,
+    )
 
-    for (const button of this.modeButtons) {
-      button.addEventListener('click', () => this.change({ mode: button.dataset.value as ViewMode }))
-    }
-    for (const button of this.sortButtons) {
-      button.addEventListener('click', () => this.change({ sortBy: button.dataset.value as SortBy }))
-    }
-    this.sortDir.addEventListener('click', () => this.change({ ascending: !state.ascending }))
-    this.search.addEventListener('input', () => this.change({ search: this.search.value }))
-    this.list.addEventListener('contextmenu', (event) => {
-      const li = (event.target as HTMLElement).closest<HTMLElement>('li[data-key]')
-      if (!li) return
-      event.preventDefault()
-      const entry = this.entries.find((e) => e.key === li.dataset.key)
-      if (entry) onContextMenu(entry, event.clientX, event.clientY)
+    this.search.type = 'search'
+    this.search.placeholder = 'Search name, folder'
+    this.search.setAttribute('aria-label', `Search ${options.nouns.many}`)
+    this.search.addEventListener('input', () => this.render())
+    this.filterButton = button('', [], () => openFlyout(this.filterButton, this.filterMenu()))
+    this.filterButton.title = 'Show'
+    this.filterButton.setAttribute('aria-haspopup', 'menu')
+    this.sortButton = button('', [], () => openFlyout(this.sortButton, this.sortMenu()))
+    this.sortButton.title = 'Sort by'
+    this.sortButton.setAttribute('aria-haspopup', 'menu')
+    this.layoutButton = button('icon-only', [], () => {
+      this.view.layouts[this.scope] = this.layout === 'list' ? 'icons' : 'list'
+      this.viewChanged()
     })
+    this.error.hidden = true
+    this.list.addEventListener('contextmenu', (event) => {
+      const row = (event.target as HTMLElement).closest<HTMLElement>('[data-key]')
+      const item = row && this.items.find(({ entry }) => entry.key === row.dataset.key)
+      if (!item) return
+      event.preventDefault()
+      const { left, top } = row.getBoundingClientRect()
+      // The keyboard's menu key has no pointer to open at.
+      const byPointer = event.button === 2
+      options.onContextMenu(item, byPointer ? { x: event.clientX, y: event.clientY } : { x: left + 24, y: top + 24 })
+    })
+    this.element.append(
+      this.head,
+      this.error,
+      el('div', 'toolbar', this.search, this.filterButton, this.sortButton, this.layoutButton),
+      this.notices,
+      this.list,
+      this.empty,
+    )
   }
 
-  show(entries: Entry[], sources: Source[]): void {
-    this.entries = entries
+  /** Shows new data on the same page. */
+  update(items: Item[], sources: Source[]): void {
+    this.items = this.sorted(items)
     this.sources = sources
+    this.names = sourceNames(sources)
+    this.source = sources.find(({ id }) => id === this.source?.id)
+    this.loaded = true
+    // Out of sight it waits: every page is drawn when it opens.
+    if (this.element.checkVisibility()) this.render()
+  }
+
+  /** Goes to the list of folders, or into one of them. */
+  open(source?: Source): void {
+    this.source = source
+    this.at = []
+    this.filter = undefined
+    this.search.value = ''
+    this.error.hidden = true
     this.render()
+    this.element.scrollTop = 0
   }
 
-  /** Brings the toolbar up to the state, which another section may have changed. */
-  syncToolbar(): void {
-    const { mode, sortBy, ascending, search } = this.state
-    for (const button of this.modeButtons) button.classList.toggle('active', button.dataset.value === mode)
-    for (const button of this.sortButtons) button.classList.toggle('active', button.dataset.value === sortBy)
-    this.sortDir.textContent = ascending ? '↑' : '↓'
-    if (this.search.value !== search) this.search.value = search
+  /** Marks the file whose details are open. */
+  select(key: string | null): void {
+    this.selected = key
+    for (const row of this.list.querySelectorAll<HTMLElement>('[data-key]')) {
+      row.classList.toggle('selected', row.dataset.key === key)
+    }
   }
 
-  private change(change: Partial<ListState>): void {
-    Object.assign(this.state, change)
-    this.syncToolbar()
+  private get scope(): 'all' | 'folder' {
+    return this.source ? 'folder' : 'all'
+  }
+
+  private get layout(): Layout {
+    return this.view.layouts[this.scope]
+  }
+
+  private nameOf(source: Source): string {
+    return this.names.get(source.id) ?? source.path
+  }
+
+  /** The files of one source, or of all, without what is hidden. */
+  private itemsOf(source?: Source): Item[] {
+    const { hideOther } = this.view
+    return this.items.filter(
+      (item) => (!source || item.source === source) && !(hideOther && item.entry.kind === 'other'),
+    )
+  }
+
+  /** The page's files before the search and the filter. */
+  private pageItems(): Item[] {
+    return this.itemsOf(this.source).filter((item) => isInside(item, this.at))
+  }
+
+  private found(): Item[] {
+    return searchItems(this.pageItems(), this.search.value)
+  }
+
+  private sorted(items: Item[]): Item[] {
+    return sortItems(items, this.view.sort, this.view.ascending)
+  }
+
+  private viewChanged(): void {
+    keep(this.viewKey, this.view)
+    this.items = this.sorted(this.items)
     this.render()
   }
 
   private render(): void {
-    this.list.textContent = ''
-    const query = this.state.search.trim().toLowerCase()
-    const filtered = query ? this.entries.filter((e) => e.name.toLowerCase().includes(query)) : this.entries
-    if (this.state.mode === 'tree') {
-      for (const root of buildTree(filtered, this.sources)) this.list.append(this.renderFolder(root))
-    } else {
-      for (const entry of this.sorted(filtered)) this.list.append(this.renderFile(entry))
+    const { source, filter } = this
+    // A folder that is gone gives way to the nearest one that isn't.
+    while (this.at.length && !this.pageItems().length) this.at.pop()
+    this.renderHead()
+    // A search looks in the folder and below it, so it lists files only.
+    const searching = this.search.value.trim() !== ''
+    const onSources = !source && !searching
+    for (const control of [this.filterButton, this.sortButton, this.layoutButton]) control.hidden = onSources
+    this.search.hidden = !this.sources.length
+    if (onSources) {
+      this.filter = undefined
+      this.renderSources()
+      return
     }
+
+    const shown = filter ? this.found().filter((item) => passes(item, filter)) : this.found()
+    this.renderToolbar(shown.length)
+    this.renderNotices()
+    const { folders, files } = searching ? { folders: [], files: shown } : folderContents(shown, this.at)
+    // Folders have only a name to go by.
+    if (this.view.sort === 'name' && !this.view.ascending) folders.reverse()
+    this.list.className = `entries ${this.layout}`
+    redraw(
+      this.list,
+      [
+        ...(source ? folders.map(([name, inside]) => this.folderRow(source, name, inside)) : []),
+        ...files.map((item) => this.fileRow(item)),
+      ],
+      (element) => element.dataset.key ?? element.dataset.folder,
+    )
+    this.renderEmpty(shown.length === 0)
   }
 
-  private sorted(entries: Entry[]): Entry[] {
-    return sortEntries(entries, this.state.sortBy, this.state.ascending)
+  private renderToolbar(count: number): void {
+    const { view, filter } = this
+    const shows = filter ? this.filterLabel(filter) : ALL
+    this.filterButton.replaceChildren(shows, el('span', 'muted', String(count)), icon('down'))
+    this.sortButton.replaceChildren(icon('sort'), `${SORTS[view.sort]} ${view.ascending ? '↑' : '↓'}`)
+    const asList = this.layout === 'list'
+    const other = asList ? 'Show icons' : 'Show as a list'
+    this.layoutButton.replaceChildren(icon(asList ? 'grid' : 'list'))
+    this.layoutButton.title = other
+    this.layoutButton.setAttribute('aria-label', other)
   }
 
-  private renderFolder(folder: TreeNode): HTMLElement {
-    const li = document.createElement('li')
-    li.className = 'tree-folder'
-
-    const head = document.createElement('button')
-    head.type = 'button'
-    head.className = 'tree-folder-head'
-    const chevron = document.createElement('span')
-    chevron.className = 'tree-chevron'
-    chevron.textContent = '▾'
-    head.append(chevron, folder.name)
-
-    const list = document.createElement('ul')
-    head.addEventListener('click', () => {
-      const collapsed = list.hidden
-      list.hidden = !collapsed
-      chevron.textContent = collapsed ? '▾' : '▸'
+  /** Where one is: the way from the list of folders, or the list itself with what changes it. */
+  private renderHead(): void {
+    const { source } = this
+    const { nouns } = this.options
+    if (!source) {
+      this.rescanButton.hidden = !this.sources.length
+      redraw(this.head, [el('h1', 'grow', nouns.all), this.rescanButton, this.addButton], (e) => e.className)
+      return
+    }
+    const trail = [nouns.all, this.nameOf(source), ...this.at]
+    const parts = trail.flatMap((name, depth) => {
+      const crumb = button('crumb', [name], () => {
+        if (!depth) {
+          this.open()
+          return
+        }
+        this.at = this.at.slice(0, depth - 1)
+        this.render()
+      })
+      if (depth === trail.length - 1) crumb.setAttribute('aria-current', 'page')
+      return depth ? [icon('right'), crumb] : [crumb]
     })
-
-    li.append(head, list)
-    const children = [...folder.children].sort((a, b) => a.name.localeCompare(b.name))
-    for (const child of children) list.append(this.renderFolder(child))
-    for (const entry of this.sorted(folder.files)) list.append(this.renderFile(entry))
-    return li
+    const crumbs = el('nav', 'crumbs', ...parts)
+    crumbs.setAttribute('aria-label', 'Where in the folders')
+    const path = el('span', 'crumbs-path muted', `${kindOf(source).label} · ${source.path}`)
+    redraw(this.head, [crumbs, path], (element) => element.textContent ?? undefined)
   }
 
-  private renderFile(entry: Entry): HTMLElement {
-    const li = document.createElement('li')
-    li.dataset.key = entry.key
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'entry'
-    button.textContent = entry.name
-    button.title = entry.folder ? `${entry.folder}/${entry.name}` : entry.name
-    button.addEventListener('click', () => this.onSelect(entry))
-    li.append(button)
-    return li
+  private renderSources(): void {
+    this.notices.replaceChildren()
+    this.list.className = 'cards'
+    redraw(
+      this.list,
+      this.sources.map((source) => this.sourceCard(source)),
+      (element) => `${element.className} ${element.dataset.source}`,
+    )
+    this.empty.hidden = !this.loaded || this.sources.length > 0
+    this.empty.replaceChildren(el('p', '', `Add a folder to see its ${this.options.nouns.many} here.`))
+  }
+
+  private sourceCard(source: Source): HTMLElement {
+    const { status, path, id } = source
+    const kind = kindOf(source)
+    const note = {
+      available: this.countOf(this.itemsOf(source)),
+      unavailable: 'Offline. Its files are from the last scan.',
+      unknown: 'Scanning…',
+    }[status.state]
+    const name = this.nameOf(source)
+    const open = button(
+      'source-open',
+      [
+        icon(kind.icon, kind.label),
+        el(
+          'span',
+          'grow',
+          el('span', 'source-name', name),
+          el('span', 'note muted', path),
+          el('span', `note ${isOffline(source) ? 'warn' : 'muted'}`, note),
+        ),
+        icon('right'),
+      ],
+      () => this.open(source),
+    )
+    if (status.reason) open.title = status.reason
+    const remove = button('source-remove', ['Remove'], () => void this.run(() => invoke('remove_source', { id })))
+    remove.title = 'Take the folder off this list. Its files stay where they are.'
+    remove.setAttribute('aria-label', `Remove ${name} from the list`)
+    for (const element of [open, remove]) element.dataset.source = id
+    return el('li', 'card source', open, remove)
+  }
+
+  /** How many files, e.g. `3 videos · 2 other files`. */
+  private countOf(items: Item[]): string {
+    const { one, many } = this.options.nouns
+    const media = items.filter(({ entry }) => entry.kind === 'media').length
+    const others = items.length - media
+    const parts = []
+    if (media || !others) parts.push(`${media} ${media === 1 ? one : many}`)
+    if (others) parts.push(`${others} ${media ? 'other ' : ''}${others === 1 ? 'file' : 'files'}`)
+    return parts.join(' · ')
+  }
+
+  private run(change: () => Promise<unknown>): Promise<void> {
+    return attempt(this.error, change)
+  }
+
+  private renderNotices(): void {
+    const offline = (this.source ? [this.source] : this.sources).filter(isOffline)
+    this.notices.replaceChildren(
+      ...offline.map(({ path, status }) => {
+        const text = el('span', 'grow', el('b', '', `${path} is offline.`), ' Its files are from the last scan.')
+        if (status.reason) text.title = status.reason
+        const again = button('quiet', ['Rescan'], () => void rescan(again))
+        const notice = el('div', 'notice', icon('warning'), text, again)
+        notice.setAttribute('role', 'status')
+        return notice
+      }),
+    )
+  }
+
+  private renderEmpty(empty: boolean): void {
+    this.empty.hidden = !empty || !this.loaded
+    const narrowed = this.filter !== undefined || this.search.value.trim() !== ''
+    this.empty.replaceChildren(el('p', '', narrowed ? 'No files match.' : 'No files here.'))
+  }
+
+  private filterLabel({ by, value }: Filter): string {
+    return by === 'source' ? (this.names.get(value) ?? '') : value
+  }
+
+  private filterMenu(): FlyoutEntry[] {
+    const page = this.pageItems()
+    const found = this.found()
+    const option = (filter?: Filter): FlyoutEntry => ({
+      label: filter ? this.filterLabel(filter) : ALL,
+      checked: this.filter?.by === filter?.by && this.filter?.value === filter?.value,
+      count: filter ? found.filter((item) => passes(item, filter)).length : found.length,
+      run: () => {
+        this.filter = filter
+        this.render()
+      },
+    })
+    const group = (heading: string, by: Filter['by'], values: string[]): FlyoutEntry[] =>
+      values.length ? [{ heading }, ...values.map((value) => option({ by, value }))] : []
+    const { view } = this
+    const hide: FlyoutEntry = {
+      label: 'Hide non-media files',
+      checked: view.hideOther === true,
+      toggle: true,
+      run: () => {
+        view.hideOther = !view.hideOther
+        // What it narrowed to may be hidden now.
+        this.filter = undefined
+        this.viewChanged()
+      },
+    }
+    const hasOther = view.hideOther || page.some(({ entry }) => entry.kind === 'other')
+    return [
+      option(),
+      ...(this.source ? [] : group('Folder', 'source', [...this.names.keys()])),
+      ...group('Format', 'ext', valuesOf(page, 'ext')),
+      ...group('Codec', 'codec', valuesOf(page, 'codec')),
+      ...(hasOther ? ['separator' as const, hide] : []),
+    ]
+  }
+
+  private sortMenu(): FlyoutEntry[] {
+    const { view } = this
+    const option = (label: string, checked: boolean, change: Partial<ViewState>): FlyoutEntry => ({
+      label,
+      checked,
+      run: () => {
+        Object.assign(view, change)
+        this.viewChanged()
+      },
+    })
+    return [
+      ...(Object.keys(SORTS) as SortKey[]).map((sort) => option(SORTS[sort], view.sort === sort, { sort })),
+      { heading: 'Order' },
+      option('Ascending', view.ascending, { ascending: true }),
+      option('Descending', !view.ascending, { ascending: false }),
+    ]
+  }
+
+  private folderRow(source: Source, name: string, inside: Item[]): HTMLElement {
+    const row = button(
+      'entry folder',
+      [
+        el('span', 'entry-icon', icon('folder')),
+        el('span', 'entry-title', name),
+        el('span', 'entry-place', el('span', 'ellipsis', placeOf(this.nameOf(source), this.at))),
+        el('span', 'entry-meta', this.countOf(inside)),
+      ],
+      () => {
+        this.at = [...this.at, name]
+        this.render()
+        this.element.scrollTop = 0
+      },
+    )
+    row.dataset.folder = name
+    row.classList.toggle('offline', isOffline(source))
+    return el('li', '', row)
+  }
+
+  private fileRow(item: Item): HTMLElement {
+    const { entry, source, title, ext, codec, place, copies } = item
+    const kind = kindOf(source)
+    const asList = this.layout === 'list'
+    const size = formatSize(entry.size)
+    const alsoIn = copies.length ? ` · also in ${[...new Set(copies.map((copy) => copy.root))].join(', ')}` : ''
+
+    const picture = el('span', 'entry-icon', icon(ICONS[entry.kind] ?? this.options.icon))
+    if (!asList && ext) picture.append(el('span', 'tag tag-ext', ext))
+    if (!asList && codec) picture.append(el('span', 'tag tag-codec', codec))
+    const meta = asList ? [ext, codec, size, formatDate(entry.mtime)].filter(Boolean).join(' · ') : size + alsoIn
+    const row = button(
+      'entry',
+      [
+        picture,
+        el('span', 'entry-title', title),
+        el(
+          'span',
+          'entry-place',
+          icon(kind.icon, kind.label),
+          el('span', 'ellipsis', asList ? place + alsoIn : place),
+        ),
+        el('span', 'entry-meta', meta),
+      ],
+      () => this.options.onSelect(item),
+    )
+    row.dataset.key = entry.key
+    row.title = entry.name
+    row.classList.toggle('offline', isOffline(source))
+    row.classList.toggle('selected', entry.key === this.selected)
+    return el('li', '', row)
   }
 }

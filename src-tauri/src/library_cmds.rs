@@ -1,16 +1,21 @@
 //! Commands the window calls: the sources, scanning, and the file list.
 
 use crate::CmdResult;
-use media_core::library::{EntryInfo, Library, Source};
+use media_core::library::{EntryInfo, Library, Source, SourceInfo};
 use media_core::media::MediaType;
 use media_core::scanner;
 use media_core::store::Store;
-use tauri::{AppHandle, Manager, State};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+/// The least time between two `library-changed` events, so a scan or a run of
+/// codecs doesn't redraw the window for every file.
+const NOTIFY_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The sources, in the order they were added, with their status.
 #[tauri::command]
-pub(crate) fn sources(store: State<Store>) -> Vec<Source> {
-    store.read(|s| s.sources.clone())
+pub(crate) fn sources(store: State<Store>) -> Vec<SourceInfo> {
+    store.read(|s| s.sources.iter().map(Source::info).collect())
 }
 
 /// Adds a folder as a source and scans it once, right away.
@@ -40,6 +45,17 @@ pub(crate) async fn rescan(store: State<'_, Store>, library: State<'_, Library>)
 #[tauri::command]
 pub(crate) fn entries(library: State<Library>, media_type: MediaType) -> Vec<EntryInfo> {
     library.entries(media_type)
+}
+
+/// Tells the window when the library changed, whoever changed it.
+pub(crate) fn start_notifier(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut changes = app.state::<Library>().changes();
+        while changes.changed().await.is_ok() {
+            let _ = app.emit("library-changed", ());
+            tokio::time::sleep(NOTIFY_INTERVAL).await;
+        }
+    });
 }
 
 /// Starts the background poller that retries offline sources.

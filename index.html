@@ -4,58 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MediaHub</title>
-    <link rel="stylesheet" href="/src/style.css" />
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <div id="app">
-      <nav id="sidebar" aria-label="Sections">
-        <h2>MediaHub</h2>
-        <h3>
-          <button type="button" class="section-head" aria-expanded="true" aria-controls="nav-video">
-            <span>Video</span><span class="chevron"></span>
-          </button>
-        </h3>
-        <ul id="nav-video" class="section">
-          <li><button type="button" class="side-item" data-nav="video:library">Library</button></li>
-          <li><button type="button" class="side-item" data-nav="video:catalogs">Catalogs</button></li>
-          <li><button type="button" class="side-item" data-nav="video:settings">Settings</button></li>
-        </ul>
-        <h3>
-          <button type="button" class="section-head" aria-expanded="false" aria-controls="nav-music">
-            <span>Music</span><span class="chevron"></span>
-          </button>
-        </h3>
-        <ul id="nav-music" class="section" hidden>
-          <li><button type="button" class="side-item" data-nav="music:library">Library</button></li>
-          <li><button type="button" class="side-item" data-nav="music:catalogs">Catalogs</button></li>
-          <li><button type="button" class="side-item" data-nav="music:settings">Settings</button></li>
-        </ul>
-        <h3>
-          <button type="button" class="section-head" aria-expanded="false" aria-controls="nav-books">
-            <span>Books</span><span class="chevron"></span>
-          </button>
-        </h3>
-        <ul id="nav-books" class="section" hidden>
-          <li><button type="button" class="side-item" data-nav="books:library">Library</button></li>
-          <li><button type="button" class="side-item" data-nav="books:catalogs">Catalogs</button></li>
-          <li><button type="button" class="side-item" data-nav="books:settings">Settings</button></li>
-        </ul>
-        <button type="button" class="side-item system-item" data-nav="system">System</button>
-      </nav>
-      <main id="content">
+    <div id="layout" class="layout">
+      <main class="content">
         <div id="video"></div>
         <div id="music"></div>
         <div id="books"></div>
-        <section id="system" hidden>
-          <h3>System</h3>
-          <label class="setting">
+        <section id="app" class="page" hidden>
+          <h1>Settings</h1>
+          <label class="card setting">
+            <span class="card-text">Hide to tray on close</span>
             <input type="checkbox" id="set-tray" />
-            <span>Hide to tray on close</span>
           </label>
-          <label class="setting">
+          <label class="card setting">
+            <span class="card-text">Launch at startup</span>
             <input type="checkbox" id="set-autostart" />
-            <span>Launch at startup</span>
           </label>
         </section>
       </main>

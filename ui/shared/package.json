@@ -4,7 +4,10 @@
   "private": true,
   "description": "What every section's UI is built from: the file list, folders, actions and the context menu",
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./format": "./src/format.ts"
+  },
   "dependencies": {
     "@tauri-apps/api": "^2.11.1"
   }

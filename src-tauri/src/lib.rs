@@ -2,6 +2,7 @@ mod actions_cmds;
 mod books;
 mod books_cmds;
 mod library_cmds;
+mod open_with_cmds;
 mod system_cmds;
 
 use media_core::library::Library;
@@ -39,6 +40,9 @@ pub fn run() {
             books_cmds::breader_status,
             books_cmds::open_book,
             books_cmds::set_breader_path,
+            open_with_cmds::apps,
+            open_with_cmds::open_with,
+            open_with_cmds::choose_app,
             actions_cmds::actions,
             actions_cmds::add_action,
             actions_cmds::remove_action,
@@ -53,6 +57,7 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            library_cmds::start_notifier(app.handle().clone());
             library_cmds::start_poller(app.handle().clone());
             window::open(app.handle())?;
             Ok(())

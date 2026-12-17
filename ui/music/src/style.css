@@ -1,54 +1,30 @@
-.music-detail .lyrics {
-  white-space: pre-line;
-  max-height: 240px;
-  overflow: auto;
-  margin: 0 0 8px;
-}
-
 .tag-edit label {
-  display: flex;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
 }
 
 .tag-edit label.stack {
-  flex-direction: column;
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.tag-edit input,
 .tag-edit textarea {
-  flex: 1;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-alt);
-  color: var(--fg);
+  resize: vertical;
 }
 
-.rename-view form {
+.tag-edit .dialog-buttons {
   display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.rename-view form input {
-  flex: 1;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-alt);
-  color: var(--fg);
+  gap: 8px;
+  margin: 16px 0 0;
 }
 
 .rename-view ul {
-  list-style: none;
-  padding: 0;
-  margin: 0 0 8px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
 }
 
-.rename-view ul li {
-  padding: 2px 0;
-  font-family: var(--font-mono);
+.rename-view p {
+  margin: 0;
 }

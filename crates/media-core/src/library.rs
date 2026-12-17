@@ -2,12 +2,14 @@
 //! scan finds in them. The cache keeps the last good list, so a source that is
 //! off the network still shows what it had.
 
-use crate::media::MediaType;
+use crate::media::{FileKind, MediaType};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use tokio::sync::watch;
 
 /// A folder the library watches, local or on the network (UNC).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -18,6 +20,49 @@ pub struct Source {
     pub path: PathBuf,
     #[serde(default)]
     pub status: Status,
+}
+
+/// The source as the window sees it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceInfo {
+    #[serde(flatten)]
+    pub source: Source,
+    /// The folder is on another computer: a UNC path or a mapped drive.
+    pub network: bool,
+}
+
+impl Source {
+    pub fn info(&self) -> SourceInfo {
+        SourceInfo { source: self.clone(), network: is_network(&self.path) }
+    }
+}
+
+fn is_network(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(prefix)) = path.components().next() else { return false };
+    match prefix.kind() {
+        Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => is_mapped_drive(letter),
+        _ => false,
+    }
+}
+
+#[cfg(windows)]
+fn is_mapped_drive(letter: u8) -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
+    const DRIVE_REMOTE: u32 = 4;
+    let root = [letter.into(), b':'.into(), b'\\'.into(), 0u16];
+    // SAFETY: `root` is a NUL-terminated UTF-16 string that outlives the call.
+    unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
+}
+
+#[cfg(not(windows))]
+fn is_mapped_drive(_letter: u8) -> bool {
+    false
 }
 
 /// Whether a source's folder is reachable, and why not.
@@ -66,6 +111,24 @@ pub struct Entry {
     pub mtime: u64,
     pub media_type: MediaType,
     pub source_id: String,
+    /// A cache from before kinds lists media only.
+    #[serde(default)]
+    pub kind: FileKind,
+}
+
+/// The codec read from a file; it holds while the file's size and time do.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CodecRecord {
+    size: u64,
+    mtime: u64,
+    /// `None` when the file was read but has no codec to show.
+    codec: Option<String>,
+}
+
+impl CodecRecord {
+    fn fits(&self, entry: &Entry) -> bool {
+        self.size == entry.size && self.mtime == entry.mtime
+    }
 }
 
 /// The entry as the window sees it: no path.
@@ -79,10 +142,14 @@ pub struct EntryInfo {
     pub mtime: u64,
     pub media_type: MediaType,
     pub source_id: String,
+    pub kind: FileKind,
+    /// `None` until the file has been read, or when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codec: Option<String>,
 }
 
 impl Entry {
-    pub fn info(&self) -> EntryInfo {
+    fn info(&self, codec: Option<String>) -> EntryInfo {
         EntryInfo {
             key: self.key.clone(),
             folder: self.folder.clone(),
@@ -91,11 +158,13 @@ impl Entry {
             mtime: self.mtime,
             media_type: self.media_type,
             source_id: self.source_id.clone(),
+            kind: self.kind,
+            codec,
         }
     }
 }
 
-/// Scans one source. The UI calls this on a background thread: a source on a
+/// Scans one source. The scanner calls this on a background thread: a source on a
 /// dead network share can block in `read_dir` for a long time, which is fine
 /// there but must never touch the UI thread. An error marks the source
 /// unavailable with a reason; the last good entries stay in the cache.
@@ -127,10 +196,21 @@ fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String>
         let item = item.map_err(|e| e.to_string())?;
         let path = item.path();
         let name = item.file_name().to_string_lossy().into_owned();
-        if item.file_type().map_err(|e| e.to_string())?.is_dir() {
-            walk(&path, source, out)?;
-        } else if source.media_type.matches(&name) {
+        let file_type = item.file_type().map_err(|e| e.to_string())?;
+        if file_type.is_symlink() && path.is_dir() {
+            // A link to a folder could lead back here.
+            continue;
+        }
+        if file_type.is_dir() {
+            // The recycle bin and the like: not the user's, and often closed to them.
+            if !item.metadata().is_ok_and(|meta| is_system(&meta)) {
+                walk(&path, source, out)?;
+            }
+        } else if let Some(kind) = source.media_type.kind_of(&name) {
             let meta = item.metadata().map_err(|e| e.to_string())?;
+            if kind == FileKind::Other && (is_hidden(&meta) || name.starts_with('.')) {
+                continue;
+            }
             let rel = rel_path(&path, &source.path);
             let folder = rel.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
             let key = format!("{}:{rel}", source.id);
@@ -148,10 +228,33 @@ fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String>
                     .unwrap_or(0),
                 media_type: source.media_type,
                 source_id: source.id.clone(),
+                kind,
             });
         }
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn has_attributes(meta: &std::fs::Metadata, all: u32) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    meta.file_attributes() & all == all
+}
+
+#[cfg(not(windows))]
+fn has_attributes(_meta: &std::fs::Metadata, _all: u32) -> bool {
+    false
+}
+
+const HIDDEN: u32 = 0x2;
+const SYSTEM: u32 = 0x4;
+
+fn is_hidden(meta: &std::fs::Metadata) -> bool {
+    has_attributes(meta, HIDDEN)
+}
+
+fn is_system(meta: &std::fs::Metadata) -> bool {
+    has_attributes(meta, HIDDEN | SYSTEM)
 }
 
 /// `path` relative to `root`, with `/` separators; falls back to the whole path
@@ -169,13 +272,16 @@ pub struct Cache {
     version: u32,
     pub statuses: BTreeMap<String, Status>,
     pub entries: BTreeMap<String, Vec<Entry>>,
+    /// Codecs by entry key.
+    #[serde(default)]
+    codecs: BTreeMap<String, CodecRecord>,
 }
 
 const CACHE_VERSION: u32 = 2;
 
 impl Default for Cache {
     fn default() -> Self {
-        Self { version: CACHE_VERSION, statuses: BTreeMap::new(), entries: BTreeMap::new() }
+        Self { version: CACHE_VERSION, statuses: BTreeMap::new(), entries: BTreeMap::new(), codecs: BTreeMap::new() }
     }
 }
 
@@ -197,16 +303,42 @@ impl Cache {
     }
 
     /// Records a source's scan outcome, keeping the old entries when it failed.
-    pub fn apply(&mut self, source_id: &str, status: Status, entries: Vec<Entry>) {
-        self.statuses.insert(source_id.to_string(), status.clone());
-        if matches!(status.state, State::Available) {
+    /// Returns whether anything changed.
+    pub fn apply(&mut self, source_id: &str, status: Status, entries: Vec<Entry>) -> bool {
+        let available = matches!(status.state, State::Available);
+        let mut changed = self.statuses.insert(source_id.to_string(), status.clone()) != Some(status);
+        if available {
+            let keys: HashSet<&str> = entries.iter().map(|e| e.key.as_str()).collect();
+            self.codecs.retain(|key, _| !is_key_of(key, source_id) || keys.contains(key.as_str()));
+            drop(keys);
+            changed |= self.entries.get(source_id) != Some(&entries);
             self.entries.insert(source_id.to_string(), entries);
         }
+        changed
     }
 
     pub fn remove(&mut self, source_id: &str) {
         self.statuses.remove(source_id);
         self.entries.remove(source_id);
+        self.codecs.retain(|key, _| !is_key_of(key, source_id));
+    }
+
+    fn is_within_reach(&self, entry: &Entry) -> bool {
+        self.statuses.get(&entry.source_id).is_some_and(|status| status.state == State::Available)
+    }
+
+    /// The entry's codec, if the file was read since it last changed.
+    fn codec(&self, entry: &Entry) -> Option<&CodecRecord> {
+        self.codecs.get(&entry.key).filter(|record| record.fits(entry))
+    }
+
+    /// Records a codec, unless the file is gone or changed since it was read.
+    fn set_codec(&mut self, entry: &Entry, codec: Option<String>) -> bool {
+        let current = self.entries.get(&entry.source_id).is_some_and(|entries| entries.contains(entry));
+        if current {
+            self.codecs.insert(entry.key.clone(), CodecRecord { size: entry.size, mtime: entry.mtime, codec });
+        }
+        current
     }
 
     /// The entry for `key`, if the last scan found it.
@@ -215,51 +347,112 @@ impl Cache {
     }
 }
 
+/// Whether an entry key belongs to a source.
+fn is_key_of(key: &str, source_id: &str) -> bool {
+    key.strip_prefix(source_id).is_some_and(|rest| rest.starts_with(':'))
+}
+
 /// The library in use: the cache behind a lock, and the file it is kept in.
 pub struct Library {
     cache: Mutex<Cache>,
     path: PathBuf,
+    /// Counts the changes, for whoever shows the library.
+    revision: watch::Sender<u64>,
+    /// The revision the file on disk has.
+    saved: AtomicU64,
+    /// Wakes after every scan, changes or not, for whoever reads the files.
+    scans: watch::Sender<()>,
 }
 
 impl Library {
     pub fn load(path: PathBuf) -> Self {
-        Library { cache: Mutex::new(Cache::load(&path)), path }
+        Library { cache: Mutex::new(Cache::load(&path)), path, revision: watch::Sender::new(0), saved: AtomicU64::new(0), scans: watch::Sender::new(()) }
     }
 
-    /// Saves the cache. A failure is ignored: the next scan rebuilds it.
+    /// Follows the library: the receiver wakes after every change.
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.revision.subscribe()
+    }
+
+    pub(crate) fn scans(&self) -> watch::Receiver<()> {
+        self.scans.subscribe()
+    }
+
+    /// Saves the cache if it changed. A failure is ignored: what is lost is
+    /// read from the folders again.
     pub fn save(&self) {
-        let _ = self.cache.lock().unwrap().save(&self.path);
+        let revision = *self.revision.borrow();
+        if revision == self.saved.load(Ordering::Relaxed) {
+            return;
+        }
+        if self.cache.lock().unwrap().save(&self.path).is_ok() {
+            self.saved.store(revision, Ordering::Relaxed);
+        }
+    }
+
+    /// The file behind a key as the last scan found it, or an error when the
+    /// key is unknown.
+    pub fn entry(&self, key: &str) -> Result<Entry, String> {
+        self.cache.lock().unwrap().resolve(key).cloned().ok_or_else(|| "the file is gone".into())
     }
 
     /// Resolves a file key back to its path, or fails when the key is unknown.
     pub fn resolve(&self, key: &str) -> Result<PathBuf, String> {
-        let cache = self.cache.lock().unwrap();
-        cache.resolve(key).map(|e| e.path.clone()).ok_or_else(|| "the file is gone".into())
+        self.entry(key).map(|e| e.path)
     }
 
-    /// The full entries of one media type, with their paths.
-    pub fn entries_of(&self, media_type: MediaType) -> Vec<Entry> {
-        self.collect(media_type, Entry::clone)
+    /// The full entries of one type's media, without what lies beside it, in
+    /// the sources within reach.
+    pub fn media_within_reach(&self, media_type: MediaType) -> Vec<Entry> {
+        self.collect(media_type, |cache, entry| {
+            (entry.kind == FileKind::Media && cache.is_within_reach(entry)).then(|| entry.clone())
+        })
     }
 
-    /// The files of one media type as the window sees them, sorted by name.
+    /// The files of one media type as the window sees them.
     pub fn entries(&self, media_type: MediaType) -> Vec<EntryInfo> {
-        let mut out = self.collect(media_type, Entry::info);
-        out.sort_by_key(|e| e.name.to_lowercase());
-        out
+        self.collect(media_type, |cache, entry| {
+            Some(entry.info(cache.codec(entry).and_then(|record| record.codec.clone())))
+        })
     }
 
-    fn collect<T>(&self, media_type: MediaType, f: impl Fn(&Entry) -> T) -> Vec<T> {
+    /// The files whose codec is still to be read, in the sources within reach.
+    pub(crate) fn without_codec(&self, media_type: MediaType) -> Vec<Entry> {
+        self.collect(media_type, |cache, entry| {
+            let has_codec = matches!(entry.kind, FileKind::Media | FileKind::Audio);
+            (has_codec && cache.is_within_reach(entry) && cache.codec(entry).is_none()).then(|| entry.clone())
+        })
+    }
+
+    fn collect<T>(&self, media_type: MediaType, f: impl Fn(&Cache, &Entry) -> Option<T>) -> Vec<T> {
         let cache = self.cache.lock().unwrap();
-        cache.entries.values().flatten().filter(|e| e.media_type == media_type).map(f).collect()
+        let entries = cache.entries.values().flatten().filter(|e| e.media_type == media_type);
+        entries.filter_map(|e| f(&cache, e)).collect()
     }
 
     pub(crate) fn apply(&self, source_id: &str, status: Status, entries: Vec<Entry>) {
-        self.cache.lock().unwrap().apply(source_id, status, entries);
+        let changed = self.cache.lock().unwrap().apply(source_id, status, entries);
+        if changed {
+            self.notify();
+        }
+        self.scans.send_replace(());
     }
 
     pub(crate) fn remove(&self, source_id: &str) {
         self.cache.lock().unwrap().remove(source_id);
+        self.notify();
+    }
+
+    pub(crate) fn set_codec(&self, entry: &Entry, codec: Option<String>) {
+        let changed = self.cache.lock().unwrap().set_codec(entry, codec);
+        if changed {
+            self.notify();
+        }
+    }
+
+    /// Counts a change, here or in the sources' own status.
+    pub(crate) fn notify(&self) {
+        self.revision.send_modify(|n| *n = n.wrapping_add(1));
     }
 }
 
@@ -273,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn scan_lists_matching_files_recursively() {
+    fn scan_lists_files_recursively_with_their_kinds() {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("sub")).unwrap();
         fs::write(dir.path().join("a.mp4"), b"a").unwrap();
@@ -281,8 +474,9 @@ mod tests {
         fs::write(dir.path().join("c.txt"), b"c").unwrap();
         let (status, entries) = scan_source(&source(dir.path(), MediaType::Video));
         assert_eq!(status, Status::available());
-        let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, vec!["a.mp4", "b.mkv"]);
+        let kinds: Vec<_> = entries.iter().map(|e| (e.name.as_str(), e.kind)).collect();
+        assert_eq!(kinds, vec![("a.mp4", FileKind::Media), ("b.mkv", FileKind::Media), ("c.txt", FileKind::Other)]);
+        assert!(scan_source(&source(dir.path(), MediaType::Books)).1.is_empty());
     }
 
     #[test]
@@ -294,7 +488,7 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].key, "s1:sub/b.mkv");
         assert_eq!(entries[0].folder, "sub");
-        assert_eq!(entries[0].info().folder, "sub");
+        assert_eq!(entries[0].info(None).folder, "sub");
     }
 
     #[test]
@@ -326,6 +520,44 @@ mod tests {
         assert_eq!(loaded.resolve("s1:a.mp4").map(|e| e.name.as_str()), Some("a.mp4"));
     }
 
+    #[test]
+    fn a_codec_holds_until_the_file_changes() {
+        let mut cache = Cache::default();
+        let file = entry("a.mp4", "s1");
+        cache.apply("s1", Status::available(), vec![file.clone()]);
+        cache.apply("s10", Status::available(), vec![entry("b.mp4", "s10")]);
+        assert!(cache.set_codec(&file, Some("h264".into())));
+        assert!(cache.set_codec(&entry("b.mp4", "s10"), None));
+
+        assert!(!cache.apply("s1", Status::available(), vec![file.clone()]));
+        assert_eq!(cache.codec(&file).and_then(|r| r.codec.as_deref()), Some("h264"));
+        cache.apply("s1", Status::unavailable("gone"), vec![]);
+        assert!(cache.codec(&file).is_some());
+
+        let grown = Entry { size: 2, ..file.clone() };
+        assert!(cache.apply("s1", Status::available(), vec![grown.clone()]));
+        assert!(cache.codec(&grown).is_none());
+        assert!(!cache.set_codec(&file, Some("h264".into())));
+
+        cache.remove("s1");
+        assert_eq!(cache.codecs.keys().collect::<Vec<_>>(), vec!["s10:b.mp4"]);
+    }
+
+    #[test]
+    fn loads_a_cache_from_before_codecs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.json");
+        fs::write(&path, r#"{"version":2,"statuses":{"s1":{"state":"available"}},"entries":{"s1":[]}}"#).unwrap();
+        assert!(Cache::load(&path).statuses.contains_key("s1"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_share_is_a_network_folder() {
+        assert!(is_network(Path::new(r"\\nas\films")));
+        assert!(!is_network(Path::new(r"C:\films")));
+    }
+
     fn entry(name: &str, source_id: &str) -> Entry {
         Entry {
             key: format!("{source_id}:{name}"),
@@ -336,6 +568,7 @@ mod tests {
             mtime: 0,
             media_type: MediaType::Video,
             source_id: source_id.into(),
+            kind: FileKind::Media,
         }
     }
 }

@@ -13,6 +13,5 @@
 ## Open questions
 
 - Mobile counterparts for Video/Music — decide when they move to their own repos.
-- Full "Open with" enumeration from the registry — possibly as a custom action, not the first version.
 - Offline cache bounds for Jellyfin/Navidrome — settle in M-07.
 - The exact layer-1 module id list — settle as each milestone lands.

@@ -5,6 +5,9 @@
 mod commands;
 mod music;
 
+use media_core::codecs;
+use media_core::library::Library;
+use media_core::media::MediaType;
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{Manager, Wry};
 
@@ -21,6 +24,10 @@ pub fn init() -> TauriPlugin<Wry> {
         ])
         .setup(|app, _| {
             app.manage(commands::MusicInfoCache::default());
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                codecs::keep_read(&app.state::<Library>(), MediaType::Music, music::read_codec).await;
+            });
             Ok(())
         })
         .build()

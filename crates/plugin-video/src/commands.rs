@@ -2,7 +2,7 @@
 
 use crate::video::VideoInfo;
 use crate::CmdResult;
-use media_core::library::Library;
+use media_core::library::{Entry, Library};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -13,8 +13,9 @@ use tokio::time::timeout;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// ffprobe results, kept in memory so opening the same file again is instant.
+/// Each is kept with the entry it was read for: a changed file is read again.
 #[derive(Default)]
-pub(crate) struct VideoInfoCache(Mutex<BTreeMap<String, VideoInfo>>);
+pub(crate) struct VideoInfoCache(Mutex<BTreeMap<String, (Entry, VideoInfo)>>);
 
 /// The file's container, codecs and tracks, read with ffprobe on a background
 /// thread; the result is cached by file key.
@@ -24,10 +25,11 @@ pub(crate) async fn video_info(
     cache: State<'_, VideoInfoCache>,
     key: String,
 ) -> CmdResult<VideoInfo> {
-    if let Some(info) = cache.0.lock().unwrap().get(&key) {
+    let entry = library.entry(&key)?;
+    if let Some((_, info)) = cache.0.lock().unwrap().get(&key).filter(|(read, _)| *read == entry) {
         return Ok(info.clone());
     }
-    let path = library.resolve(&key)?;
+    let path = entry.path.clone();
     let handle = tauri::async_runtime::spawn_blocking(move || {
         let path = path.to_string_lossy().into_owned();
         crate::video::probe(&path)
@@ -38,7 +40,7 @@ pub(crate) async fn video_info(
         Ok(Err(_)) => return Err("the probe crashed".into()),
         Err(_) => return Err("the probe timed out".into()),
     };
-    cache.0.lock().unwrap().insert(key, info.clone());
+    cache.0.lock().unwrap().insert(key, (entry, info.clone()));
     Ok(info)
 }
 

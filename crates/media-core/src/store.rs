@@ -3,6 +3,7 @@
 use crate::actions::Action;
 use crate::library::Source;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -20,6 +21,9 @@ pub struct Settings {
     pub tray: bool,
     #[serde(default)]
     pub breader_path: Option<String>,
+    /// The name of the app last chosen in "Open with", by file extension.
+    #[serde(default)]
+    pub last_apps: BTreeMap<String, String>,
 }
 
 pub struct Store {

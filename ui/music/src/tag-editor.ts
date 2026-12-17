@@ -12,7 +12,7 @@ interface TagEdit {
 }
 
 const TEMPLATE = `
-  <h3></h3>
+  <h2></h2>
   <form autocomplete="off">
     <label>Title <input class="title" type="text" /></label>
     <label>Artist <input class="artist" type="text" /></label>
@@ -20,7 +20,7 @@ const TEMPLATE = `
     <label>Track <input class="track" type="number" /></label>
     <label class="stack">Lyrics <textarea class="lyrics" rows="4"></textarea></label>
     <p class="error" hidden></p>
-    <p>
+    <p class="dialog-buttons">
       <button type="submit" class="save primary">Save</button>
       <button type="button" class="cancel">Cancel</button>
     </p>
@@ -73,7 +73,7 @@ export class TagEditor {
     }
     // Closed, or opened for another file, in the meantime.
     if (this.entry !== entry) return
-    find(this.element, 'h3').textContent = entry.name
+    find(this.element, 'h2').textContent = entry.name
     this.title.value = info.title ?? ''
     this.artist.value = info.artist ?? ''
     this.album.value = info.album ?? ''

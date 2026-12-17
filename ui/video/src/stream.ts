@@ -1,3 +1,5 @@
+import { formatCodec } from '@mediahub/ui-shared/format'
+
 export interface StreamInfo {
   codecType: string
   codecName?: string
@@ -8,15 +10,17 @@ export interface StreamInfo {
   language?: string
 }
 
-/** One line about a track, e.g. `audio · aac · 6 ch · 48 kHz · eng`. */
-export function streamText(stream: StreamInfo): string {
-  const parts = [stream.codecType]
-  if (stream.codecName) parts.push(stream.codecName)
+const LABELS: Record<string, string> = { video: 'Video', audio: 'Audio', subtitle: 'Subtitles' }
+
+/** A track as a row of the details, e.g. `Audio`, `AAC, 6 ch, 48 kHz, eng`. */
+export function streamRow(stream: StreamInfo): [string, string] {
+  const parts: string[] = []
+  if (stream.codecName) parts.push(formatCodec(stream.codecName))
   if (stream.codecType === 'video' && stream.width && stream.height) parts.push(`${stream.width}×${stream.height}`)
   if (stream.codecType === 'audio') {
     if (stream.channels) parts.push(`${stream.channels} ch`)
-    if (stream.sampleRate) parts.push(`${Math.round(stream.sampleRate / 1000)} kHz`)
+    if (stream.sampleRate) parts.push(`${stream.sampleRate / 1000} kHz`)
   }
   if (stream.language) parts.push(stream.language)
-  return parts.join(' · ')
+  return [LABELS[stream.codecType] ?? stream.codecType, parts.join(', ') || 'Unknown']
 }

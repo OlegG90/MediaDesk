@@ -22,3 +22,39 @@ export function formatDuration(secs: number): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
 }
+
+/** A file time in seconds as a local date, e.g. `2026-12-17`. */
+export function formatDate(secs: number): string {
+  // Sweden writes dates the ISO way.
+  return new Date(secs * 1000).toLocaleDateString('sv-SE')
+}
+
+const CODECS: Record<string, string> = {
+  h264: 'H.264',
+  mpeg1video: 'MPEG-1',
+  mpeg2video: 'MPEG-2',
+  mpeg4: 'MPEG-4',
+  msmpeg4v2: 'MS MPEG-4',
+  msmpeg4v3: 'MS MPEG-4',
+  wmv1: 'WMV',
+  wmv2: 'WMV',
+  wmv3: 'WMV',
+  vc1: 'VC-1',
+  theora: 'Theora',
+  ac3: 'AC-3',
+  eac3: 'E-AC-3',
+  truehd: 'TrueHD',
+  opus: 'Opus',
+  vorbis: 'Vorbis',
+  subrip: 'SRT',
+  hdmv_pgs_subtitle: 'PGS',
+  dvd_subtitle: 'VobSub',
+  mov_text: 'MOV text',
+}
+
+/** A codec as people write it, e.g. `H.264` for ffprobe's `h264`. */
+export function formatCodec(name: string): string {
+  if (name !== name.toLowerCase()) return name
+  if (name.startsWith('pcm_')) return 'PCM'
+  return CODECS[name] ?? name.toUpperCase()
+}
