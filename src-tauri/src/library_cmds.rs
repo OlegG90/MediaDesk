@@ -1,10 +1,10 @@
-//! Commands the window calls: the sources, scanning, and the file list.
+//! Commands the window calls: a section's sources, scanning, and its files.
 
 use crate::CmdResult;
-use media_core::library::{EntryInfo, Library, Source, SourceInfo};
+use media_core::library::{EntryInfo, Source, SourceInfo};
 use media_core::media::MediaType;
 use media_core::scanner;
-use media_core::store::Store;
+use media_core::section::Sections;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -12,55 +12,58 @@ use tauri::{AppHandle, Emitter, Manager, State};
 /// codecs doesn't redraw the window for every file.
 const NOTIFY_INTERVAL: Duration = Duration::from_secs(1);
 
-/// The sources, in the order they were added, with their status.
+/// The section's sources, in the order they were added, with their status.
 #[tauri::command]
-pub(crate) fn sources(store: State<Store>) -> Vec<SourceInfo> {
-    store.read(|s| s.sources.iter().map(Source::info).collect())
+pub(crate) fn sources(sections: State<Sections>, media_type: MediaType) -> CmdResult<Vec<SourceInfo>> {
+    Ok(sections.get(media_type)?.store.read(|s| s.sources.iter().map(Source::info).collect()))
 }
 
 /// Adds a folder as a source and scans it once, right away.
 #[tauri::command(async)]
 pub(crate) async fn add_source(
-    store: State<'_, Store>,
-    library: State<'_, Library>,
+    sections: State<'_, Sections>,
     media_type: MediaType,
     path: String,
 ) -> CmdResult<Source> {
-    scanner::add_source(&store, &library, media_type, path.into()).await
+    scanner::add_source(sections.get(media_type)?, path.into()).await
 }
 
 /// Removes a source and its cached entries.
 #[tauri::command]
-pub(crate) fn remove_source(store: State<Store>, library: State<Library>, id: String) -> CmdResult<()> {
-    scanner::remove_source(&store, &library, &id)
+pub(crate) fn remove_source(sections: State<Sections>, media_type: MediaType, id: String) -> CmdResult<()> {
+    scanner::remove_source(sections.get(media_type)?, &id)
 }
 
-/// Rescans every source and returns the updated list of sources.
+/// Rescans every source of the section.
 #[tauri::command(async)]
-pub(crate) async fn rescan(store: State<'_, Store>, library: State<'_, Library>) -> CmdResult<Vec<Source>> {
-    scanner::rescan(&store, &library).await
+pub(crate) async fn rescan(sections: State<'_, Sections>, media_type: MediaType) -> CmdResult<()> {
+    scanner::rescan(sections.get(media_type)?).await
 }
 
-/// The files of one media type, across all its sources (no paths).
+/// The section's files, across all its sources (no paths).
 #[tauri::command]
-pub(crate) fn entries(library: State<Library>, media_type: MediaType) -> Vec<EntryInfo> {
-    library.entries(media_type)
+pub(crate) fn entries(sections: State<Sections>, media_type: MediaType) -> CmdResult<Vec<EntryInfo>> {
+    Ok(sections.get(media_type)?.library.entries())
 }
 
-/// Tells the window when the library changed, whoever changed it.
-pub(crate) fn start_notifier(app: AppHandle) {
+/// Tells the window when a section's library changed, whoever changed it.
+pub(crate) fn start_notifier(app: AppHandle, media_type: MediaType) {
     tauri::async_runtime::spawn(async move {
-        let mut changes = app.state::<Library>().changes();
+        let sections = app.state::<Sections>();
+        let Ok(section) = sections.get(media_type) else { return };
+        let mut changes = section.library.changes();
         while changes.changed().await.is_ok() {
-            let _ = app.emit("library-changed", ());
+            let _ = app.emit("library-changed", media_type);
             tokio::time::sleep(NOTIFY_INTERVAL).await;
         }
     });
 }
 
-/// Starts the background poller that retries offline sources.
-pub(crate) fn start_poller(app: AppHandle) {
+/// Starts the background poller that retries a section's offline sources.
+pub(crate) fn start_poller(app: AppHandle, media_type: MediaType) {
     tauri::async_runtime::spawn(async move {
-        scanner::poll(&app.state::<Store>(), &app.state::<Library>()).await;
+        if let Ok(section) = app.state::<Sections>().get(media_type) {
+            scanner::poll(section).await;
+        }
     });
 }

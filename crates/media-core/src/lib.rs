@@ -7,4 +7,6 @@ pub mod codecs;
 pub mod library;
 pub mod media;
 pub mod scanner;
+pub mod section;
+pub mod split;
 pub mod store;

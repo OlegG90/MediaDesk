@@ -1,8 +1,9 @@
 //! Video operations: metadata and opening in a system app.
 
 use crate::video::VideoInfo;
-use crate::CmdResult;
-use media_core::library::{Entry, Library};
+use crate::{section, CmdResult};
+use media_core::library::Entry;
+use media_core::section::Sections;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -21,11 +22,11 @@ pub(crate) struct VideoInfoCache(Mutex<BTreeMap<String, (Entry, VideoInfo)>>);
 /// thread; the result is cached by file key.
 #[tauri::command(async)]
 pub(crate) async fn video_info(
-    library: State<'_, Library>,
+    sections: State<'_, Sections>,
     cache: State<'_, VideoInfoCache>,
     key: String,
 ) -> CmdResult<VideoInfo> {
-    let entry = library.entry(&key)?;
+    let entry = section(&sections)?.library.entry(&key)?;
     if let Some((_, info)) = cache.0.lock().unwrap().get(&key).filter(|(read, _)| *read == entry) {
         return Ok(info.clone());
     }
@@ -46,7 +47,7 @@ pub(crate) async fn video_info(
 
 /// Opens the file with its default system app.
 #[tauri::command]
-pub(crate) fn open_file(app: AppHandle, library: State<Library>, key: String) -> CmdResult<()> {
-    let path = library.resolve(&key)?;
+pub(crate) fn open_file(app: AppHandle, sections: State<Sections>, key: String) -> CmdResult<()> {
+    let path = section(&sections)?.library.resolve(&key)?;
     app.opener().open_path(path.to_string_lossy().into_owned(), None::<&str>).map_err(|e| e.to_string())
 }

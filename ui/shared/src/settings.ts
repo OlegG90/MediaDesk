@@ -58,7 +58,7 @@ export class SectionSettings {
   }
 
   private async removeAction(id: string): Promise<void> {
-    await invoke('remove_action', { id })
+    await invoke('remove_action', { mediaType: this.media, id })
     await this.refreshActions()
   }
 

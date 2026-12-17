@@ -1,9 +1,9 @@
 //! Music operations: tag metadata, template renames and opening in a system app.
 
 use crate::music::{MusicInfo, RenameItem, TagEdit};
-use crate::CmdResult;
-use media_core::library::{Entry, Library};
-use media_core::media::MediaType;
+use crate::{section, CmdResult};
+use media_core::library::Entry;
+use media_core::section::Sections;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -23,11 +23,11 @@ pub(crate) struct MusicInfoCache(Mutex<BTreeMap<String, (Entry, MusicInfo)>>);
 /// result is cached by file key.
 #[tauri::command(async)]
 pub(crate) async fn music_info(
-    library: State<'_, Library>,
+    sections: State<'_, Sections>,
     cache: State<'_, MusicInfoCache>,
     key: String,
 ) -> CmdResult<MusicInfo> {
-    let entry = library.entry(&key)?;
+    let entry = section(&sections)?.library.entry(&key)?;
     if let Some((_, info)) = cache.0.lock().unwrap().get(&key).filter(|(read, _)| *read == entry) {
         return Ok(info.clone());
     }
@@ -46,12 +46,12 @@ pub(crate) async fn music_info(
 /// Writes tag fields to a file; the cached read for that key is dropped.
 #[tauri::command(async)]
 pub(crate) async fn set_tags(
-    library: State<'_, Library>,
+    sections: State<'_, Sections>,
     cache: State<'_, MusicInfoCache>,
     key: String,
     edit: TagEdit,
 ) -> CmdResult<()> {
-    let path = library.resolve(&key)?;
+    let path = section(&sections)?.library.resolve(&key)?;
     let handle = tauri::async_runtime::spawn_blocking(move || crate::music::set_tags(&path, &edit));
     match timeout(PROBE_TIMEOUT, handle).await {
         Ok(Ok(Ok(()))) => {
@@ -67,10 +67,10 @@ pub(crate) async fn set_tags(
 /// The renames a template would make for the library's music files.
 #[tauri::command(async)]
 pub(crate) async fn rename_preview(
-    library: State<'_, Library>,
+    sections: State<'_, Sections>,
     template: String,
 ) -> CmdResult<Vec<RenameItem>> {
-    let entries = library.media_within_reach(MediaType::Music);
+    let entries = section(&sections)?.library.media_within_reach();
     let handle = tauri::async_runtime::spawn_blocking(move || {
         let mut items = Vec::new();
         for entry in entries {
@@ -91,10 +91,10 @@ pub(crate) async fn rename_preview(
 /// Applies the template's renames, skipping collisions; returns the skips.
 #[tauri::command(async)]
 pub(crate) async fn rename_apply(
-    library: State<'_, Library>,
+    sections: State<'_, Sections>,
     template: String,
 ) -> CmdResult<Vec<String>> {
-    let entries = library.media_within_reach(MediaType::Music);
+    let entries = section(&sections)?.library.media_within_reach();
     let handle = tauri::async_runtime::spawn_blocking(move || crate::music::apply_renames(&entries, &template));
     match timeout(BULK_TIMEOUT, handle).await {
         Ok(Ok(notes)) => Ok(notes),
@@ -105,7 +105,7 @@ pub(crate) async fn rename_apply(
 
 /// Opens the file with its default system app.
 #[tauri::command]
-pub(crate) fn open_file(app: AppHandle, library: State<Library>, key: String) -> CmdResult<()> {
-    let path = library.resolve(&key)?;
+pub(crate) fn open_file(app: AppHandle, sections: State<Sections>, key: String) -> CmdResult<()> {
+    let path = section(&sections)?.library.resolve(&key)?;
     app.opener().open_path(path.to_string_lossy().into_owned(), None::<&str>).map_err(|e| e.to_string())
 }

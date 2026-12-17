@@ -12,11 +12,11 @@ export async function addFolder(media: MediaType, trigger: HTMLButtonElement): P
   }
 }
 
-/** Rescans every folder; `trigger` is off until the end. */
-export async function rescan(trigger: HTMLButtonElement): Promise<void> {
+/** Rescans the section's folders; `trigger` is off until the end. */
+export async function rescan(media: MediaType, trigger: HTMLButtonElement): Promise<void> {
   trigger.disabled = true
   try {
-    await invoke('rescan')
+    await invoke('rescan', { mediaType: media })
   } catch (error) {
     console.error(error)
   } finally {

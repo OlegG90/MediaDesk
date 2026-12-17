@@ -1,4 +1,4 @@
-export type MediaType = 'video' | 'music' | 'books'
+export type MediaType = 'video' | 'music'
 
 interface Status {
   state: 'unknown' | 'available' | 'unavailable'
@@ -7,7 +7,6 @@ interface Status {
 
 export interface Source {
   id: string
-  mediaType: MediaType
   path: string
   status: Status
   /** The folder is on another computer. */
@@ -23,7 +22,6 @@ export interface Entry {
   name: string
   size: number
   mtime: number
-  mediaType: MediaType
   sourceId: string
   kind: FileKind
   /** Left out until the file has been read, or when it has none. */
@@ -33,7 +31,6 @@ export interface Entry {
 export interface Action {
   id: string
   name: string
-  mediaType: MediaType
   command: string
   args: string
 }

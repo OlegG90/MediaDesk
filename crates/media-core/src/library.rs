@@ -16,7 +16,6 @@ use tokio::sync::watch;
 #[serde(rename_all = "camelCase")]
 pub struct Source {
     pub id: String,
-    pub media_type: MediaType,
     pub path: PathBuf,
     #[serde(default)]
     pub status: Status,
@@ -35,6 +34,12 @@ pub struct SourceInfo {
 impl Source {
     pub fn info(&self) -> SourceInfo {
         SourceInfo { source: self.clone(), network: is_network(&self.path) }
+    }
+
+    /// Whether this is the folder at `path`; Windows ignores the case.
+    pub(crate) fn is_at(&self, path: &Path) -> bool {
+        let lower = |path: &Path| path.to_string_lossy().to_lowercase();
+        lower(&self.path) == lower(path)
     }
 }
 
@@ -109,7 +114,6 @@ pub struct Entry {
     pub name: String,
     pub size: u64,
     pub mtime: u64,
-    pub media_type: MediaType,
     pub source_id: String,
     /// A cache from before kinds lists media only.
     #[serde(default)]
@@ -140,7 +144,6 @@ pub struct EntryInfo {
     pub name: String,
     pub size: u64,
     pub mtime: u64,
-    pub media_type: MediaType,
     pub source_id: String,
     pub kind: FileKind,
     /// `None` until the file has been read, or when it has none.
@@ -156,7 +159,6 @@ impl Entry {
             name: self.name.clone(),
             size: self.size,
             mtime: self.mtime,
-            media_type: self.media_type,
             source_id: self.source_id.clone(),
             kind: self.kind,
             codec,
@@ -168,8 +170,8 @@ impl Entry {
 /// dead network share can block in `read_dir` for a long time, which is fine
 /// there but must never touch the UI thread. An error marks the source
 /// unavailable with a reason; the last good entries stay in the cache.
-pub fn scan_source(source: &Source) -> (Status, Vec<Entry>) {
-    match scan_dir(&source.path, source) {
+pub fn scan_source(source: &Source, media_type: MediaType) -> (Status, Vec<Entry>) {
+    match scan_dir(source, media_type) {
         Ok(mut entries) => {
             entries.sort_by_key(|e| e.name.to_lowercase());
             (Status::available(), entries)
@@ -178,7 +180,8 @@ pub fn scan_source(source: &Source) -> (Status, Vec<Entry>) {
     }
 }
 
-fn scan_dir(root: &Path, source: &Source) -> Result<Vec<Entry>, String> {
+fn scan_dir(source: &Source, media_type: MediaType) -> Result<Vec<Entry>, String> {
+    let root = &source.path;
     if !root.exists() {
         return Err("the folder does not exist".into());
     }
@@ -186,11 +189,11 @@ fn scan_dir(root: &Path, source: &Source) -> Result<Vec<Entry>, String> {
         return Err("the path is not a folder".into());
     }
     let mut entries = Vec::new();
-    walk(root, source, &mut entries)?;
+    walk(root, source, media_type, &mut entries)?;
     Ok(entries)
 }
 
-fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String> {
+fn walk(dir: &Path, source: &Source, media_type: MediaType, out: &mut Vec<Entry>) -> Result<(), String> {
     let read = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for item in read {
         let item = item.map_err(|e| e.to_string())?;
@@ -204,9 +207,10 @@ fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String>
         if file_type.is_dir() {
             // The recycle bin and the like: not the user's, and often closed to them.
             if !item.metadata().is_ok_and(|meta| is_system(&meta)) {
-                walk(&path, source, out)?;
+                walk(&path, source, media_type, out)?;
             }
-        } else if let Some(kind) = source.media_type.kind_of(&name) {
+        } else {
+            let kind = media_type.kind_of(&name);
             let meta = item.metadata().map_err(|e| e.to_string())?;
             if kind == FileKind::Other && (is_hidden(&meta) || name.starts_with('.')) {
                 continue;
@@ -226,7 +230,6 @@ fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String>
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|d| d.as_secs())
                     .unwrap_or(0),
-                media_type: source.media_type,
                 source_id: source.id.clone(),
                 kind,
             });
@@ -317,6 +320,18 @@ impl Cache {
         changed
     }
 
+    /// Takes over what another cache has about a source.
+    pub(crate) fn adopt(&mut self, other: &Cache, source_id: &str) {
+        if let Some(status) = other.statuses.get(source_id) {
+            self.statuses.insert(source_id.into(), status.clone());
+        }
+        if let Some(entries) = other.entries.get(source_id) {
+            self.entries.insert(source_id.into(), entries.clone());
+        }
+        let codecs = other.codecs.iter().filter(|(key, _)| is_key_of(key, source_id));
+        self.codecs.extend(codecs.map(|(key, record)| (key.clone(), record.clone())));
+    }
+
     pub fn remove(&mut self, source_id: &str) {
         self.statuses.remove(source_id);
         self.entries.remove(source_id);
@@ -401,33 +416,32 @@ impl Library {
         self.entry(key).map(|e| e.path)
     }
 
-    /// The full entries of one type's media, without what lies beside it, in
-    /// the sources within reach.
-    pub fn media_within_reach(&self, media_type: MediaType) -> Vec<Entry> {
-        self.collect(media_type, |cache, entry| {
+    /// The full entries of the section's media, without what lies beside it,
+    /// in the sources within reach.
+    pub fn media_within_reach(&self) -> Vec<Entry> {
+        self.collect(|cache, entry| {
             (entry.kind == FileKind::Media && cache.is_within_reach(entry)).then(|| entry.clone())
         })
     }
 
-    /// The files of one media type as the window sees them.
-    pub fn entries(&self, media_type: MediaType) -> Vec<EntryInfo> {
-        self.collect(media_type, |cache, entry| {
+    /// The files as the window sees them.
+    pub fn entries(&self) -> Vec<EntryInfo> {
+        self.collect(|cache, entry| {
             Some(entry.info(cache.codec(entry).and_then(|record| record.codec.clone())))
         })
     }
 
     /// The files whose codec is still to be read, in the sources within reach.
-    pub(crate) fn without_codec(&self, media_type: MediaType) -> Vec<Entry> {
-        self.collect(media_type, |cache, entry| {
+    pub(crate) fn without_codec(&self) -> Vec<Entry> {
+        self.collect(|cache, entry| {
             let has_codec = matches!(entry.kind, FileKind::Media | FileKind::Audio);
             (has_codec && cache.is_within_reach(entry) && cache.codec(entry).is_none()).then(|| entry.clone())
         })
     }
 
-    fn collect<T>(&self, media_type: MediaType, f: impl Fn(&Cache, &Entry) -> Option<T>) -> Vec<T> {
+    fn collect<T>(&self, f: impl Fn(&Cache, &Entry) -> Option<T>) -> Vec<T> {
         let cache = self.cache.lock().unwrap();
-        let entries = cache.entries.values().flatten().filter(|e| e.media_type == media_type);
-        entries.filter_map(|e| f(&cache, e)).collect()
+        cache.entries.values().flatten().filter_map(|e| f(&cache, e)).collect()
     }
 
     pub(crate) fn apply(&self, source_id: &str, status: Status, entries: Vec<Entry>) {
@@ -461,8 +475,8 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn source(dir: &Path, media_type: MediaType) -> Source {
-        Source { id: "s1".into(), media_type, path: dir.to_path_buf(), status: Status::unknown() }
+    fn source(dir: &Path) -> Source {
+        Source { id: "s1".into(), path: dir.to_path_buf(), status: Status::unknown() }
     }
 
     #[test]
@@ -472,11 +486,10 @@ mod tests {
         fs::write(dir.path().join("a.mp4"), b"a").unwrap();
         fs::write(dir.path().join("sub/b.mkv"), b"b").unwrap();
         fs::write(dir.path().join("c.txt"), b"c").unwrap();
-        let (status, entries) = scan_source(&source(dir.path(), MediaType::Video));
+        let (status, entries) = scan_source(&source(dir.path()), MediaType::Video);
         assert_eq!(status, Status::available());
         let kinds: Vec<_> = entries.iter().map(|e| (e.name.as_str(), e.kind)).collect();
         assert_eq!(kinds, vec![("a.mp4", FileKind::Media), ("b.mkv", FileKind::Media), ("c.txt", FileKind::Other)]);
-        assert!(scan_source(&source(dir.path(), MediaType::Books)).1.is_empty());
     }
 
     #[test]
@@ -484,7 +497,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("sub")).unwrap();
         fs::write(dir.path().join("sub/b.mkv"), b"b").unwrap();
-        let (_, entries) = scan_source(&source(dir.path(), MediaType::Video));
+        let (_, entries) = scan_source(&source(dir.path()), MediaType::Video);
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].key, "s1:sub/b.mkv");
         assert_eq!(entries[0].folder, "sub");
@@ -495,7 +508,7 @@ mod tests {
     fn missing_folder_is_unavailable() {
         let dir = tempfile::tempdir().unwrap();
         let gone = dir.path().join("gone");
-        let (status, entries) = scan_source(&source(&gone, MediaType::Music));
+        let (status, entries) = scan_source(&source(&gone), MediaType::Music);
         assert!(matches!(status.state, State::Unavailable));
         assert!(entries.is_empty());
     }
@@ -566,7 +579,6 @@ mod tests {
             name: name.into(),
             size: 1,
             mtime: 0,
-            media_type: MediaType::Video,
             source_id: source_id.into(),
             kind: FileKind::Media,
         }

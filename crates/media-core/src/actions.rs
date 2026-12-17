@@ -5,7 +5,6 @@
 //! is split into arguments on double-quote boundaries. The program runs
 //! detached; MediaHub does not wait for it.
 
-use crate::media::MediaType;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::process::Command;
@@ -15,7 +14,6 @@ use std::process::Command;
 pub struct Action {
     pub id: String,
     pub name: String,
-    pub media_type: MediaType,
     /// The program to run (no placeholders).
     pub command: String,
     /// One string, split into arguments at run time; placeholders allowed.

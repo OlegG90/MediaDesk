@@ -7,6 +7,7 @@ import { TagEditor } from './tag-editor'
 
 /** Builds the Music section in `container`. */
 export function mount(container: HTMLElement): SectionView {
+  const rename = new RenameForm(() => view.rescan())
   const tags = new TagEditor((entry) => view.reloadDetails(entry))
   const view = mountSection(container, {
     media: 'music',
@@ -16,7 +17,7 @@ export function mount(container: HTMLElement): SectionView {
     open: (entry) => void invoke('plugin:music|open_file', { key: entry.key }).catch(console.error),
     details: musicDetails,
     menu: [{ label: 'Edit tags…', run: (entry) => void tags.show(entry), mediaOnly: true }],
-    settings: new RenameForm().element,
+    settings: rename.element,
     onShow: () => tags.hide(),
   })
   container.append(tags.element)

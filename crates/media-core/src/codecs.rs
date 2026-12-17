@@ -2,7 +2,6 @@
 //! opening the files. The library keeps what was read.
 
 use crate::library::{Entry, Library};
-use crate::media::MediaType;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
@@ -17,14 +16,14 @@ const MAX_FAILURES: u32 = 3;
 /// An error means the file can't be read now and is worth another try.
 pub type ReadCodec = fn(&Path) -> Result<Option<String>, String>;
 
-/// Reads the codecs the library lacks for one media type, now and after every
-/// scan, forever. Run it as a background task.
-pub async fn keep_read(library: &Library, media_type: MediaType, read: ReadCodec) {
+/// Reads the codecs the library lacks, now and after every scan, forever. Run
+/// it as a background task.
+pub async fn keep_read(library: &Library, read: ReadCodec) {
     let mut scans = library.scans();
     let mut unread = HashSet::new();
     loop {
         scans.mark_unchanged();
-        unread = read_missing(library, media_type, read, &unread).await;
+        unread = read_missing(library, read, &unread).await;
         if scans.changed().await.is_err() {
             return;
         }
@@ -36,11 +35,10 @@ pub async fn keep_read(library: &Library, media_type: MediaType, read: ReadCodec
 /// Returns the keys of the files that failed now.
 async fn read_missing(
     library: &Library,
-    media_type: MediaType,
     read: ReadCodec,
     unread: &HashSet<String>,
 ) -> HashSet<String> {
-    let mut missing = library.without_codec(media_type);
+    let mut missing = library.without_codec();
     missing.sort_by_key(|entry| unread.contains(&entry.key));
     let mut still_unread = HashSet::new();
     let mut failures: HashMap<String, u32> = HashMap::new();
@@ -76,8 +74,9 @@ async fn read_with_timeout(entry: &Entry, read: ReadCodec) -> Option<Option<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::media::MediaType;
     use crate::scanner;
-    use crate::store::Store;
+    use crate::section::Section;
 
     fn read(path: &Path) -> Result<Option<String>, String> {
         match std::fs::read_to_string(path).unwrap().as_str() {
@@ -94,19 +93,20 @@ mod tests {
             std::fs::write(media.path().join(name), text).unwrap();
         }
         let app = tempfile::tempdir().unwrap();
-        let store = Store::load(app.path().join("app.json"));
-        let library = Library::load(app.path().join("cache/library.json"));
-        scanner::add_source(&store, &library, MediaType::Video, media.path().into()).await.unwrap();
-        assert_eq!(library.without_codec(MediaType::Video).len(), 3);
+        let state = app.path().join("vdesk.json");
+        let section = Section::load(MediaType::Video, &state);
+        let library = &section.library;
+        scanner::add_source(&section, media.path().into()).await.unwrap();
+        assert_eq!(library.without_codec().len(), 3);
 
-        let unread = read_missing(&library, MediaType::Video, read, &HashSet::new()).await;
+        let unread = read_missing(library, read, &HashSet::new()).await;
         assert_eq!(unread, HashSet::from(["source-1:c.mp4".to_string()]));
-        let codecs: Vec<_> = library.entries(MediaType::Video).into_iter().map(|e| e.codec).collect();
+        let codecs: Vec<_> = library.entries().into_iter().map(|e| e.codec).collect();
         assert_eq!(codecs, vec![Some("h264".into()), None, None]);
-        let left: Vec<_> = library.without_codec(MediaType::Video).into_iter().map(|e| e.name).collect();
+        let left: Vec<_> = library.without_codec().into_iter().map(|e| e.name).collect();
         assert_eq!(left, vec!["c.mp4"]);
 
-        let reloaded = Library::load(app.path().join("cache/library.json"));
-        assert_eq!(reloaded.entries(MediaType::Video)[0].codec.as_deref(), Some("h264"));
+        let reloaded = Section::load(MediaType::Video, &state).library;
+        assert_eq!(reloaded.entries()[0].codec.as_deref(), Some("h264"));
     }
 }

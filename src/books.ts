@@ -1,4 +1,4 @@
-import { find, mountSection, type SectionView } from '@mediahub/ui-shared'
+import { attempt, find } from '@mediahub/ui-shared'
 import { invoke } from '@tauri-apps/api/core'
 
 interface BreaderStatus {
@@ -7,52 +7,45 @@ interface BreaderStatus {
   configured?: string
 }
 
-const SETTINGS = `
-  <h2>Book Reader</h2>
-  <p class="breader-status muted"></p>
-  <form class="inline-form" autocomplete="off">
-    <input type="text" placeholder="Path to breader.exe (optional)" aria-label="Path to breader.exe" />
-    <button type="submit">Save</button>
-  </form>
+export const breaderStatus = (): Promise<BreaderStatus> => invoke<BreaderStatus>('breader_status')
+
+const TEMPLATE = `
+  <h1>Books</h1>
+  <p class="status muted"></p>
+  <p class="error" hidden></p>
+  <p><button type="button" class="primary" hidden>Open Book Reader</button></p>
 `
 
-/** Builds the Books section in `container`; it opens books in Book Reader. */
-export function mount(container: HTMLElement): SectionView {
-  const hint = document.createElement('p')
-  hint.className = 'muted'
-  hint.hidden = true
-  hint.textContent = 'Book Reader not found. Put breader.exe next to MediaHub, or set its path in Books → Settings.'
+/** The Books page: the books are in Book Reader, which has its own window. */
+export class BooksPage {
+  private readonly element: HTMLElement
+  private readonly status: HTMLElement
+  private readonly error: HTMLElement
+  private readonly open: HTMLElement
 
-  const settings = document.createElement('div')
-  settings.innerHTML = SETTINGS
-  const path = find<HTMLInputElement>(settings, 'input')
-  find(settings, 'form').addEventListener('submit', (event) => {
-    event.preventDefault()
-    void savePath()
-  })
-
-  async function refreshStatus(): Promise<void> {
-    const status = await invoke<BreaderStatus>('breader_status')
-    hint.hidden = status.found
-    find(settings, '.breader-status').textContent = status.found ? `Found: ${status.path}` : 'Not found'
-    path.value = status.configured ?? ''
+  constructor(element: HTMLElement) {
+    element.innerHTML = TEMPLATE
+    this.element = element
+    this.status = find(element, '.status')
+    this.error = find(element, '.error')
+    this.open = find(element, 'button')
+    this.open.addEventListener('click', () => {
+      void attempt(this.error, () => invoke('open_breader'))
+    })
   }
 
-  async function savePath(): Promise<void> {
-    await invoke('set_breader_path', { path: path.value.trim() || null })
-    await refreshStatus()
+  show(): void {
+    this.element.hidden = false
+    this.error.hidden = true
+    breaderStatus().then(({ found }) => {
+      this.open.hidden = !found
+      this.status.textContent = found
+        ? 'Your books are in Book Reader, which opens in its own window.'
+        : 'Book Reader not found. Put breader.exe next to MediaHub, or set its path in Settings.'
+    }, console.error)
   }
 
-  return mountSection(container, {
-    media: 'books',
-    label: 'Books',
-    icon: 'books',
-    nouns: { all: 'All books', one: 'book', many: 'books' },
-    open: (entry) => void invoke('open_book', { key: entry.key }).catch(console.error),
-    notice: hint,
-    settings,
-    onShow: (page) => {
-      if (page !== 'catalogs') void refreshStatus()
-    },
-  })
+  hide(): void {
+    this.element.hidden = true
+  }
 }

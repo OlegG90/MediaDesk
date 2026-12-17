@@ -1,7 +1,7 @@
-//! Commands for the Books section: detect Book Reader and open books in it.
+//! Commands for the Books section: detect Book Reader and open it.
 
+use crate::settings::AppSettings;
 use crate::CmdResult;
-use media_core::library::Library;
 use media_core::store::Store;
 use serde::Serialize;
 use tauri::State;
@@ -18,7 +18,7 @@ pub(crate) struct BreaderStatus {
 
 /// Where Book Reader is, if it can be found.
 #[tauri::command]
-pub(crate) fn breader_status(store: State<Store>) -> BreaderStatus {
+pub(crate) fn breader_status(store: State<Store<AppSettings>>) -> BreaderStatus {
     let (configured, path) = store.read(|s| {
         let configured = s.breader_path.clone();
         let path = crate::books::detect_breader(s.breader_path.as_deref());
@@ -31,20 +31,18 @@ pub(crate) fn breader_status(store: State<Store>) -> BreaderStatus {
     }
 }
 
-/// Opens a book in Book Reader, resolved by key.
 #[tauri::command]
-pub(crate) fn open_book(library: State<Library>, store: State<Store>, key: String) -> CmdResult<()> {
-    let path = library.resolve(&key)?;
+pub(crate) fn open_breader(store: State<Store<AppSettings>>) -> CmdResult<()> {
     let breader = store.read(|s| crate::books::detect_breader(s.breader_path.as_deref()));
     let Some(breader) = breader else {
         return Err("Book Reader is not installed".into());
     };
-    crate::books::open(&breader, &path)
+    crate::books::open(&breader)
 }
 
 /// Remembers where Book Reader lives; `None` clears it.
 #[tauri::command]
-pub(crate) fn set_breader_path(store: State<Store>, path: Option<String>) -> CmdResult<()> {
+pub(crate) fn set_breader_path(store: State<Store<AppSettings>>, path: Option<String>) -> CmdResult<()> {
     store.update(|s| s.breader_path = path);
     store.save()
 }

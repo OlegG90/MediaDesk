@@ -20,7 +20,7 @@ Guiding principles: **no installation step on the desktop, small size, fast star
 
 MediaHub is a **thin launcher** (detect + spawn; it never embeds another app's window). It discovers three standalone apps and delegates to them:
 
-- **Book Reader** (`breader.exe`) — books. Already exists (desktop + Android). Integration: detect `breader.exe` nearby (own folder → configured path); "Open" launches `breader.exe "<path>"` (its single-instance plugin deep-links). All management, reading, catalogs and sync stay inside Book Reader. See the vault note *BookReader-інтеграція*.
+- **Book Reader** (`breader.exe`) — books. Already exists (desktop + Android). Integration: detect `breader.exe` nearby (own folder → configured path); the Books page launches it; the path is in MediaHub's settings. All management, reading, catalogs and sync stay inside Book Reader. See the vault note *BookReader-інтеграція*.
 - **Video Catalog/Player** — video. A standalone app on the shared core: a library of attached folders, ffprobe metadata, playback through system apps, rename, custom actions.
 - **Music Catalog/Player** — music. A standalone app on the shared core: a library, tags and encoding (`lofty`), tag editing, template rename, custom actions.
 - **Agent** — a component of the umbrella, not a standalone app. Its context is always bound to the three apps; it enriches metadata and proposes renames/tag edits across all three.
@@ -31,13 +31,15 @@ The shared core lives in this repository for now; after the Video/Music vision i
 
 ### Layer 0 — the core (never modular)
 
-- **Virtual library**: each media type (`video` / `books` / `music`) holds a list of **sources** — local and network (UNC) folders. One mechanism for all three.
+- **Virtual library**: each section (`video` / `music`) holds a list of **sources** — local and network (UNC) folders. One mechanism for both. Books are in Book Reader's own library.
   - **Scanner** — background threads only, with timeouts; never blocks the UI.
-  - **Index cache** (like `breader-cache/library.json`): file → `{key, path, folder, name, size, mtime, mediaType, sourceId, kind}`, and the codecs. A rescan walks the whole folder but opens only new and changed files.
+  - **Index cache** (like `breader-cache/library.json`): file → `{key, path, folder, name, size, mtime, sourceId, kind}`, and the codecs. A rescan walks the whole folder but opens only new and changed files.
   - **Source status**: `available` / `unavailable` with a reason. An unreachable network folder keeps its last cache, shows with a mark, and rescans with backoff. Network folders use polling, not `FileSystemWatcher` (unreliable on SMB).
   - **File identity** — each file gets an opaque `key` (`sourceId:relativePath`); the backend resolves keys back to paths, which never leave the core. Content identity (a fingerprint that survives rename/move) arrives with sync.
   - **Codecs** — a background task per section reads each file's codec once and keeps it in the index cache until the file's size or time changes. Files in an unavailable source wait until it is back.
   - **Copies** — a file with the same name and size in another source is marked as being there too. The link is only shown: sources are never synced or merged.
+- **State** — each section keeps its own: folders, custom actions and the apps last used in `vdesk.json` (Video) and `mdesk.json` (Music), with the index cache beside it in `vdesk-cache` / `mdesk-cache`. `mediahub.json` holds only the umbrella's settings: the tray and the path to Book Reader. Each file is next to the exe when that folder is writable, otherwise in `%APPDATA%\<name>`.
+  - An older `mediahub.json`, which held everything, is split at the start. A copy stays as `mediahub.before-split.json`; the folders and actions of books are not carried over. If the split fails, MediaHub says why and doesn't start.
 - Settings merge across windows; the network policy; tray/autostart plumbing.
 
 ### Layer 1 — optional modules
@@ -52,14 +54,15 @@ The PswManager/Book Reader module pattern: `disabledModules` in settings; a disa
 
 ## Sections
 
-Every section shows its files the same way; the layout follows Book Reader's, the look is WinUI 3.
+Video and Music show their files the same way; the layout follows Book Reader's, the look is WinUI 3.
 
-- **Navigation pane**: foldable groups, a width changed by dragging its edge. Each section has three pages: its files, its catalogs (Jellyfin, Plex and the like) and its settings.
+- **Navigation pane**: foldable groups, a width changed by dragging its edge. Video and Music have three pages each: its files, its catalogs (Jellyfin, Plex and the like) and its settings.
 - **Files page**: the section's folders, local or network, where they are added and removed; removing one leaves its files alone. A search here looks in all of them.
 - **An open folder** shows its subfolders and files: rows or icons with the extension and codec; search, a filter by format and codec, sort by name, folder, date or size, both ways.
-- **What lies beside the media** is listed too: in Video, separate sound tracks and subtitles, and any other file, as in Music. Files that aren't media can be hidden. Books lists books only.
+- **What lies beside the media** is listed too: in Video, separate sound tracks and subtitles, and any other file, as in Music. Files that aren't media can be hidden.
 - **Open with**, as in Windows: the apps registered for the file's extension, the one last chosen first, and Windows' own dialog for another.
 - **Details** beside the list, with every place the file is in. While a source is unavailable its files are dimmed and can't be opened.
+- **Books** is one page that opens Book Reader in its own window, until Book Reader's library is built into MediaHub.
 - The folders are rescanned at the start and when the window is back in front, at most once a minute.
 
 ## Video Catalog/Player
@@ -87,7 +90,7 @@ Every section shows its files the same way; the layout follows Book Reader's, th
 
 ## Custom actions
 
-Declarative, config-driven: `{id, name, mediaType, scope (1 / N files), command, args-template with placeholders (%f, %d, %n, %e, %folder…), confirm}`. Run as a separate process, asynchronously. Covers "call FileBot", "open in player X", arbitrary scripts. The agent is one such backend.
+Declarative, config-driven: `{id, name, scope (1 / N files), command, args-template with placeholders (%f, %d, %n, %e, %folder…), confirm}`. Run as a separate process, asynchronously. Covers "call FileBot", "open in player X", arbitrary scripts. The agent is one such backend.
 
 ## Online catalogs
 

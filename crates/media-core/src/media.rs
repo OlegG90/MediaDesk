@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum MediaType {
     Video,
-    Books,
     Music,
 }
 
@@ -29,17 +28,24 @@ const TRACKS: &[&str] = &["mka", "ac3", "eac3", "dts", "dtshd", "thd"];
 const SUBTITLES: &[&str] = &["srt", "ass", "ssa", "sub", "idx", "sup", "vtt", "smi"];
 
 impl MediaType {
-    /// What a file is to this section by its name; `None` when it isn't listed.
-    pub fn kind_of(self, name: &str) -> Option<FileKind> {
+    /// The app this kind belongs to. Its state files carry the name, whichever
+    /// shell the section runs in.
+    pub fn app_name(self) -> &'static str {
+        match self {
+            MediaType::Video => "vdesk",
+            MediaType::Music => "mdesk",
+        }
+    }
+
+    /// What a file is to this section by its name.
+    pub fn kind_of(self, name: &str) -> FileKind {
         if self.matches(name) {
-            return Some(FileKind::Media);
+            return FileKind::Media;
         }
         match self {
-            MediaType::Video if MediaType::Music.matches(name) || has_extension(name, TRACKS) => Some(FileKind::Audio),
-            MediaType::Video if has_extension(name, SUBTITLES) => Some(FileKind::Subtitles),
-            MediaType::Video | MediaType::Music => Some(FileKind::Other),
-            // Book Reader looks after the books' folders.
-            MediaType::Books => None,
+            MediaType::Video if MediaType::Music.matches(name) || has_extension(name, TRACKS) => FileKind::Audio,
+            MediaType::Video if has_extension(name, SUBTITLES) => FileKind::Subtitles,
+            _ => FileKind::Other,
         }
     }
 
@@ -50,7 +56,6 @@ impl MediaType {
                 "mp4", "mkv", "avi", "mov", "m4v", "webm", "flv", "wmv", "ts", "m2ts", "mpg", "mpeg",
             ],
             MediaType::Music => &["mp3", "flac", "m4a", "ogg", "opus", "wav", "aac", "wma", "aiff"],
-            MediaType::Books => &["epub", "fb2", "fbz", "fb2.zip", "pdf", "mobi", "azw3"],
         }
     }
 
@@ -76,20 +81,13 @@ mod tests {
     }
 
     #[test]
-    fn double_extension_fb2_zip() {
-        assert!(MediaType::Books.matches("book.fb2.zip"));
-        assert!(MediaType::Books.matches("book.fbz"));
-    }
-
-    #[test]
     fn tells_what_lies_beside_a_video() {
         let kind = |name| MediaType::Video.kind_of(name);
-        assert_eq!(kind("Film.mkv"), Some(FileKind::Media));
-        assert_eq!(kind("Film.ukr.ac3"), Some(FileKind::Audio));
-        assert_eq!(kind("Film.en.SRT"), Some(FileKind::Subtitles));
-        assert_eq!(kind("Film.mkv.!qB"), Some(FileKind::Other));
-        assert_eq!(MediaType::Music.kind_of("cover.jpg"), Some(FileKind::Other));
-        assert_eq!(MediaType::Books.kind_of("cover.jpg"), None);
+        assert_eq!(kind("Film.mkv"), FileKind::Media);
+        assert_eq!(kind("Film.ukr.ac3"), FileKind::Audio);
+        assert_eq!(kind("Film.en.SRT"), FileKind::Subtitles);
+        assert_eq!(kind("Film.mkv.!qB"), FileKind::Other);
+        assert_eq!(MediaType::Music.kind_of("cover.jpg"), FileKind::Other);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Book Reader integration: finding `breader.exe` and opening a book in it.
+//! Book Reader integration: finding `breader.exe` and opening it.
 
 use std::path::{Path, PathBuf};
 
@@ -19,11 +19,10 @@ pub fn detect_breader(configured: Option<&str>) -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
-/// Opens a book in Book Reader; its single-instance plugin deep-links into the
-/// running app instead of starting a second one.
-pub fn open(breader: &Path, book: &Path) -> Result<(), String> {
+/// Opens Book Reader; when it runs already, its window comes to the front
+/// instead of a second one starting.
+pub fn open(breader: &Path) -> Result<(), String> {
     std::process::Command::new(breader)
-        .arg(book)
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("{}: {e}", breader.display()))

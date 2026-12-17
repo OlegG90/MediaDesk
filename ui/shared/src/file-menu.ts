@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { openFlyout, type FlyoutEntry, type Point } from './flyout'
 import { isOffline, type Item } from './library'
-import type { Action, Entry } from './types'
+import type { Action, Entry, MediaType } from './types'
 
 export interface MenuItem {
   label: string
@@ -14,10 +14,15 @@ export interface MenuItem {
   mediaOnly?: boolean
 }
 
-/** Opens the menu over a file: the section's items, then its custom actions. */
-export async function openFileMenu({ entry, source }: Item, at: Point, items: MenuItem[]): Promise<void> {
+/** Opens the menu over a section's file: the section's items, then its custom actions. */
+export async function openFileMenu(
+  mediaType: MediaType,
+  { entry, source }: Item,
+  at: Point,
+  items: MenuItem[],
+): Promise<void> {
   const away = isOffline(source)
-  const actions = await invoke<Action[]>('actions', { mediaType: entry.mediaType }).catch((): Action[] => [])
+  const actions = await invoke<Action[]>('actions', { mediaType }).catch((): Action[] => [])
   const entries: FlyoutEntry[] = items
     .filter(({ mediaOnly }) => !mediaOnly || entry.kind === 'media')
     .map(({ label, run, items, offline }) => ({
@@ -30,7 +35,7 @@ export async function openFileMenu({ entry, source }: Item, at: Point, items: Me
   for (const { id, name } of actions) {
     entries.push({
       label: name,
-      run: () => void invoke('run_action', { id, key: entry.key }).catch(console.error),
+      run: () => void invoke('run_action', { mediaType, id, key: entry.key }).catch(console.error),
       disabled: away,
     })
   }
@@ -43,17 +48,17 @@ interface App {
 }
 
 /** The apps Windows knows for the file, the last chosen one first, and Windows' own choice of others. */
-export async function openWithMenu({ key }: Entry): Promise<FlyoutEntry[]> {
-  const apps = await invoke<App[]>('apps', { key }).catch((error): App[] => {
+export async function openWithMenu(mediaType: MediaType, { key }: Entry): Promise<FlyoutEntry[]> {
+  const apps = await invoke<App[]>('apps', { mediaType, key }).catch((error): App[] => {
     console.error(error)
     return []
   })
   return [
     ...apps.map(({ id, name }) => ({
       label: name,
-      run: () => void invoke('open_with', { key, app: id }).catch(console.error),
+      run: () => void invoke('open_with', { mediaType, key, app: id }).catch(console.error),
     })),
     ...(apps.length ? ['separator' as const] : []),
-    { label: 'Choose another app…', run: () => void invoke('choose_app', { key }).catch(console.error) },
+    { label: 'Choose another app…', run: () => void invoke('choose_app', { mediaType, key }).catch(console.error) },
   ]
 }

@@ -81,7 +81,7 @@ export class FileList {
   private readonly head = el('div', 'files-head')
   private readonly error = el('p', 'error')
   // Kept between redraws: each is off while what it started runs.
-  private readonly rescanButton = button('rescan', ['Rescan'], () => void rescan(this.rescanButton))
+  private readonly rescanButton = button('rescan', ['Rescan'], () => void rescan(this.options.media, this.rescanButton))
   private readonly addButton = button('add-folder primary', ['Add folder…'], () => {
     void this.run(() => addFolder(this.options.media, this.addButton))
   })
@@ -325,7 +325,10 @@ export class FileList {
       () => this.open(source),
     )
     if (status.reason) open.title = status.reason
-    const remove = button('source-remove', ['Remove'], () => void this.run(() => invoke('remove_source', { id })))
+    const { media } = this.options
+    const remove = button('source-remove', ['Remove'], () => {
+      void this.run(() => invoke('remove_source', { mediaType: media, id }))
+    })
     remove.title = 'Take the folder off this list. Its files stay where they are.'
     remove.setAttribute('aria-label', `Remove ${name} from the list`)
     for (const element of [open, remove]) element.dataset.source = id
@@ -353,7 +356,7 @@ export class FileList {
       ...offline.map(({ path, status }) => {
         const text = el('span', 'grow', el('b', '', `${path} is offline.`), ' Its files are from the last scan.')
         if (status.reason) text.title = status.reason
-        const again = button('quiet', ['Rescan'], () => void rescan(again))
+        const again = button('quiet', ['Rescan'], () => void rescan(this.options.media, again))
         const notice = el('div', 'notice', icon('warning'), text, again)
         notice.setAttribute('role', 'status')
         return notice

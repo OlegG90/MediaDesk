@@ -8,7 +8,6 @@ const entry = (sourceId: string, folder: string, name: string, more: Partial<Ent
   name,
   size: 1,
   mtime: 0,
-  mediaType: 'video',
   sourceId,
   kind: 'media',
   ...more,
@@ -16,7 +15,6 @@ const entry = (sourceId: string, folder: string, name: string, more: Partial<Ent
 
 const source = (id: string, path: string): Source => ({
   id,
-  mediaType: 'video',
   path,
   network: path.startsWith('\\\\'),
   status: { state: 'available' },
@@ -28,7 +26,6 @@ const share = source('s2', '\\\\Peach\\Download')
 describe('splitName', () => {
   it('finds the extension', () => {
     expect(splitName('A.Film.2020.mkv')).toEqual({ title: 'A.Film.2020', ext: 'MKV' })
-    expect(splitName('book.fb2.zip')).toEqual({ title: 'book', ext: 'FB2.ZIP' })
     expect(splitName('noext')).toEqual({ title: 'noext', ext: '' })
   })
 })

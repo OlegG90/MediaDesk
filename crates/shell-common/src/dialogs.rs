@@ -1,4 +1,4 @@
-//! System dialogs the window asks for.
+//! System dialogs: those the window asks for, and the one shown without it.
 
 use crate::window;
 use tauri::{AppHandle, Manager};
@@ -16,4 +16,17 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
         picked.and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned())
     });
     handle.await.map_err(|e| e.to_string())
+}
+
+/// Says why the app can't start, before there is a window to say it in.
+pub fn cannot_start(app: &str, reason: &str) {
+    #[cfg(windows)]
+    {
+        use windows::core::HSTRING;
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+        // SAFETY: both strings outlive the call, which needs no owner window.
+        unsafe { MessageBoxW(None, &HSTRING::from(reason), &HSTRING::from(app), MB_OK | MB_ICONERROR) };
+    }
+    #[cfg(not(windows))]
+    eprintln!("{app}: {reason}");
 }

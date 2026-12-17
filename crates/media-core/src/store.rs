@@ -1,50 +1,49 @@
-//! The app's settings: the library's sources and the custom actions.
+//! Settings kept in a JSON file, and those of a section: its sources, its
+//! custom actions and the apps last used.
 
 use crate::actions::Action;
 use crate::library::Source;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// The persisted settings, kept behind a lock so commands can read and update
-/// them from any thread.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// What a section keeps of its own, whichever shell it runs in.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Settings {
+pub struct SectionSettings {
     #[serde(default)]
     pub sources: Vec<Source>,
     #[serde(default)]
     pub actions: Vec<Action>,
-    #[serde(default)]
-    pub tray: bool,
-    #[serde(default)]
-    pub breader_path: Option<String>,
     /// The name of the app last chosen in "Open with", by file extension.
     #[serde(default)]
     pub last_apps: BTreeMap<String, String>,
 }
 
-pub struct Store {
-    inner: Mutex<Settings>,
+/// The persisted settings, kept behind a lock so commands can read and update
+/// them from any thread.
+pub struct Store<T> {
+    inner: Mutex<T>,
     path: PathBuf,
 }
 
-impl Store {
+impl<T: Default + Serialize + DeserializeOwned> Store<T> {
     pub fn load(path: PathBuf) -> Self {
         let inner = std::fs::read(&path)
             .ok()
-            .and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok())
+            .and_then(|bytes| serde_json::from_slice::<T>(&bytes).ok())
             .unwrap_or_default();
         Store { inner: Mutex::new(inner), path }
     }
 
-    pub fn read<R>(&self, f: impl FnOnce(&Settings) -> R) -> R {
+    pub fn read<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         f(&self.inner.lock().unwrap())
     }
 
-    pub fn update<R>(&self, f: impl FnOnce(&mut Settings) -> R) -> R {
+    pub fn update<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
         f(&mut self.inner.lock().unwrap())
     }
 
@@ -84,9 +83,10 @@ pub fn state_file(app: &str) -> PathBuf {
     }
 }
 
-/// The library cache of `app` lives next to its state file, in `<app>-cache`.
-pub fn cache_dir(state: &Path, app: &str) -> PathBuf {
-    state.parent().unwrap_or(Path::new(".")).join(format!("{app}-cache"))
+/// The library cache that goes with a settings file: `<app>-cache` beside it.
+pub(crate) fn cache_file(state: &Path) -> PathBuf {
+    let app = state.file_stem().unwrap_or_default().to_string_lossy();
+    state.with_file_name(format!("{app}-cache")).join("library.json")
 }
 
 /// Writes `bytes` to `path` through a temp file, so a crash never leaves a
@@ -112,23 +112,21 @@ fn is_writable(dir: &Path, app: &str) -> bool {
 mod tests {
     use super::*;
     use crate::library::Status;
-    use crate::media::MediaType;
 
     #[test]
     fn store_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mediahub.json");
-        let store = Store::load(path.clone());
+        let store = Store::<SectionSettings>::load(path.clone());
         store.update(|s| {
             s.sources.push(Source {
                 id: "s1".into(),
-                media_type: MediaType::Video,
                 path: "C:/Videos".into(),
                 status: Status::unknown(),
             })
         });
         store.save().unwrap();
-        let loaded = Store::load(path.clone());
+        let loaded = Store::<SectionSettings>::load(path.clone());
         assert_eq!(loaded.read(|s| s.sources.len()), 1);
     }
 

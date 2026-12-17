@@ -1,5 +1,6 @@
 //! System settings: the tray and autostart toggles.
 
+use crate::settings::AppSettings;
 use crate::CmdResult;
 use media_core::store::Store;
 use serde::Serialize;
@@ -15,7 +16,7 @@ pub(crate) struct Settings {
 
 /// The two toggles: tray comes from the store, autostart from the OS.
 #[tauri::command]
-pub(crate) fn get_settings(app: AppHandle, store: State<Store>) -> CmdResult<Settings> {
+pub(crate) fn get_settings(app: AppHandle, store: State<Store<AppSettings>>) -> CmdResult<Settings> {
     Ok(Settings {
         tray: store.read(|s| s.tray),
         autostart: app.autolaunch().is_enabled().map_err(|e| e.to_string())?,
@@ -23,7 +24,7 @@ pub(crate) fn get_settings(app: AppHandle, store: State<Store>) -> CmdResult<Set
 }
 
 #[tauri::command]
-pub(crate) fn set_tray(store: State<Store>, enabled: bool) -> CmdResult<()> {
+pub(crate) fn set_tray(store: State<Store<AppSettings>>, enabled: bool) -> CmdResult<()> {
     store.update(|s| s.tray = enabled);
     store.save()
 }

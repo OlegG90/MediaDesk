@@ -4,7 +4,7 @@ import { DetailsPane, type Details } from './details'
 import { find, whenReleased } from './dom'
 import { openFileMenu, openWithMenu, type MenuItem } from './file-menu'
 import type { IconName } from './icons'
-import { buildItems, isOffline, type Item } from './library'
+import { buildItems, type Item } from './library'
 import { FileList, type Nouns } from './list'
 import type { NavItem } from './pane'
 import { SectionSettings } from './settings'
@@ -19,16 +19,14 @@ interface SectionOptions {
   icon: IconName
   nouns: Nouns
   open: (entry: Entry) => void
-  /** Reads a file for the details pane; without it a click opens the file. */
-  details?: (entry: Entry) => Promise<Details>
+  /** Reads a file for the details pane. */
+  details: (entry: Entry) => Promise<Details>
   /** The menu's own items, after the common ones and above the custom actions. */
   menu?: MenuItem[]
-  /** Markup above the file list. */
-  notice?: HTMLElement
   /** Markup below the actions in the settings. */
   settings?: HTMLElement
   /** Runs each time a page is shown, before it loads. */
-  onShow?: (page: Page) => void
+  onShow?: () => void
 }
 
 /** A mounted section, as the shell drives it. */
@@ -37,6 +35,8 @@ export interface SectionView {
   readonly icon: IconName
   /** The section's pages for the navigation pane; their ids are `Page`s. */
   readonly pages: NavItem[]
+  /** Looks for changes in the section's folders. */
+  rescan(): void
   show(page: Page): void
   hide(): void
   /** Reads the file's details again if they are open, for a section that changed it. */
@@ -69,36 +69,25 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
 
   let items: Item[] = []
 
-  const details =
-    options.details && new DetailsPane({ open, load: options.details, onClose: () => list.select(null) })
+  const details = new DetailsPane({ open, load: options.details, onClose: () => list.select(null) })
   const showDetails = (item: Item): void => {
-    void details?.show(item)
+    void details.show(item)
     list.select(item.entry.key)
   }
   const list = new FileList({
     media,
     icon: options.icon,
     nouns,
-    onSelect: (item) => {
-      if (details) showDetails(item)
-      else if (!isOffline(item.source)) open(item.entry)
-    },
+    onSelect: showDetails,
     onContextMenu: (item, at) =>
-      void openFileMenu(item, at, [
+      void openFileMenu(media, item, at, [
         { label: 'Open', run: open },
-        // A section without details hands its files to one app.
-        ...(details
-          ? [
-              { label: 'Open with', items: openWithMenu },
-              { label: 'Details', run: () => showDetails(item), offline: true },
-            ]
-          : []),
+        { label: 'Open with', items: (entry) => openWithMenu(media, entry) },
+        { label: 'Details', run: () => showDetails(item), offline: true },
         ...(options.menu ?? []),
       ]),
   })
-  if (options.notice) list.element.prepend(options.notice)
-  libraryView.append(list.element)
-  if (details) libraryView.append(details.element)
+  libraryView.append(list.element, details.element)
   const settings = new SectionSettings(find(container, '.common'), media)
 
   let shownSources = ''
@@ -106,25 +95,26 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
   let latest = 0
   async function refresh(): Promise<void> {
     const turn = ++latest
-    const [all, entries] = await Promise.all([
-      invoke<Source[]>('sources'),
+    const [sources, entries] = await Promise.all([
+      invoke<Source[]>('sources', { mediaType: media }),
       invoke<Entry[]>('entries', { mediaType: media }),
     ])
     await whenReleased()
     // A later read overtook this one.
     if (turn !== latest) return
-    const own = all.filter((source) => source.mediaType === media)
-    const [sourcesNow, entriesNow] = [JSON.stringify(own), JSON.stringify(entries)]
+    const [sourcesNow, entriesNow] = [JSON.stringify(sources), JSON.stringify(entries)]
     if (sourcesNow === shownSources && entriesNow === shownEntries) return
     shownSources = sourcesNow
     shownEntries = entriesNow
-    items = buildItems(entries, own)
-    list.update(items, own)
-    details?.update(items)
+    items = buildItems(entries, sources)
+    list.update(items, sources)
+    details.update(items)
   }
   const refreshNow = (): void => void refresh().catch(console.error)
   // Listening first: a change during the first read is then not missed.
-  listen('library-changed', refreshNow).then(refreshNow, console.error)
+  listen<MediaType>('library-changed', ({ payload }) => {
+    if (payload === media) refreshNow()
+  }).then(refreshNow, console.error)
 
   return {
     label,
@@ -134,13 +124,14 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
       { id: 'catalogs', label: 'Catalogs', icon: 'globe' },
       { id: 'settings', label: 'Settings', icon: 'settings' },
     ],
+    rescan: () => void invoke('rescan', { mediaType: media }).catch(console.error),
     show(page) {
       container.hidden = false
       libraryView.hidden = page !== 'library'
       catalogsView.hidden = page !== 'catalogs'
       settingsView.hidden = page !== 'settings'
-      details?.hide()
-      options.onShow?.(page)
+      details.hide()
+      options.onShow?.()
       if (page === 'library') list.open()
       else if (page === 'settings') settings.refreshActions().catch(console.error)
     },
@@ -149,7 +140,7 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
     },
     reloadDetails({ key }) {
       const item = items.find(({ entry }) => entry.key === key)
-      if (item && details?.key === key) void details.show(item)
+      if (item && details.key === key) void details.show(item)
     },
   }
 }

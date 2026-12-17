@@ -19,11 +19,13 @@ const TEMPLATE = `
 /** Renames the library's music by a tag template: preview, then apply. */
 export class RenameForm {
   readonly element = document.createElement('div')
+  private readonly onRenamed: () => void
   private readonly template: HTMLInputElement
   private readonly list: HTMLElement
   private readonly applyButton: HTMLElement
 
-  constructor() {
+  constructor(onRenamed: () => void) {
+    this.onRenamed = onRenamed
     this.element.className = 'rename-view'
     this.element.innerHTML = TEMPLATE
     this.template = find<HTMLInputElement>(this.element, 'input')
@@ -66,7 +68,7 @@ export class RenameForm {
     } catch (error) {
       console.error(error)
     } finally {
-      invoke('rescan').catch(console.error)
+      this.onRenamed()
     }
   }
 
