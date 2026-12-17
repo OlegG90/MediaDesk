@@ -1,0 +1,12 @@
+{
+  "name": "@mediahub/ui-video",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Video section's UI",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@mediahub/ui-shared": "*",
+    "@tauri-apps/api": "^2.11.1"
+  }
+}

@@ -1,0 +1,9 @@
+.video-detail .streams {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+}
+
+.video-detail .streams li {
+  padding: 2px 0;
+}

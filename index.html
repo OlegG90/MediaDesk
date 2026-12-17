@@ -44,61 +44,10 @@
         <button type="button" class="side-item system-item" data-nav="system">System</button>
       </nav>
       <main id="content">
-        <div id="library-view">
-          <header id="content-head"></header>
-          <p id="books-hint" class="muted" hidden>Book Reader not found. Put breader.exe next to MediaHub, or set its path in Books → Settings.</p>
-          <div id="toolbar">
-            <div class="seg" id="mode-seg">
-              <button type="button" data-mode="flat" class="active">List</button>
-              <button type="button" data-mode="tree">Folders</button>
-            </div>
-            <div class="seg" id="sort-seg">
-              <button type="button" data-sort="name" class="active">Name</button>
-              <button type="button" data-sort="date">Date</button>
-            </div>
-            <button type="button" id="sort-dir" title="Sort direction">↑</button>
-            <input id="search" type="search" placeholder="Search" />
-          </div>
-          <ul id="entries"></ul>
-        </div>
-        <section id="catalogs-view" hidden>
-          <h3 id="catalogs-title"></h3>
-          <p class="muted">Online catalogs are not implemented yet.</p>
-        </section>
-        <section id="sources-view" hidden>
-          <h3 id="sources-title"></h3>
-          <ul id="sources"></ul>
-          <p>
-            <button type="button" id="add-folder" class="primary">Add folder…</button>
-            <button type="button" id="rescan">Rescan</button>
-          </p>
-          <h4>Actions</h4>
-          <ul id="actions"></ul>
-          <form id="add-action" autocomplete="off">
-            <input id="action-name" type="text" placeholder="Name" />
-            <input id="action-command" type="text" placeholder="Command (e.g. filebot)" />
-            <input id="action-args" type="text" placeholder='Args (e.g. --rename "%f")' />
-            <button type="submit">Add</button>
-          </form>
-          <div id="rename-view" hidden>
-            <h4>Rename by template</h4>
-            <form id="rename-form" autocomplete="off">
-              <input id="rename-template" type="text" placeholder="%artist% - %title%" />
-              <button type="button" id="rename-preview">Preview</button>
-            </form>
-            <ul id="rename-list"></ul>
-            <p><button type="button" id="rename-apply" class="primary" hidden>Apply</button></p>
-          </div>
-          <div id="breader-view" hidden>
-            <h4>Book Reader</h4>
-            <p id="breader-status" class="muted"></p>
-            <form id="breader-form" autocomplete="off">
-              <input id="breader-path" type="text" placeholder="Path to breader.exe (optional)" />
-              <button type="submit">Save</button>
-            </form>
-          </div>
-        </section>
-        <section id="settings-view" hidden>
+        <div id="video"></div>
+        <div id="music"></div>
+        <div id="books"></div>
+        <section id="system" hidden>
           <h3>System</h3>
           <label class="setting">
             <input type="checkbox" id="set-tray" />
@@ -109,45 +58,7 @@
             <span>Launch at startup</span>
           </label>
         </section>
-        <section id="video-detail" hidden>
-          <h3 id="video-detail-title"></h3>
-          <dl id="video-detail-rows"></dl>
-          <ul id="video-detail-streams"></ul>
-          <p>
-            <button type="button" id="video-open" class="primary">Open</button>
-            <button type="button" id="video-close">Close</button>
-          </p>
-        </section>
-        <section id="music-detail" hidden>
-          <h3 id="music-detail-title"></h3>
-          <dl id="music-detail-rows"></dl>
-          <p id="music-detail-lyrics" class="muted"></p>
-          <p>
-            <button type="button" id="music-close">Close</button>
-          </p>
-        </section>
-        <section id="tag-edit" hidden>
-          <h3 id="tag-edit-title"></h3>
-          <form id="music-edit" autocomplete="off">
-            <label>Title <input id="me-title" type="text" /></label>
-            <label>Artist <input id="me-artist" type="text" /></label>
-            <label>Album <input id="me-album" type="text" /></label>
-            <label>Track <input id="me-track" type="number" /></label>
-            <label class="stack">Lyrics <textarea id="me-lyrics" rows="4"></textarea></label>
-            <p>
-              <button type="submit" class="primary">Save</button>
-              <button type="button" id="tag-edit-cancel">Cancel</button>
-            </p>
-          </form>
-        </section>
       </main>
-    </div>
-
-    <div id="context-menu" hidden>
-      <button type="button" id="ctx-open">Open</button>
-      <button type="button" id="ctx-details" hidden>Details</button>
-      <button type="button" id="ctx-edit-tags" hidden>Edit tags…</button>
-      <div id="ctx-actions"></div>
     </div>
   </body>
 </html>
