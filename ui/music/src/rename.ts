@@ -31,6 +31,12 @@ export class RenameForm {
     this.template = find<HTMLInputElement>(this.element, 'input')
     this.list = find(this.element, 'ul')
     this.applyButton = find(this.element, '.apply')
+    // Apply renames what the preview shows, so an edited template needs a new one.
+    this.template.addEventListener('input', () => {
+      if (this.applyButton.hidden) return
+      this.applyButton.hidden = true
+      this.showLines([])
+    })
     this.applyButton.addEventListener('click', () => void this.apply())
     find(this.element, '.preview').addEventListener('click', () => void this.preview())
     find(this.element, 'form').addEventListener('submit', (event) => {
@@ -44,6 +50,7 @@ export class RenameForm {
     if (!template) return
     try {
       const items = await invoke<RenameItem[]>('plugin:music|rename_preview', { template })
+      if (this.template.value.trim() !== template) return
       this.showLines(items.map((item) => `${item.oldName} → ${item.newName}`))
       this.applyButton.hidden = items.length === 0
     } catch (error) {

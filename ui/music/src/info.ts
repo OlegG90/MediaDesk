@@ -1,7 +1,7 @@
 import type { Entry } from '@mediahub/ui-shared'
 import { invoke } from '@tauri-apps/api/core'
 
-interface MusicInfo {
+export interface MusicInfo {
   title?: string
   artist?: string
   album?: string

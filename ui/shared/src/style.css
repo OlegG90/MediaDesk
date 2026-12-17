@@ -131,6 +131,11 @@ button.primary {
   border-color: var(--accent);
 }
 
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .sources,
 .entries {
   list-style: none;
