@@ -4,6 +4,8 @@ A thin desktop umbrella (Windows) over three standalone media apps — a book re
 
 Guiding principles: **no installation step on the desktop, small size, fast start, offline-first, a limited feature set, modular (PswManager/BookReader-style layer 0 / layer 1).** The network is optional; browsing local folders never needs it.
 
+This spec describes the whole product. What isn't built yet is marked *(planned)*; `docs/roadmap.md` has the order.
+
 ## Product
 
 | | |
@@ -40,9 +42,9 @@ The shared core lives in this repository for now; after the Video/Music vision i
   - **Copies** — a file with the same name and size in another source is marked as being there too. The link is only shown: sources are never synced or merged.
 - **State** — each section keeps its own: folders, custom actions and the apps last used in `vdesk.json` (Video) and `mdesk.json` (Music), with the index cache beside it in `vdesk-cache` / `mdesk-cache`. `mediahub.json` holds only the umbrella's settings: the tray and the path to Book Reader. Each file is next to the exe when that folder is writable, otherwise in `%APPDATA%\<name>`. So MediaHub and a standalone app share a library when their executables are in one folder, or both in folders that aren't writable.
   - An older `mediahub.json`, which held everything, is split by whichever app starts first. A copy stays as `mediahub.before-split.json`; the folders and actions of books are not carried over. If the split fails, the app says why and doesn't start.
-- Settings merge across windows; the network policy; tray/autostart plumbing.
+- *(planned)* Settings merged across windows; a network policy.
 
-### Layer 1 — optional modules
+### Layer 1 — optional modules *(planned)*
 
 The PswManager/Book Reader module pattern: `disabledModules` in settings; a disabled module disappears from the UI and refuses its actions with `"<Label> is turned off in Settings > Modules"` (never a broken button). Planned ids (settled per milestone):
 
@@ -72,7 +74,7 @@ Video and Music show their files the same way; the layout follows Book Reader's,
 - Lists files from its sources (see Sections).
 - **Metadata** via `ffprobe` (JSON): container, video/audio codecs, resolution, bitrate, duration, tracks/subtitles.
 - **Playback** through system apps: "Open with the default app" (`ShellExecute`) or another registered one (see Open with).
-- **Rename** by template, natively: `preview → confirm → apply`; never overwrites (a duplicate does not clobber the existing file).
+- *(planned)* **Rename** by template, natively: `preview → confirm → apply`; never overwrites (a duplicate does not clobber the existing file).
 - Custom actions apply (see below).
 
 ## Music Catalog/Player
@@ -83,18 +85,22 @@ Video and Music show their files the same way; the layout follows Book Reader's,
 - **Rename** by template, natively, with preview/confirm.
 - Custom actions apply.
 
-## Agent
+## Agent *(planned)*
 
 - Invokes the installed **Pi Coding Agent** (headless) with an external model.
-- Context bound to the three apps: each app exposes its state through a contract (Book Reader — a `--print-library` CLI; Video/Music — the shared core).
+- Context bound to the three apps: each app exposes its library through `--print-library --json` (see Command line), and Video/Music under MediaHub also through the shared core.
 - Tasks: enrich metadata, recognize "title → series/episode", clean tags, propose renames.
 - **Safety contract**: the agent returns a JSON plan and **never writes files itself** — the app shows a `preview` (diff of names/tags) → the user confirms → the app applies through the same code as ordinary operations.
 
 ## Custom actions
 
-Declarative, config-driven: `{id, name, scope (1 / N files), command, args-template with placeholders (%f, %d, %n, %e, %folder…), confirm}`. Run as a separate process, asynchronously. Covers "call FileBot", "open in player X", arbitrary scripts. The agent is one such backend.
+Each section keeps its own, in its settings: `{id, name, command, args}`, where `args` is one string with placeholders — `%f` the full path, `%d` its folder, `%p` the folder's name, `%n` the name without the extension, `%e` the extension, `%b` the file name — split into arguments at double quotes. An action runs over one file, from the file's menu, as a separate process that the app doesn't wait for. Covers "call FileBot", "open in player X", arbitrary scripts.
 
-## Online catalogs
+*(planned)* Several files at once, a confirmation before running, and the agent as one such backend.
+
+## Online catalogs *(planned)*
+
+The Catalogs page of each section is there, empty.
 
 - By default configured for **online access** (browse/stream without downloading locally).
 - **Jellyfin** (video) and **Navidrome** (music) — dedicated clients: browse libraries/catalogs, play; **cache the current media for offline** (not a full library sync).
@@ -122,6 +128,18 @@ One app at a time has a section's files: it keeps `vdesk.lock` or `mdesk.lock` b
 Books works the same way with `breader.lock`, which Book Reader keeps beside its settings. Book Reader started while MediaHub has the library asks whether to close MediaHub. A Book Reader from before the lock doesn't know it and must not run beside MediaHub's Books.
 
 An app that is closed while it writes tags or renames files finishes that first, out of sight.
+
+## Repository and build
+
+One repository with a Cargo workspace and npm workspaces:
+
+- `crates/media-core` — the library without Tauri: media types, sources, scanning, settings, the lock, actions, `--print-library`'s listing.
+- `crates/plugin-video`, `crates/plugin-music` — the sections as Tauri plugins.
+- `crates/shell-common` — what every app's shell shares: the window, the tray, the commands over the sections, the command line.
+- `ui/shared`, `ui/video`, `ui/music` — the pages; each section package has `mount(container)`.
+- `apps/mediahub`, `apps/video`, `apps/music` — the three executables. MediaHub also takes `plugin-books` and the `book-reader` npm package from Book Reader's `mediahub` branch on GitHub, each pinned to one commit; after a merge there, both pins move together. `.npmrc` allows npm's git dependencies.
+
+`npm run dev` (MediaHub), `dev:video`, `dev:music`; `npm run build` builds the pages and the three release executables; `npm test` runs vitest and `cargo test`. Building for Windows on ARM64 needs LLVM's clang (see `.cargo/config.toml`). Google Drive sign-in in Books needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` at build time, as in Book Reader.
 
 ## Out of scope (first version)
 
