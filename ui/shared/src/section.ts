@@ -1,8 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { DetailsPane, type Details } from './details'
-import { attempt, find, whenReleased } from './dom'
+import { find, whenReleased } from './dom'
 import { openFileMenu, openWithMenu, type MenuItem } from './file-menu'
+import { openLibrary } from './held'
 import type { IconName } from './icons'
 import { buildItems, type Item } from './library'
 import { FileList, type Nouns } from './list'
@@ -49,12 +50,7 @@ export interface SectionView {
 }
 
 const TEMPLATE = `
-  <section class="held-view page" hidden>
-    <h1></h1>
-    <p class="why"></p>
-    <p class="error" hidden></p>
-    <p><button type="button" class="primary"></button></p>
-  </section>
+  <section class="held-view page" hidden></section>
   <div class="library-view"></div>
   <section class="catalogs-view page">
     <h1></h1>
@@ -75,7 +71,6 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
   const libraryView = find(container, '.library-view')
   const catalogsView = find(container, '.catalogs-view')
   const settingsView = find(container, '.settings-view')
-  find(heldView, 'h1').textContent = label
   find(catalogsView, 'h1').textContent = `${label} catalogs`
   find(settingsView, 'h1').textContent = `${label} settings`
   if (options.settings) settingsView.append(options.settings)
@@ -141,49 +136,24 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
     else if (page === 'settings') settings.refreshActions().catch(console.error)
   }
 
-  const why = find(heldView, '.why')
-  const heldError = find(heldView, '.error')
-  const takeOver = find<HTMLButtonElement>(heldView, 'button')
-  const opened = new Promise<void>((resolve) => {
-    const setOpen = (open: boolean): void => {
-      if (isOpen) return
+  const opened = openLibrary(
+    heldView,
+    {
+      label,
+      open: () => invoke<string | null>('open_section', { mediaType: media }),
+      takeOver: () => invoke('take_over_section', { mediaType: media }),
+    },
+    (open) => {
       isOpen = open
       showPage()
       if (!open) return
-      window.removeEventListener('focus', tryOpen)
-      resolve()
       // Listening first: a change during the first read is then not missed.
-      listen<MediaType>('library-changed', ({ payload }) => {
+      listen<MediaType>('section-changed', ({ payload }) => {
         if (payload === media) refreshNow()
       }).then(refreshNow, console.error)
       rescan()
-    }
-    const tryOpen = (): void => {
-      invoke<string | null>('open_section', { mediaType: media }).then(
-        (holder) => {
-          setOpen(holder === null)
-          if (holder === null) return
-          why.textContent = `${holder} is open and has the ${label} library. Only one app at a time can use it.`
-          takeOver.textContent = `Close ${holder} and open ${label} here`
-        },
-        (error) => {
-          why.textContent = `The ${label} library can't be opened: ${error}`
-          takeOver.textContent = 'Try again'
-          setOpen(false)
-        },
-      )
-    }
-    takeOver.addEventListener('click', () => {
-      takeOver.disabled = true
-      void attempt(heldError, async () => {
-        await invoke('take_over_section', { mediaType: media })
-        setOpen(true)
-      }).finally(() => (takeOver.disabled = false))
-    })
-    // The other app may be closed by now.
-    window.addEventListener('focus', tryOpen)
-    tryOpen()
-  })
+    },
+  )
 
   return {
     media,

@@ -1,6 +1,11 @@
-//! Book Reader integration: finding `breader.exe` and opening it.
+//! The Books section: Book Reader's plugin, with the library of the
+//! `breader.exe` it finds.
 
+use media_core::lock::{Holder, LockError};
+use plugin_books::{Host, Taken};
+use shell_common::{show, LABEL};
 use std::path::{Path, PathBuf};
+use tauri::AppHandle;
 
 /// Finds `breader.exe`: the configured path first, then next to this exe.
 pub fn detect_breader(configured: Option<&str>) -> Option<PathBuf> {
@@ -19,13 +24,17 @@ pub fn detect_breader(configured: Option<&str>) -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
-/// Opens Book Reader; when it runs already, its window comes to the front
-/// instead of a second one starting.
-pub fn open(breader: &Path) -> Result<(), String> {
-    std::process::Command::new(breader)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("{}: {e}", breader.display()))
+/// Opens Book Reader's library here, with the settings and books of the
+/// Book Reader found, or of the Windows account when there is none.
+pub fn open(app: &AppHandle, breader: Option<PathBuf>) -> Result<(), LockError> {
+    let host = Host {
+        window: LABEL,
+        page: "books.html",
+        reader_dir: breader.and_then(|exe| exe.parent().map(Path::to_path_buf)),
+        show: |app| show(app, Some("books:books")),
+    };
+    plugin_books::start_in(app, host)
+        .map_err(|Taken(holder)| LockError::Held(holder.map(|h| Holder { app: h.app, exe: h.exe })))
 }
 
 #[cfg(test)]

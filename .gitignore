@@ -1,6 +1,8 @@
 # Node
 node_modules/
 dist/
+# Book Reader's page, built by scripts/books-page.mjs
+apps/mediahub/ui/public/
 
 # Rust / Tauri
 target/

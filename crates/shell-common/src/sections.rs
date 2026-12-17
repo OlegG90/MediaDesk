@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, Wry};
 /// Names MediaHub's settings file, which once held every section's as well.
 pub const UMBRELLA: &str = "mediahub";
 
-/// The least time between two `library-changed` events, so a scan or a run of
+/// The least time between two `section-changed` events, so a scan or a run of
 /// codecs doesn't redraw the window for every file.
 const NOTIFY_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -62,7 +62,7 @@ fn start_notifier(app: AppHandle, media_type: MediaType) {
         let Ok(section) = sections.opened(media_type).await else { return };
         let mut changes = section.library.changes();
         while changes.changed().await.is_ok() {
-            let _ = app.emit("library-changed", media_type);
+            let _ = app.emit("section-changed", media_type);
             tokio::time::sleep(NOTIFY_INTERVAL).await;
         }
     });

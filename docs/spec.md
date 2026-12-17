@@ -20,7 +20,7 @@ Guiding principles: **no installation step on the desktop, small size, fast star
 
 Each section is a module: a Tauri plugin and a UI package. Two kinds of shell host it: MediaHub, which puts the sections in one window with one tray icon, and the section's own app, which gives it the whole window. MediaHub runs the sections in its own process; it never embeds another app's window. The apps:
 
-- **Book Reader** (`breader.exe`) — books. Already exists (desktop + Android). Integration: detect `breader.exe` nearby (own folder → configured path); the Books page launches it; the path is in MediaHub's settings. All management, reading, catalogs and sync stay inside Book Reader. See the vault note *BookReader-інтеграція*.
+- **Book Reader** (`breader.exe`) — books. An app of its own (desktop + Android) in its own repository, `book-reader`, which gives MediaHub its Tauri plugin (`plugin-books`) and its page. Reading, the library, catalogs and sync are all its code; MediaHub runs them in its own process. See the vault note *BookReader-інтеграція*.
 - **Video Catalog/Player** (`vdesk.exe`) — video. A standalone app on the shared core: a library of attached folders, ffprobe metadata, playback through system apps, rename, custom actions.
 - **Music Catalog/Player** (`mdesk.exe`) — music. A standalone app on the shared core: a library, tags and encoding (`lofty`), tag editing, template rename, custom actions.
 - **Agent** — a component of the umbrella, not a standalone app. Its context is always bound to the three apps; it enriches metadata and proposes renames/tag edits across all three.
@@ -56,13 +56,15 @@ The PswManager/Book Reader module pattern: `disabledModules` in settings; a disa
 
 Video and Music show their files the same way; the layout follows Book Reader's, the look is WinUI 3.
 
-- **Navigation pane**: foldable groups, a width changed by dragging its edge. Video and Music have three pages each: its files, its catalogs (Jellyfin, Plex and the like) and its settings.
+- **Navigation pane**: foldable groups, a width changed by dragging its edge. Video and Music have three pages each: its files, its catalogs (Jellyfin, Plex and the like) and its settings. MediaHub's own settings are the last item, **System**.
 - **Files page**: the section's folders, local or network, where they are added and removed; removing one leaves its files alone. A search here looks in all of them.
 - **An open folder** shows its subfolders and files: rows or icons with the extension and codec; search, a filter by format and codec, sort by name, folder, date or size, both ways.
 - **What lies beside the media** is listed too: in Video, separate sound tracks and subtitles, and any other file, as in Music. Files that aren't media can be hidden.
 - **Open with**, as in Windows: the apps registered for the file's extension, the one last chosen first, and Windows' own dialog for another.
 - **Details** beside the list, with every place the file is in. While a source is unavailable its files are dimmed and can't be opened.
-- **Books** is one page that opens Book Reader in its own window, until Book Reader's library is built into MediaHub.
+- **Books** shows Book Reader's library in MediaHub's window: its pages (Continue reading, Books, Series, Removed when there is a cloud, Catalogs, Settings) are in the navigation pane, and it takes MediaHub's colours and font. A book opens in a window of its own, and stays open when MediaHub's window is closed.
+  - It is opened on the first visit. Its library, settings and reading positions are those of the `breader.exe` found beside MediaHub or at the path set in System; without one, those kept in `%APPDATA%\book-reader`.
+  - The page is Book Reader's own, built by `scripts/books-page.mjs` from the `book-reader` package and shown in a frame. The two talk through the package's `host` module. The books' windows can't call MediaHub's own commands.
 - The folders are rescanned at the start and when the window is back in front, at most once a minute.
 
 ## Video Catalog/Player
@@ -99,13 +101,15 @@ Declarative, config-driven: `{id, name, scope (1 / N files), command, args-templ
 
 ## Tray / autostart
 
-`tauri-plugin-autostart` + tray (as in Book Reader: close hides to the tray, Quit in the menu). Toggles in Settings. VDesk and MDesk have a tray setting of their own and no autostart.
+`tauri-plugin-autostart` + tray (as in Book Reader: close hides to the tray, Quit in the menu). Toggles in MediaHub's System page. VDesk and MDesk have a tray setting of their own and no autostart.
 
 Each app runs once: a second start brings the first one's window to the front, and a start with `--quit` closes it.
 
 ## One app at a time
 
 One app at a time has a section's files: it keeps `vdesk.lock` or `mdesk.lock` beside them open, with its own name and path inside, and Windows lets go of it when the app ends, also after a crash. While another app has a section, its pages say which one, with a button that closes that app and opens the section here. It also opens by itself when the window comes to the front after that app was closed. The same goes for MediaHub and for the standalone apps.
+
+Books works the same way with `breader.lock`, which Book Reader keeps beside its settings. Book Reader started while MediaHub has the library asks whether to close MediaHub. A Book Reader from before the lock doesn't know it and must not run beside MediaHub's Books.
 
 An app that is closed while it writes tags or renames files finishes that first, out of sight.
 

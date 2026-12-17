@@ -1,7 +1,7 @@
 //! The app in the notification area: with the setting on, closing the window
 //! hides it behind a tray icon instead, and the app keeps running until Quit.
 
-use crate::window::LABEL;
+use crate::window;
 use media_core::busy;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -33,18 +33,19 @@ pub(crate) fn finish_writes(window: &Window) -> bool {
         return false;
     }
     let _ = window.hide();
-    let app = window.app_handle().clone();
+    window::closing();
+    let window = window.clone();
     tauri::async_runtime::spawn(async move {
         while busy::is_writing() {
             tokio::time::sleep(WRITES_CHECK).await;
         }
-        quit(&app);
+        let _ = window.close();
     });
     true
 }
 
 /// Takes the tray icon away: the window is on screen again.
-fn hide_icon(app: &AppHandle) {
+pub(crate) fn hide_icon(app: &AppHandle) {
     let _ = app.remove_tray_by_id(TRAY_ID);
 }
 
@@ -66,13 +67,13 @@ fn show_icon(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "show" => show_window(app),
+            "show" => window::show(app, None),
             "quit" => quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                show_window(tray.app_handle());
+                window::show(tray.app_handle(), None);
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -81,22 +82,19 @@ fn show_icon(app: &AppHandle) -> tauri::Result<()> {
     builder.build(app).map(|_| ())
 }
 
-/// Brings the window to the front, also from the tray.
-pub(crate) fn show_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(LABEL) {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
-    hide_icon(app);
+/// The window opened again after Quit: the tray setting holds for it.
+pub(crate) fn forget_quit() {
+    QUITTING.store(false, Ordering::Relaxed);
 }
 
-/// Closes the window for good; the app ends with it.
+/// Closes every window for good; the app ends with the last one.
 pub(crate) fn quit(app: &AppHandle) {
     QUITTING.store(true, Ordering::Relaxed);
-    if let Some(window) = app.get_webview_window(LABEL) {
-        let _ = window.close();
-    } else {
+    let windows = app.webview_windows();
+    if windows.is_empty() {
         app.exit(0);
+    }
+    for window in windows.values() {
+        let _ = window.close();
     }
 }

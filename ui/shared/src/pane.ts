@@ -46,6 +46,14 @@ export class NavPane {
     this.render()
   }
 
+  /** Gives a group other pages. */
+  setItems(id: string, items: NavItem[]): void {
+    const group = this.entries.find((entry) => entry.id === id)
+    if (!group || !('items' in group)) return
+    group.items = items
+    this.render()
+  }
+
   private render(): void {
     const content = this.entries.flatMap((entry) => ('items' in entry ? this.group(entry) : [this.item(entry)]))
     redraw(this.nav, content, (element) => element.dataset.nav ?? element.dataset.group)

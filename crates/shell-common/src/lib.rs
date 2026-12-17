@@ -13,8 +13,10 @@ pub mod standalone;
 mod tray;
 mod window;
 
+pub use window::{show, LABEL};
+
 use media_core::media::MediaType;
-use tauri::{AppHandle, Builder, Context, Manager, WindowEvent, Wry};
+use tauri::{AppHandle, Builder, Context, Manager, Window, WindowEvent, Wry};
 
 pub(crate) type CmdResult<T> = Result<T, String>;
 
@@ -48,11 +50,13 @@ macro_rules! section_commands {
 
 /// Runs an app that hosts the sections of `media_types`. `configure` adds what
 /// is the app's own; its plugins find the `Sections` in place. `tray_on` says
-/// whether closing the window hides it in the tray.
+/// whether closing the window hides it in the tray. `on_window_event` hears the
+/// windows' events, a close of the app's own window only when it does close.
 pub fn run(
     media_types: Vec<MediaType>,
     configure: impl FnOnce(Builder<Wry>) -> Builder<Wry>,
     tray_on: impl Fn(&AppHandle) -> bool + Send + Sync + 'static,
+    on_window_event: impl Fn(&Window, &WindowEvent) + Send + Sync + 'static,
     mut context: Context,
 ) {
     // A development build may run beside the installed app.
@@ -66,7 +70,7 @@ pub fn run(
             if args.iter().any(|arg| arg == QUIT) {
                 tray::quit(app);
             } else {
-                tray::show_window(app);
+                window::show(app, None);
             }
         }))
         .plugin(sections::init(media_types))
@@ -74,16 +78,19 @@ pub fn run(
         .plugin(tauri_plugin_dialog::init());
     configure(builder)
         .on_window_event(move |window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            if let (LABEL, WindowEvent::CloseRequested { api, .. }) = (window.label(), event) {
                 if tray::keep_open(window, tray_on(window.app_handle())) || tray::finish_writes(window) {
-                    api.prevent_close();
+                    return api.prevent_close();
                 }
+                window::closing();
             }
+            on_window_event(window, event);
         })
         .setup(|app| {
-            window::open(app.handle())?;
+            window::open(app.handle(), None)?;
             Ok(())
         })
-        .run(context)
-        .expect("error while running the app");
+        .build(context)
+        .expect("error while starting the app")
+        .run(window::on_run_event);
 }

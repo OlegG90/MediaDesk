@@ -13,6 +13,7 @@ pub fn run(media_type: MediaType, plugin: TauriPlugin<Wry>, context: Context) {
         vec![media_type],
         |builder| builder.plugin(plugin).invoke_handler(crate::section_commands![get_tray, set_tray]),
         move |app| get_tray(app.state(), media_type).unwrap_or(false),
+        |_, _| {},
         context,
     );
 }

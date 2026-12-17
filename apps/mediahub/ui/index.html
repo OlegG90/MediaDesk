@@ -11,9 +11,9 @@
       <main class="content">
         <div id="video"></div>
         <div id="music"></div>
-        <section id="books" class="page" hidden></section>
+        <div id="books"></div>
         <section id="app" class="page" hidden>
-          <h1>Settings</h1>
+          <h1>System</h1>
           <label class="card setting">
             <span class="card-text">Hide to tray on close</span>
             <input type="checkbox" id="set-tray" />
@@ -24,6 +24,7 @@
           </label>
           <h2>Book Reader</h2>
           <p id="breader-status" class="muted"></p>
+          <p class="muted">Another path applies after MediaHub is started again.</p>
           <p id="breader-error" class="error" hidden></p>
           <form id="breader-form" class="inline-form" autocomplete="off">
             <input type="text" id="breader-path" placeholder="Path to breader.exe (optional)" aria-label="Path to breader.exe" />
