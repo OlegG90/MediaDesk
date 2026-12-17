@@ -7,7 +7,7 @@ export default defineConfig({
     strictPort: true,
     // The Rust side (its target/ holds gigabytes of build output) isn't the
     // page: watching it slows the start down.
-    watch: { ignored: ['**/src-tauri/**'] },
+    watch: { ignored: ['**/src-tauri/**', '**/crates/**', '**/target/**'] },
   },
   // The app's one page.
   optimizeDeps: { entries: ['index.html'] },

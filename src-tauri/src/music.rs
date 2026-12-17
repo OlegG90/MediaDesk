@@ -1,6 +1,6 @@
 //! Music metadata through lofty: tags, tag editing, and template renames.
 
-use crate::library::Entry;
+use media_core::library::Entry;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 

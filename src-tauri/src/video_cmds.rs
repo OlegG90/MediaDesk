@@ -1,8 +1,8 @@
 //! Video operations: metadata and opening in a system app.
 
-use crate::library_cmds::Library;
 use crate::video::VideoInfo;
 use crate::CmdResult;
+use media_core::library::Library;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;

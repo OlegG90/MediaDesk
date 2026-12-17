@@ -1,7 +1,7 @@
 //! The app in the notification area: with the setting on, closing the window
 //! hides it behind a tray icon instead, and the app keeps running until Quit.
 
-use crate::store::Store;
+use media_core::store::Store;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};

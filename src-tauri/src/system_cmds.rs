@@ -1,7 +1,7 @@
 //! System settings and dialogs: the tray and autostart toggles, folder picking.
 
-use crate::store::Store;
 use crate::CmdResult;
+use media_core::store::Store;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt;

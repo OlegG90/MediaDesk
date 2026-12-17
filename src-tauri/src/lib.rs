@@ -1,21 +1,25 @@
-mod actions;
 mod actions_cmds;
 mod books;
 mod books_cmds;
-mod library;
 mod library_cmds;
-mod media;
 mod music;
 mod music_cmds;
-mod store;
 mod system_cmds;
 mod tray;
 mod video;
 mod video_cmds;
 
+use media_core::library::Library;
+use media_core::store::{self, Store};
+
+/// Names the settings file and the library cache.
+const APP_NAME: &str = "mediahub";
+
 pub(crate) type CmdResult<T> = Result<T, String>;
 
 pub fn run() {
+    let state_file = store::state_file(APP_NAME);
+    let cache_file = store::cache_dir(&state_file, APP_NAME).join("library.json");
     tauri::Builder::default()
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -23,10 +27,10 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(library_cmds::Library::load(&store::cache_dir(&store::state_file()).join("library.json")))
+        .manage(Library::load(cache_file))
         .manage(video_cmds::VideoInfoCache::default())
         .manage(music_cmds::MusicInfoCache::default())
-        .manage(store::Store::load(&store::state_file()))
+        .manage(Store::load(state_file))
         .invoke_handler(tauri::generate_handler![
             library_cmds::sources,
             library_cmds::add_source,

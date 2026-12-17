@@ -1,10 +1,10 @@
 //! Commands for custom actions: list, add, remove, and run.
 
-use crate::actions::Action;
-use crate::library_cmds::Library;
-use crate::media::MediaType;
-use crate::store::{self, Store};
 use crate::CmdResult;
+use media_core::actions::Action;
+use media_core::library::Library;
+use media_core::media::MediaType;
+use media_core::store::{self, Store};
 use tauri::State;
 
 /// The actions for one media type, in the order they were added.
@@ -40,5 +40,5 @@ pub(crate) fn run_action(store: State<Store>, library: State<Library>, id: Strin
     let action = store.read(|s| s.actions.iter().find(|a| a.id == id).cloned());
     let Some(action) = action else { return Err("the action is gone".into()) };
     let path = library.resolve(&key)?;
-    crate::actions::run(&action, &path)
+    media_core::actions::run(&action, &path)
 }

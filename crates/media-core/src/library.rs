@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// A folder the library watches, local or on the network (UNC).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -211,6 +212,54 @@ impl Cache {
     /// The entry for `key`, if the last scan found it.
     pub fn resolve(&self, key: &str) -> Option<&Entry> {
         self.entries.values().flatten().find(|e| e.key == key)
+    }
+}
+
+/// The library in use: the cache behind a lock, and the file it is kept in.
+pub struct Library {
+    cache: Mutex<Cache>,
+    path: PathBuf,
+}
+
+impl Library {
+    pub fn load(path: PathBuf) -> Self {
+        Library { cache: Mutex::new(Cache::load(&path)), path }
+    }
+
+    /// Saves the cache. A failure is ignored: the next scan rebuilds it.
+    pub fn save(&self) {
+        let _ = self.cache.lock().unwrap().save(&self.path);
+    }
+
+    /// Resolves a file key back to its path, or fails when the key is unknown.
+    pub fn resolve(&self, key: &str) -> Result<PathBuf, String> {
+        let cache = self.cache.lock().unwrap();
+        cache.resolve(key).map(|e| e.path.clone()).ok_or_else(|| "the file is gone".into())
+    }
+
+    /// The full entries of one media type, with their paths.
+    pub fn entries_of(&self, media_type: MediaType) -> Vec<Entry> {
+        self.collect(media_type, Entry::clone)
+    }
+
+    /// The files of one media type as the window sees them, sorted by name.
+    pub fn entries(&self, media_type: MediaType) -> Vec<EntryInfo> {
+        let mut out = self.collect(media_type, Entry::info);
+        out.sort_by_key(|e| e.name.to_lowercase());
+        out
+    }
+
+    fn collect<T>(&self, media_type: MediaType, f: impl Fn(&Entry) -> T) -> Vec<T> {
+        let cache = self.cache.lock().unwrap();
+        cache.entries.values().flatten().filter(|e| e.media_type == media_type).map(f).collect()
+    }
+
+    pub(crate) fn apply(&self, source_id: &str, status: Status, entries: Vec<Entry>) {
+        self.cache.lock().unwrap().apply(source_id, status, entries);
+    }
+
+    pub(crate) fn remove(&self, source_id: &str) {
+        self.cache.lock().unwrap().remove(source_id);
     }
 }
 

@@ -1,9 +1,9 @@
 //! Music operations: tag metadata and template renames.
 
-use crate::library_cmds::Library;
-use crate::media::MediaType;
 use crate::music::{MusicInfo, RenameItem, TagEdit};
 use crate::CmdResult;
+use media_core::library::Library;
+use media_core::media::MediaType;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;

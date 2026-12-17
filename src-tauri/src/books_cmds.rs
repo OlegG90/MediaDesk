@@ -1,8 +1,8 @@
 //! Commands for the Books section: detect Book Reader and open books in it.
 
-use crate::library_cmds::Library;
-use crate::store::Store;
 use crate::CmdResult;
+use media_core::library::Library;
+use media_core::store::Store;
 use serde::Serialize;
 use tauri::State;
 

@@ -7,83 +7,82 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const FILE_NAME: &str = "mediahub.json";
-const APP_DIR: &str = "mediahub";
-
 /// The persisted settings, kept behind a lock so commands can read and update
 /// them from any thread.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Inner {
+pub struct Settings {
     #[serde(default)]
-    pub(crate) sources: Vec<Source>,
+    pub sources: Vec<Source>,
     #[serde(default)]
-    pub(crate) actions: Vec<Action>,
+    pub actions: Vec<Action>,
     #[serde(default)]
-    pub(crate) tray: bool,
+    pub tray: bool,
     #[serde(default)]
-    pub(crate) breader_path: Option<String>,
+    pub breader_path: Option<String>,
 }
 
-pub(crate) struct Store {
-    inner: Mutex<Inner>,
+pub struct Store {
+    inner: Mutex<Settings>,
+    path: PathBuf,
 }
 
 impl Store {
-    pub(crate) fn load(path: &Path) -> Self {
-        let inner = std::fs::read(path)
+    pub fn load(path: PathBuf) -> Self {
+        let inner = std::fs::read(&path)
             .ok()
-            .and_then(|bytes| serde_json::from_slice::<Inner>(&bytes).ok())
+            .and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok())
             .unwrap_or_default();
-        Store { inner: Mutex::new(inner) }
+        Store { inner: Mutex::new(inner), path }
     }
 
-    pub(crate) fn read<R>(&self, f: impl FnOnce(&Inner) -> R) -> R {
+    pub fn read<R>(&self, f: impl FnOnce(&Settings) -> R) -> R {
         f(&self.inner.lock().unwrap())
     }
 
-    pub(crate) fn update<R>(&self, f: impl FnOnce(&mut Inner) -> R) -> R {
+    pub fn update<R>(&self, f: impl FnOnce(&mut Settings) -> R) -> R {
         f(&mut self.inner.lock().unwrap())
     }
 
-    pub(crate) fn save_to(&self, path: &Path) -> io::Result<()> {
-        let guard = self.inner.lock().unwrap();
-        let bytes = serde_json::to_vec_pretty(&*guard).map_err(io::Error::other)?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        write_atomically(path, &bytes)
+    /// Saves to the file it was loaded from, mapping the I/O error to a sentence.
+    pub fn save(&self) -> Result<(), String> {
+        self.write().map_err(|e| e.to_string())
     }
 
-    /// Saves to the state file, mapping the I/O error to a sentence.
-    pub(crate) fn save(&self) -> Result<(), String> {
-        self.save_to(&state_file()).map_err(|e| e.to_string())
+    fn write(&self) -> io::Result<()> {
+        let guard = self.inner.lock().unwrap();
+        let bytes = serde_json::to_vec_pretty(&*guard).map_err(io::Error::other)?;
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        write_atomically(&self.path, &bytes)
     }
 }
 
 /// The next `"<prefix>-N"` id after the largest N among the given ids.
-pub(crate) fn next_id<'a>(ids: impl Iterator<Item = &'a str>, prefix: &str) -> String {
+pub fn next_id<'a>(ids: impl Iterator<Item = &'a str>, prefix: &str) -> String {
     let needle = format!("{prefix}-");
     let max = ids.filter_map(|id| id.strip_prefix(&needle)?.parse::<usize>().ok()).max().unwrap_or(0);
     format!("{needle}{}", max + 1)
 }
 
-/// Where the settings file lives: next to the exe when that folder is writable
-/// (portable mode), otherwise `%APPDATA%\mediahub`.
-pub(crate) fn state_file() -> PathBuf {
+/// Where the settings file of `app` lives: `<app>.json` next to the exe when
+/// that folder is writable (portable mode), otherwise in `%APPDATA%\<app>`.
+pub fn state_file(app: &str) -> PathBuf {
+    let file_name = format!("{app}.json");
     let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let app_data = std::env::var_os("APPDATA").map(PathBuf::from);
     match (exe, app_data) {
-        (Some(dir), _) if is_writable(&dir) => dir.join(FILE_NAME),
-        (_, Some(app_data)) => app_data.join(APP_DIR).join(FILE_NAME),
-        (Some(dir), None) => dir.join(FILE_NAME),
-        (None, None) => PathBuf::from(FILE_NAME),
+        (Some(dir), _) if is_writable(&dir, app) => dir.join(file_name),
+        (_, Some(app_data)) => app_data.join(app).join(file_name),
+        (Some(dir), None) => dir.join(file_name),
+        (None, None) => PathBuf::from(file_name),
     }
 }
 
-/// The library cache lives next to the state file, in `mediahub-cache`.
-pub(crate) fn cache_dir(state: &Path) -> PathBuf {
-    state.parent().unwrap_or(Path::new(".")).join("mediahub-cache")
+/// The library cache of `app` lives next to its state file, in `<app>-cache`.
+pub fn cache_dir(state: &Path, app: &str) -> PathBuf {
+    state.parent().unwrap_or(Path::new(".")).join(format!("{app}-cache"))
 }
 
 /// Writes `bytes` to `path` through a temp file, so a crash never leaves a
@@ -94,8 +93,8 @@ pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-fn is_writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(".mediahub-probe-{}", std::process::id()));
+fn is_writable(dir: &Path, app: &str) -> bool {
+    let probe = dir.join(format!(".{app}-probe-{}", std::process::id()));
     match std::fs::File::create(&probe) {
         Ok(_) => {
             let _ = std::fs::remove_file(&probe);
@@ -115,7 +114,7 @@ mod tests {
     fn store_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mediahub.json");
-        let store = Store::load(&path);
+        let store = Store::load(path.clone());
         store.update(|s| {
             s.sources.push(Source {
                 id: "s1".into(),
@@ -124,8 +123,8 @@ mod tests {
                 status: Status::unknown(),
             })
         });
-        store.save_to(&path).unwrap();
-        let loaded = Store::load(&path);
+        store.save().unwrap();
+        let loaded = Store::load(path.clone());
         assert_eq!(loaded.read(|s| s.sources.len()), 1);
     }
 
