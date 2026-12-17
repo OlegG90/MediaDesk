@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/media-core", "src-tauri"]
+members = ["crates/*", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,8 +11,13 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 media-core = { path = "crates/media-core" }
+plugin-music = { path = "crates/plugin-music" }
+plugin-video = { path = "crates/plugin-video" }
+shell-common = { path = "crates/shell-common" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri = "2"
+tauri-plugin-opener = "2"
 tempfile = "3"
 tokio = { version = "1", features = ["time"] }
 

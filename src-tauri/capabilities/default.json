@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Permissions for the MediaHub window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "video:default", "music:default"]
 }

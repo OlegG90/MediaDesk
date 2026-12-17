@@ -1,0 +1,9 @@
+[default]
+description = "Every command of the Music section"
+permissions = [
+  "allow-music-info",
+  "allow-set-tags",
+  "allow-rename-preview",
+  "allow-rename-apply",
+  "allow-open-file",
+]

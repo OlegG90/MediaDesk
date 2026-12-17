@@ -1,7 +1,7 @@
 //! The app in the notification area: with the setting on, closing the window
 //! hides it behind a tray icon instead, and the app keeps running until Quit.
 
-use media_core::store::Store;
+use crate::window::LABEL;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -12,14 +12,10 @@ const TRAY_ID: &str = "main";
 /// Set by the tray's Quit: from then on the window closes like any other.
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
-/// Hides the window in the tray when it is asked to close and the setting is
-/// on; false when the window should close as usual.
-pub(crate) fn keep_open(window: &Window) -> bool {
-    if QUITTING.load(Ordering::Relaxed) {
-        return false;
-    }
-    let on = window.app_handle().state::<Store>().read(|s| s.tray);
-    if !on || window.hide().is_err() {
+/// Hides the window in the tray when it is asked to close and the tray setting
+/// is `on`; false when the window should close as usual.
+pub fn keep_open(window: &Window, on: bool) -> bool {
+    if QUITTING.load(Ordering::Relaxed) || !on || window.hide().is_err() {
         return false;
     }
     // Without an icon the window could never come back: then it closes after all.
@@ -27,7 +23,7 @@ pub(crate) fn keep_open(window: &Window) -> bool {
 }
 
 /// Takes the tray icon away: the window is on screen again.
-pub(crate) fn hide_icon(app: &AppHandle) {
+fn hide_icon(app: &AppHandle) {
     let _ = app.remove_tray_by_id(TRAY_ID);
 }
 
@@ -36,15 +32,16 @@ fn show_icon(app: &AppHandle) -> tauri::Result<()> {
     if app.tray_by_id(TRAY_ID).is_some() {
         return Ok(());
     }
+    let name = &app.package_info().name;
     let menu = Menu::with_items(
         app,
         &[
-            &MenuItem::with_id(app, "show", "Show MediaHub", true, None::<&str>)?,
+            &MenuItem::with_id(app, "show", format!("Show {name}"), true, None::<&str>)?,
             &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
         ],
     )?;
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("MediaHub")
+        .tooltip(name)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -65,7 +62,7 @@ fn show_icon(app: &AppHandle) -> tauri::Result<()> {
 
 /// Brings the hidden window back.
 fn show_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -76,7 +73,7 @@ fn show_window(app: &AppHandle) {
 /// Closes the window for good; the app ends with it.
 fn quit(app: &AppHandle) {
     QUITTING.store(true, Ordering::Relaxed);
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.close();
     } else {
         app.exit(0);

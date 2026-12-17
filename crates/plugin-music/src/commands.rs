@@ -1,4 +1,4 @@
-//! Music operations: tag metadata and template renames.
+//! Music operations: tag metadata, template renames and opening in a system app.
 
 use crate::music::{MusicInfo, RenameItem, TagEdit};
 use crate::CmdResult;
@@ -7,7 +7,8 @@ use media_core::media::MediaType;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
 use tokio::time::timeout;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -61,14 +62,13 @@ pub(crate) async fn set_tags(
     }
 }
 
-/// The renames a template would make for one media type's files.
+/// The renames a template would make for the library's music files.
 #[tauri::command(async)]
 pub(crate) async fn rename_preview(
     library: State<'_, Library>,
-    media_type: MediaType,
     template: String,
 ) -> CmdResult<Vec<RenameItem>> {
-    let entries = library.entries_of(media_type);
+    let entries = library.entries_of(MediaType::Music);
     let handle = tauri::async_runtime::spawn_blocking(move || {
         let mut items = Vec::new();
         for entry in entries {
@@ -89,14 +89,20 @@ pub(crate) async fn rename_preview(
 #[tauri::command(async)]
 pub(crate) async fn rename_apply(
     library: State<'_, Library>,
-    media_type: MediaType,
     template: String,
 ) -> CmdResult<Vec<String>> {
-    let entries = library.entries_of(media_type);
+    let entries = library.entries_of(MediaType::Music);
     let handle = tauri::async_runtime::spawn_blocking(move || crate::music::apply_renames(&entries, &template));
     match timeout(BULK_TIMEOUT, handle).await {
         Ok(Ok(result)) => result,
         Ok(Err(_)) => Err("the rename crashed".into()),
         Err(_) => Err("the rename timed out".into()),
     }
+}
+
+/// Opens the file with its default system app.
+#[tauri::command]
+pub(crate) fn open_file(app: AppHandle, library: State<Library>, key: String) -> CmdResult<()> {
+    let path = library.resolve(&key)?;
+    app.opener().open_path(path.to_string_lossy().into_owned(), None::<&str>).map_err(|e| e.to_string())
 }

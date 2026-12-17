@@ -1,0 +1,6 @@
+[default]
+description = "Every command of the Video section"
+permissions = [
+  "allow-video-info",
+  "allow-open-file",
+]

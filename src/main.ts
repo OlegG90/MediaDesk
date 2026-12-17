@@ -478,7 +478,7 @@ async function showVideoDetail(entry: Entry): Promise<void> {
   videoDetailRows.textContent = ''
   videoDetailStreams.textContent = ''
   try {
-    const info = await invoke<VideoInfo>('video_info', { key: entry.key })
+    const info = await invoke<VideoInfo>('plugin:video|video_info', { key: entry.key })
     const rows: [string, string][] = []
     if (info.container) rows.push(['Container', info.container])
     if (info.durationSecs != null) rows.push(['Duration', formatDuration(info.durationSecs)])
@@ -530,7 +530,7 @@ async function showMusicDetail(entry: Entry): Promise<void> {
   musicDetailRows.textContent = ''
   musicDetailLyrics.textContent = ''
   try {
-    const info = await invoke<MusicInfo>('music_info', { key: entry.key })
+    const info = await invoke<MusicInfo>('plugin:music|music_info', { key: entry.key })
     const rows: [string, string][] = []
     if (info.title) rows.push(['Title', info.title])
     if (info.artist) rows.push(['Artist', info.artist])
@@ -556,7 +556,7 @@ async function openTagEdit(entry: Entry): Promise<void> {
   musicEntry = entry
   tagEditTitle.textContent = entry.name
   try {
-    const info = await invoke<MusicInfo>('music_info', { key: entry.key })
+    const info = await invoke<MusicInfo>('plugin:music|music_info', { key: entry.key })
     meTitle.value = info.title ?? ''
     meArtist.value = info.artist ?? ''
     meAlbum.value = info.album ?? ''
@@ -578,7 +578,7 @@ async function saveTags(): Promise<void> {
   if (meTrack.value !== '' && Number.isInteger(track) && track >= 0) edit.track = track
   if (meLyrics.value.trim()) edit.lyrics = meLyrics.value.trim()
   try {
-    await invoke('set_tags', { key: musicEntry.key, edit })
+    await invoke('plugin:music|set_tags', { key: musicEntry.key, edit })
     tagEdit.hidden = true
     if (!musicDetail.hidden) void showMusicDetail(musicEntry)
   } catch (error) {
@@ -590,7 +590,7 @@ async function previewRename(): Promise<void> {
   const template = renameTemplate.value.trim()
   if (!template) return
   try {
-    const items = await invoke<RenameItem[]>('rename_preview', { mediaType: splitNav(nav)!.media, template })
+    const items = await invoke<RenameItem[]>('plugin:music|rename_preview', { template })
     renameList.textContent = ''
     for (const item of items) {
       const li = document.createElement('li')
@@ -607,7 +607,7 @@ async function applyRename(): Promise<void> {
   const template = renameTemplate.value.trim()
   if (!template) return
   try {
-    const notes = await invoke<string[]>('rename_apply', { mediaType: splitNav(nav)!.media, template })
+    const notes = await invoke<string[]>('plugin:music|rename_apply', { template })
     await rescan()
     renameList.textContent = ''
     renameApplyBtn.hidden = true
@@ -634,8 +634,9 @@ async function openBook(entry: Entry): Promise<void> {
 }
 
 async function openEntryInDefault(entry: Entry): Promise<void> {
-  if (splitNav(nav)!.media === 'books') await invoke('open_book', { key: entry.key })
-  else await invoke('open_file', { key: entry.key })
+  const media = splitNav(nav)!.media
+  if (media === 'books') await invoke('open_book', { key: entry.key })
+  else await invoke(`plugin:${media}|open_file`, { key: entry.key })
 }
 
 async function loadBreader(): Promise<void> {
@@ -734,7 +735,7 @@ setAutostartEl.addEventListener('change', () => {
 })
 
 videoOpen.addEventListener('click', () => {
-  if (openEntry) invoke('open_file', { key: openEntry.key }).catch(console.error)
+  if (openEntry) openEntryInDefault(openEntry).catch(console.error)
 })
 
 videoClose.addEventListener('click', () => hideVideoDetail())

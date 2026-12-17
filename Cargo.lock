@@ -1957,18 +1957,16 @@ dependencies = [
 name = "mediahub"
 version = "0.1.0"
 dependencies = [
- "lofty",
  "media-core",
+ "plugin-music",
+ "plugin-video",
  "serde",
- "serde_json",
  "sha2 0.10.9",
+ "shell-common",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
  "tempfile",
- "tokio",
 ]
 
 [[package]]
@@ -2565,6 +2563,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-music"
+version = "0.1.0"
+dependencies = [
+ "lofty",
+ "media-core",
+ "serde",
+ "tauri",
+ "tauri-plugin",
+ "tauri-plugin-opener",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "plugin-video"
+version = "0.1.0"
+dependencies = [
+ "media-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "tauri-plugin-opener",
+ "tokio",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3037,6 +3062,15 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.2",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "shell-common"
+version = "0.1.0"
+dependencies = [
+ "tauri",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
 ]
 
 [[package]]
