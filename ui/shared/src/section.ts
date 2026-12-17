@@ -9,7 +9,7 @@ import { buildItems, type Item } from './library'
 import { FileList, type Nouns } from './list'
 import type { NavItem } from './pane'
 import { SectionSettings } from './settings'
-import type { Entry, MediaType, Source } from './types'
+import type { AskedFile, Entry, MediaType, Source } from './types'
 
 export type Page = 'library' | 'catalogs' | 'settings'
 
@@ -45,6 +45,8 @@ export interface SectionView {
   rescan(): void
   show(page: Page): void
   hide(): void
+  /** Shows one file on the library page, with its details, or says why it can't. */
+  showFile(file: AskedFile): void
   /** Reads the file's details again if they are open, for a section that changed it. */
   reloadDetails(entry: Entry): void
 }
@@ -98,6 +100,16 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
   libraryView.append(list.element, details.element)
   const settings = new SectionSettings(find(container, '.common'), media)
 
+  /** A file to show as soon as the list has it. */
+  let wanted: string | null = null
+  function showWanted(): void {
+    const item = items.find(({ entry }) => entry.key === wanted)
+    if (!item) return
+    wanted = null
+    list.reveal(item)
+    showDetails(item)
+  }
+
   let shownSources = ''
   let shownEntries = ''
   let latest = 0
@@ -111,12 +123,14 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
     // A later read overtook this one.
     if (turn !== latest) return
     const [sourcesNow, entriesNow] = [JSON.stringify(sources), JSON.stringify(entries)]
-    if (sourcesNow === shownSources && entriesNow === shownEntries) return
-    shownSources = sourcesNow
-    shownEntries = entriesNow
-    items = buildItems(entries, sources)
-    list.update(items, sources)
-    details.update(items)
+    if (sourcesNow !== shownSources || entriesNow !== shownEntries) {
+      shownSources = sourcesNow
+      shownEntries = entriesNow
+      items = buildItems(entries, sources)
+      list.update(items, sources)
+      details.update(items)
+    }
+    showWanted()
   }
   const refreshNow = (): void => void refresh().catch(console.error)
   const rescan = (): void => void invoke('rescan', { mediaType: media }).catch(console.error)
@@ -172,11 +186,26 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
     },
     show(shown) {
       page = shown
+      wanted = null
       container.hidden = false
       showPage()
     },
     hide() {
       container.hidden = true
+    },
+    showFile(file) {
+      if (file.found === 'listed') {
+        wanted = file.key
+        refreshNow()
+        return
+      }
+      list.notFound(file, async (path) => {
+        const { id } = await invoke<Source>('add_source', { mediaType: media, path })
+        wanted = `${id}:${file.name}`
+        await refresh()
+        // Not there after all: it mustn't turn up later out of the blue.
+        wanted = null
+      })
     },
     reloadDetails({ key }) {
       const item = items.find(({ entry }) => entry.key === key)

@@ -6,6 +6,7 @@ pub mod actions;
 pub mod busy;
 pub mod codecs;
 pub mod library;
+pub mod listing;
 pub mod lock;
 pub mod media;
 pub mod scanner;

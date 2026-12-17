@@ -105,6 +105,16 @@ Declarative, config-driven: `{id, name, scope (1 / N files), command, args-templ
 
 Each app runs once: a second start brings the first one's window to the front, and a start with `--quit` closes it.
 
+## Command line
+
+VDesk and MDesk take:
+
+- `<file>` — shows the file on the library page: its folder opens and its details are shown. A second start hands the file to the running app. A file newer than the last scan is found too, by scanning its folder again. A file in none of the section's folders gets a notice with a button that adds its folder; a hidden file that the list leaves out, or one in a folder that doesn't answer, gets a notice that says so.
+- `--print-library [--json]` — prints the library as last scanned, also while another app has the section. As text it is the path of every media file, one per line. As JSON it is `{folders: [{path, state, reason}], files: [{path, kind, codec, size, modified, available}]}`; `kind` is `media`, `audio`, `subtitles` or `other`, `modified` is in ms since the Unix epoch, and `available` is false for the files of a folder that was offline at the last scan.
+- `--quit`, `--help` and `--version`.
+
+The release exe has no console of its own: it prints into the console it was started from, or into a pipe or a file. Started from Explorer or a shortcut, it shows the text in a message box instead. Bad arguments end with code 2, and a missing file or library with code 1; PowerShell and cmd wait for the exit code only when the output is redirected.
+
 ## One app at a time
 
 One app at a time has a section's files: it keeps `vdesk.lock` or `mdesk.lock` beside them open, with its own name and path inside, and Windows lets go of it when the app ends, also after a crash. While another app has a section, its pages say which one, with a button that closes that app and opens the section here. It also opens by itself when the window comes to the front after that app was closed. The same goes for MediaHub and for the standalone apps.

@@ -6,7 +6,7 @@ use crate::media::MediaType;
 use crate::section::Section;
 use crate::store;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
@@ -71,6 +71,89 @@ pub async fn rescan(section: &Section) -> Result<(), String> {
     store.save()?;
     library.save();
     Ok(())
+}
+
+/// Where a file is as the section sees it.
+#[derive(Debug, PartialEq)]
+pub enum Found {
+    /// In the library, under this key.
+    Listed(String),
+    /// In one of the section's folders, but not among the files it lists: hidden ones are left out.
+    Unlisted,
+    /// In none of the section's folders.
+    Elsewhere,
+    /// Can't be told: a folder it may be in didn't answer.
+    Unknown,
+}
+
+/// Looks for the file at `path` in the section. A file newer than the last scan
+/// is found too: its folder is then scanned again.
+pub async fn find(section: &Section, path: &Path) -> Found {
+    let Section { store, library, media_type } = section;
+    if let Some(key) = library.key_of(path) {
+        return Found::Listed(key);
+    }
+    let Some(file) = canonical(path.to_path_buf()).await else { return Found::Unknown };
+    let Ok(file) = file else { return Found::Elsewhere };
+    // The same folder can go by several names: a mapped drive, a share, a link.
+    // Each source answers on its own, so a dead share holds up only itself.
+    let mut roots = JoinSet::new();
+    for source in store.read(|s| s.sources.clone()) {
+        roots.spawn(async move { (canonical(source.path.clone()).await, source) });
+    }
+    let (mut places, mut silent) = (Vec::new(), false);
+    while let Some(Ok((root, source))) = roots.join_next().await {
+        match root {
+            None => silent = true,
+            Some(Ok(root)) => {
+                if let Ok(inside) = file.strip_prefix(root) {
+                    let path = source.path.join(inside);
+                    places.push((source, path));
+                }
+            }
+            Some(Err(_)) => {}
+        }
+    }
+    if let Some(key) = places.iter().find_map(|(_, path)| library.key_of(path)) {
+        return Found::Listed(key);
+    }
+    // A file newer than the last scan.
+    let mut found = None;
+    for (source, path) in &places {
+        let (status, entries) = scan_with_timeout(source.clone(), *media_type).await;
+        silent |= status.state == State::Unavailable;
+        record(section, source, status, entries);
+        found = library.key_of(path);
+        if found.is_some() {
+            break;
+        }
+    }
+    if !places.is_empty() {
+        let _ = store.save();
+        library.save();
+    }
+    match (found, silent, places.is_empty()) {
+        (Some(key), ..) => Found::Listed(key),
+        (None, true, _) => Found::Unknown,
+        (None, false, true) => Found::Elsewhere,
+        (None, false, false) => Found::Unlisted,
+    }
+}
+
+/// The path with links and `..` resolved; `None` when it didn't answer in time.
+pub async fn canonical(path: PathBuf) -> Option<std::io::Result<PathBuf>> {
+    let resolved = tokio::task::spawn_blocking(move || path.canonicalize());
+    timeout(SCAN_TIMEOUT, resolved).await.ok()?.ok()
+}
+
+/// The path as people write it: without the `\\?\` that `canonical` puts in front.
+pub fn plain(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match (text.strip_prefix(r"\\?\UNC\"), text.strip_prefix(r"\\?\")) {
+        (Some(share), _) => format!(r"\\{share}").into(),
+        (None, Some(local)) => local.into(),
+        (None, None) => path.to_path_buf(),
+    }
 }
 
 /// Retries offline sources with backoff, forever, so a network share that comes
@@ -199,6 +282,35 @@ mod tests {
 
         record(&section, &old, Status::unavailable("gone"), Vec::new());
         assert_eq!(section.store.read(|s| s.sources[0].status.clone()), Status::available());
+    }
+
+    #[test]
+    fn plain_paths_lose_the_long_path_prefix() {
+        assert_eq!(plain(Path::new(r"\\?\C:\Films")), Path::new(r"C:\Films"));
+        assert_eq!(plain(Path::new(r"\\?\UNC\nas\films")), Path::new(r"\\nas\films"));
+        assert_eq!(plain(Path::new(r"D:\x")), Path::new(r"D:\x"));
+    }
+
+    #[tokio::test]
+    async fn finds_a_file_by_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("Films");
+        std::fs::create_dir_all(films.join("new")).unwrap();
+        std::fs::write(films.join("a.mkv"), b"a").unwrap();
+        let section = Section::load(MediaType::Video, &dir.path().join("vdesk.json"));
+        add_source(&section, films.clone()).await.unwrap();
+        let listed = |key: &str| Found::Listed(key.into());
+
+        assert_eq!(find(&section, &films.join("a.mkv")).await, listed("source-1:a.mkv"));
+        assert_eq!(find(&section, &films.join("new").join("..").join("a.mkv")).await, listed("source-1:a.mkv"));
+        // Newer than the scan.
+        std::fs::write(films.join("new").join("b.mkv"), b"b").unwrap();
+        assert_eq!(find(&section, &films.join("new").join("b.mkv")).await, listed("source-1:new/b.mkv"));
+
+        std::fs::write(films.join(".hidden"), b"").unwrap();
+        assert_eq!(find(&section, &films.join(".hidden")).await, Found::Unlisted);
+        std::fs::write(dir.path().join("c.mkv"), b"c").unwrap();
+        assert_eq!(find(&section, &dir.path().join("c.mkv")).await, Found::Elsewhere);
     }
 
     /// The library and settings survive a reload after a source is added,

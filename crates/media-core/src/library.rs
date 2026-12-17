@@ -38,9 +38,13 @@ impl Source {
 
     /// Whether this is the folder at `path`; Windows ignores the case.
     pub(crate) fn is_at(&self, path: &Path) -> bool {
-        let lower = |path: &Path| path.to_string_lossy().to_lowercase();
         lower(&self.path) == lower(path)
     }
+}
+
+/// The path in small letters, for Windows, which doesn't tell them apart.
+fn lower(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase()
 }
 
 fn is_network(path: &Path) -> bool {
@@ -342,8 +346,13 @@ impl Cache {
         self.statuses.get(&entry.source_id).is_some_and(|status| status.state == State::Available)
     }
 
-    /// The entry's codec, if the file was read since it last changed.
-    fn codec(&self, entry: &Entry) -> Option<&CodecRecord> {
+    /// The entry's codec, when it is known and there is one.
+    pub(crate) fn codec(&self, entry: &Entry) -> Option<String> {
+        self.codec_record(entry)?.codec.clone()
+    }
+
+    /// What was read of the entry's codec, if that was since the file last changed.
+    fn codec_record(&self, entry: &Entry) -> Option<&CodecRecord> {
         self.codecs.get(&entry.key).filter(|record| record.fits(entry))
     }
 
@@ -411,6 +420,12 @@ impl Library {
         self.cache.lock().unwrap().resolve(key).cloned().ok_or_else(|| "the file is gone".into())
     }
 
+    /// The key of the file at `path`, if the last scan found it there.
+    pub(crate) fn key_of(&self, path: &Path) -> Option<String> {
+        let path = lower(path);
+        self.collect(|_, entry| (lower(&entry.path) == path).then(|| entry.key.clone())).pop()
+    }
+
     /// Resolves a file key back to its path, or fails when the key is unknown.
     pub fn resolve(&self, key: &str) -> Result<PathBuf, String> {
         self.entry(key).map(|e| e.path)
@@ -427,7 +442,7 @@ impl Library {
     /// The files as the window sees them.
     pub fn entries(&self) -> Vec<EntryInfo> {
         self.collect(|cache, entry| {
-            Some(entry.info(cache.codec(entry).and_then(|record| record.codec.clone())))
+            Some(entry.info(cache.codec(entry)))
         })
     }
 
@@ -435,7 +450,7 @@ impl Library {
     pub(crate) fn without_codec(&self) -> Vec<Entry> {
         self.collect(|cache, entry| {
             let has_codec = matches!(entry.kind, FileKind::Media | FileKind::Audio);
-            (has_codec && cache.is_within_reach(entry) && cache.codec(entry).is_none()).then(|| entry.clone())
+            (has_codec && cache.is_within_reach(entry) && cache.codec_record(entry).is_none()).then(|| entry.clone())
         })
     }
 
@@ -543,7 +558,7 @@ mod tests {
         assert!(cache.set_codec(&entry("b.mp4", "s10"), None));
 
         assert!(!cache.apply("s1", Status::available(), vec![file.clone()]));
-        assert_eq!(cache.codec(&file).and_then(|r| r.codec.as_deref()), Some("h264"));
+        assert_eq!(cache.codec(&file).as_deref(), Some("h264"));
         cache.apply("s1", Status::unavailable("gone"), vec![]);
         assert!(cache.codec(&file).is_some());
 

@@ -26,7 +26,7 @@
     "@mediahub/ui-shared": "*",
     "@mediahub/ui-video": "*",
     "@tauri-apps/api": "^2.11.1",
-    "book-reader": "git+https://github.com/OlegG90/book-reader.git#d9fcd4939534107cdda2aa718f8abdeb7fc6cc33"
+    "book-reader": "git+https://github.com/OlegG90/book-reader.git#6aef6a1d4e7afe58d5895b0b1ad887360b00d4b0"
   },
   "engines": {
     "node": "^24.15.0 || >=26.0.0"

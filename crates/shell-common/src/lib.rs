@@ -3,6 +3,9 @@
 //! The app's name comes from `productName` in its Tauri config.
 
 pub mod actions_cmds;
+pub mod asked;
+mod cli;
+mod console;
 pub mod dialogs;
 pub mod library_cmds;
 pub mod open_with;
@@ -66,10 +69,11 @@ pub fn run(
     let builder = Builder::default()
         // First of the plugins: a second start ends here, and the first one
         // shows its window or quits.
-        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if args.iter().any(|arg| arg == QUIT) {
                 tray::quit(app);
             } else {
+                asked::again(app, args, &cwd);
                 window::show(app, None);
             }
         }))

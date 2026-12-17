@@ -17,7 +17,7 @@ import {
   type SortKey,
 } from './library'
 import { addFolder, rescan } from './sources'
-import type { FileKind, MediaType, Source } from './types'
+import type { AskedFile, FileKind, MediaType, Source } from './types'
 
 type Layout = 'list' | 'icons'
 
@@ -85,6 +85,8 @@ export class FileList {
   private readonly addButton = button('add-folder primary', ['Add folder…'], () => {
     void this.run(() => addFolder(this.options.media, this.addButton))
   })
+  /** About a file that isn't in the library. */
+  private readonly offer = el('div')
   private readonly notices = el('div')
   private readonly list = el('ul')
   private readonly empty = el('div', 'empty muted')
@@ -138,6 +140,7 @@ export class FileList {
     this.element.append(
       this.head,
       this.error,
+      this.offer,
       el('div', 'toolbar', this.search, this.filterButton, this.sortButton, this.layoutButton),
       this.notices,
       this.list,
@@ -163,8 +166,37 @@ export class FileList {
     this.filter = undefined
     this.search.value = ''
     this.error.hidden = true
+    this.offer.replaceChildren()
     this.render()
     this.element.scrollTop = 0
+  }
+
+  /** Goes to the folder the file is in, and scrolls to the file. */
+  reveal({ entry, source, dirs }: Item): void {
+    this.open(source)
+    this.at = [...dirs]
+    this.render()
+    this.list.querySelector(`[data-key="${CSS.escape(entry.key)}"]`)?.scrollIntoView({ block: 'center' })
+  }
+
+  /** Says why a file isn't in the list, and offers to add its folder if that would help. */
+  notFound(file: Exclude<AskedFile, { found: 'listed' }>, add: (folder: string) => Promise<void>): void {
+    const why = {
+      elsewhere: ` is not in the folders of your ${this.options.nouns.many}.`,
+      unlisted: ' is in your folders, but the list leaves it out: hidden files are not listed.',
+      unknown: " can't be looked for now: some of your folders didn't answer.",
+    }[file.found]
+    const notice = el('div', 'notice', icon('warning'), el('span', 'grow', el('b', '', file.name), why))
+    notice.setAttribute('role', 'status')
+    if (file.found === 'elsewhere') {
+      const { folder } = file
+      const accept = button('quiet', [`Add ${folder}`], () => {
+        accept.disabled = true
+        void this.run(() => add(folder)).finally(() => (accept.disabled = false))
+      })
+      notice.append(accept)
+    }
+    this.offer.replaceChildren(notice)
   }
 
   /** Marks the file whose details are open. */

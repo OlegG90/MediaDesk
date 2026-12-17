@@ -28,6 +28,17 @@ export interface Entry {
   codec?: string
 }
 
+/** The file the app was started with. */
+export type AskedFile = { name: string } & (
+  | { found: 'listed'; key: string }
+  /** In none of the section's folders: adding this one lists it. */
+  | { found: 'elsewhere'; folder: string }
+  /** In a folder of the section, but the list leaves it out. */
+  | { found: 'unlisted' }
+  /** A folder it may be in didn't answer. */
+  | { found: 'unknown' }
+)
+
 export interface Action {
   id: string
   name: string

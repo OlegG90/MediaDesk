@@ -3090,7 +3090,7 @@ dependencies = [
 [[package]]
 name = "plugin-books"
 version = "0.13.1"
-source = "git+https://github.com/OlegG90/book-reader?rev=d9fcd4939534107cdda2aa718f8abdeb7fc6cc33#d9fcd4939534107cdda2aa718f8abdeb7fc6cc33"
+source = "git+https://github.com/OlegG90/book-reader?rev=6aef6a1d4e7afe58d5895b0b1ad887360b00d4b0#6aef6a1d4e7afe58d5895b0b1ad887360b00d4b0"
 dependencies = [
  "base64 0.23.1",
  "encoding_rs",

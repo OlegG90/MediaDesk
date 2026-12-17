@@ -86,6 +86,19 @@ pub fn state_file(app: &str) -> PathBuf {
     }
 }
 
+/// Where the settings file of `app` is, if there is one, without writing
+/// anything to find out: beside the exe first, then in `%APPDATA%\<app>`.
+pub fn existing_state_file(app: &str) -> PathBuf {
+    let file_name = format!("{app}.json");
+    let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(&file_name)));
+    let app_data = std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join(app).join(&file_name));
+    match (beside, app_data) {
+        (Some(beside), _) if beside.exists() => beside,
+        (_, Some(app_data)) => app_data,
+        (beside, None) => beside.unwrap_or_else(|| file_name.into()),
+    }
+}
+
 /// The library cache that goes with a settings file: `<app>-cache` beside it.
 pub(crate) fn cache_file(state: &Path) -> PathBuf {
     let app = state.file_stem().unwrap_or_default().to_string_lossy();
