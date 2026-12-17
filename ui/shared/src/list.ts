@@ -66,6 +66,8 @@ interface ListOptions {
   nouns: Nouns
   onSelect: (item: Item) => void
   onContextMenu: (item: Item, at: Point) => void
+  /** A folder's menu; `folder` is its way down from the source. */
+  onFolderMenu: (source: Source, folder: string[], at: Point) => void
 }
 
 /** The section's folders, and the files of the one that is open, with search, filter, order and layout. */
@@ -128,14 +130,17 @@ export class FileList {
     })
     this.error.hidden = true
     this.list.addEventListener('contextmenu', (event) => {
-      const row = (event.target as HTMLElement).closest<HTMLElement>('[data-key]')
-      const item = row && this.items.find(({ entry }) => entry.key === row.dataset.key)
-      if (!item) return
-      event.preventDefault()
+      const row = (event.target as HTMLElement).closest<HTMLElement>('[data-key], [data-folder]')
+      if (!row) return
       const { left, top } = row.getBoundingClientRect()
       // The keyboard's menu key has no pointer to open at.
-      const byPointer = event.button === 2
-      options.onContextMenu(item, byPointer ? { x: event.clientX, y: event.clientY } : { x: left + 24, y: top + 24 })
+      const at = event.button === 2 ? { x: event.clientX, y: event.clientY } : { x: left + 24, y: top + 24 }
+      const { key, folder } = row.dataset
+      const item = key !== undefined && this.items.find(({ entry }) => entry.key === key)
+      if (item) options.onContextMenu(item, at)
+      else if (folder !== undefined && this.source) options.onFolderMenu(this.source, [...this.at, folder], at)
+      else return
+      event.preventDefault()
     })
     this.element.append(
       this.head,
@@ -378,7 +383,8 @@ export class FileList {
     return parts.join(' · ')
   }
 
-  private run(change: () => Promise<unknown>): Promise<void> {
+  /** Runs a change; a failure shows above the list. */
+  run(change: () => Promise<unknown>): Promise<void> {
     return attempt(this.error, change)
   }
 

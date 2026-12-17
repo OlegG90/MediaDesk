@@ -3,13 +3,14 @@ import { listen } from '@tauri-apps/api/event'
 import { DetailsPane, type Details } from './details'
 import { find, whenReleased } from './dom'
 import { openFileMenu, openWithMenu, type MenuItem } from './file-menu'
+import { openFlyout, type FlyoutEntry } from './flyout'
 import { openLibrary } from './held'
 import type { IconName } from './icons'
-import { buildItems, type Item } from './library'
+import { buildItems, isOffline, sourceNames, type Item } from './library'
 import { FileList, type Nouns } from './list'
 import type { NavItem } from './pane'
 import { SectionSettings } from './settings'
-import type { AskedFile, Entry, MediaType, Source } from './types'
+import type { AskedFile, Entry, MediaType, Source, Target } from './types'
 
 export type Page = 'library' | 'catalogs' | 'settings'
 
@@ -78,6 +79,23 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
   if (options.settings) settingsView.append(options.settings)
 
   let items: Item[] = []
+  /** The section's folders as last shown. */
+  let folders: Source[] = []
+
+  /** Copies to a folder picked in one of the section's folders, or anywhere. */
+  const copyMenu = (targets: Target[]): FlyoutEntry[] => {
+    const copy = (to: string | null) => () =>
+      void list.run(() => invoke('copy_to', { mediaType: media, targets, to }))
+    const names = sourceNames(folders)
+    const within = folders.filter((source) => !isOffline(source))
+    return [
+      ...within.map(({ id }) => ({ label: `${names.get(id)}…`, run: copy(id) })),
+      ...(within.length ? ['separator' as const] : []),
+      { label: 'Another folder…', run: copy(null) },
+    ]
+  }
+  const remove = (targets: Target[]): void =>
+    void list.run(() => invoke('delete_files', { mediaType: media, targets }))
 
   const details = new DetailsPane({ open, load: options.details, onClose: () => list.select(null) })
   const showDetails = (item: Item): void => {
@@ -95,7 +113,17 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
         { label: 'Open with', items: (entry) => openWithMenu(media, entry) },
         { label: 'Details', run: () => showDetails(item), offline: true },
         ...(options.menu ?? []),
+        { label: 'Copy to', items: async ({ key }) => copyMenu([{ kind: 'file', key }]) },
+        { label: 'Delete', run: ({ key }) => remove([{ kind: 'file', key }]) },
       ]),
+    onFolderMenu: (source, folder, at) => {
+      const targets: Target[] = [{ kind: 'folder', sourceId: source.id, folder: folder.join('/') }]
+      const away = isOffline(source)
+      openFlyout(at, [
+        { label: 'Copy to', run: () => {}, items: async () => copyMenu(targets), disabled: away },
+        { label: 'Delete', run: () => remove(targets), disabled: away },
+      ])
+    },
   })
   libraryView.append(list.element, details.element)
   const settings = new SectionSettings(find(container, '.common'), media)
@@ -126,6 +154,7 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
     if (sourcesNow !== shownSources || entriesNow !== shownEntries) {
       shownSources = sourcesNow
       shownEntries = entriesNow
+      folders = sources
       items = buildItems(entries, sources)
       list.update(items, sources)
       details.update(items)

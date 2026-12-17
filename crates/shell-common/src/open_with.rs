@@ -120,7 +120,7 @@ fn text(value: PWSTR) -> String {
 
 /// Runs `f` on a thread of its own: the shell wants a single-threaded
 /// apartment, and a pooled thread may already be in another kind.
-fn on_com_thread<T: Send + 'static>(
+pub(crate) fn on_com_thread<T: Send + 'static>(
     f: impl FnOnce() -> windows::core::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     let thread = std::thread::spawn(move || {

@@ -39,6 +39,9 @@ export type AskedFile = { name: string } & (
   | { found: 'unknown' }
 )
 
+/** A file or a folder of a section, for the commands that copy and delete. */
+export type Target = { kind: 'file'; key: string } | { kind: 'folder'; sourceId: string; folder: string }
+
 export interface Action {
   id: string
   name: string

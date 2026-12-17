@@ -7,6 +7,8 @@ pub mod asked;
 mod cli;
 mod console;
 pub mod dialogs;
+mod file_ops;
+pub mod file_ops_cmds;
 pub mod library_cmds;
 pub mod open_with;
 pub mod open_with_cmds;
@@ -46,6 +48,8 @@ macro_rules! section_commands {
             $crate::open_with_cmds::open_with,
             $crate::open_with_cmds::choose_app,
             $crate::dialogs::pick_folder,
+            $crate::file_ops_cmds::copy_to,
+            $crate::file_ops_cmds::delete_files,
             $($own)*
         ]
     };
