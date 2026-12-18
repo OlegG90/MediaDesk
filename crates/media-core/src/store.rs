@@ -18,6 +18,9 @@ pub struct SectionSettings {
     pub sources: Vec<Source>,
     #[serde(default)]
     pub actions: Vec<Action>,
+    /// The ids of the modules turned off.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_modules: Vec<String>,
     /// The name of the app last chosen in "Open with", by file extension.
     #[serde(default)]
     pub last_apps: BTreeMap<String, String>,

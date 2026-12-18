@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { attempt, el } from './dom'
+import { ModuleSettings } from './modules'
 import { NavPane } from './pane'
 import { rescanOnFocus } from './rescan'
 import type { Page, SectionView } from './section'
@@ -12,11 +13,13 @@ export function runStandalone(mount: (container: HTMLElement) => SectionView): v
   const layout = el('div', 'layout', el('main', 'content', container))
   document.body.append(layout)
   const section = mount(container)
-  section.addSettings(...traySetting(section))
+  const modules = new ModuleSettings(section.media)
+  section.addSettings(...traySetting(section), modules.element)
   const pane = new NavPane(layout, section.pages, (id) => show(id as Page))
   const show = (page: Page): void => {
     pane.select(page)
     section.show(page)
+    if (page === 'settings') void modules.load()
   }
   show('library')
   rescanOnFocus([section])

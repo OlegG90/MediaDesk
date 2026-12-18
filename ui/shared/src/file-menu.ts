@@ -14,15 +14,54 @@ export interface MenuItem {
   mediaOnly?: boolean
 }
 
-/** Opens the menu over a section's file: the section's items, then its custom actions. */
-export async function openFileMenu(
+/** What opens a section's tools over a file, by the tools' ids. */
+export type ToolRunners = Record<string, (entry: Entry) => void>
+
+/** A tool for a file, as the app offers it. */
+interface Offer {
+  id: string
+  label: string
+  /** Why it can't run now. */
+  problem?: string
+}
+
+/** What can be done to a file besides the section's own items: its tools, then its custom actions. */
+export async function toolMenu(
   mediaType: MediaType,
   { entry, source }: Item,
+  runners: ToolRunners = {},
+): Promise<FlyoutEntry[]> {
+  const away = isOffline(source)
+  const [offers, actions] = await Promise.all([
+    invoke<Offer[]>('file_tools', { mediaType, key: entry.key }).catch((): Offer[] => []),
+    invoke<Action[]>('actions', { mediaType }).catch((): Action[] => []),
+  ])
+  // A tool needs the dialog for its options.
+  const tools = offers.filter(({ id }) => runners[id]).map(({ id, label, problem }) => ({
+    label: `${label}…`,
+    note: problem,
+    run: () => runners[id](entry),
+    disabled: away || !!problem,
+  }))
+  const own = actions.map(({ id, name }) => ({
+    label: name,
+    run: () => void invoke('run_action', { mediaType, id, key: entry.key }).catch(console.error),
+    disabled: away,
+  }))
+  return [...tools, ...(tools.length && own.length ? ['separator' as const] : []), ...own]
+}
+
+/** Opens the menu over a section's file: the section's items, then its tools and custom actions. */
+export async function openFileMenu(
+  mediaType: MediaType,
+  item: Item,
   at: Point,
   items: MenuItem[],
+  runners?: ToolRunners,
 ): Promise<void> {
+  const { entry, source } = item
   const away = isOffline(source)
-  const actions = await invoke<Action[]>('actions', { mediaType }).catch((): Action[] => [])
+  const tools = await toolMenu(mediaType, item, runners)
   const entries: FlyoutEntry[] = items
     .filter(({ mediaOnly }) => !mediaOnly || entry.kind === 'media')
     .map(({ label, run, items, offline }) => ({
@@ -31,15 +70,7 @@ export async function openFileMenu(
       items: items && (() => items(entry)),
       disabled: away && !offline,
     }))
-  if (actions.length) entries.push('separator')
-  for (const { id, name } of actions) {
-    entries.push({
-      label: name,
-      run: () => void invoke('run_action', { mediaType, id, key: entry.key }).catch(console.error),
-      disabled: away,
-    })
-  }
-  openFlyout(at, entries)
+  openFlyout(at, [...entries, ...(tools.length ? ['separator' as const] : []), ...tools])
 }
 
 interface App {

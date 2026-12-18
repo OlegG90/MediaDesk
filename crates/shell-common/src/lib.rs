@@ -15,6 +15,7 @@ pub mod open_with_cmds;
 pub mod section_cmds;
 pub mod sections;
 pub mod standalone;
+pub mod tools_cmds;
 mod tray;
 mod window;
 
@@ -44,6 +45,9 @@ macro_rules! section_commands {
             $crate::actions_cmds::add_action,
             $crate::actions_cmds::remove_action,
             $crate::actions_cmds::run_action,
+            $crate::tools_cmds::file_tools,
+            $crate::tools_cmds::modules,
+            $crate::tools_cmds::set_module,
             $crate::open_with_cmds::apps,
             $crate::open_with_cmds::open_file,
             $crate::open_with_cmds::open_with,
