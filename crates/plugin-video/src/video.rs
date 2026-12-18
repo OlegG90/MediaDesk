@@ -172,6 +172,10 @@ fn first_codec(ffprobe: &Path, path: &Path, streams: &str) -> Result<Option<Stri
         .output()
         .map_err(|e| format!("ffprobe is not available: {e}"))?;
     if !output.status.success() {
+        // ffprobe ends with 1 when it can't read a file; anything else is its own trouble.
+        if output.status.code() != Some(1) {
+            return Err(format!("ffprobe doesn't work: {}", output.status));
+        }
         // A file that opens but makes no sense to ffprobe won't until it changes.
         return std::fs::File::open(path).map(|_| None).map_err(|e| e.to_string());
     }

@@ -12,12 +12,14 @@ pub struct Program {
     pub label: &'static str,
     /// The names of its file, the first one found counts.
     pub files: &'static [&'static str],
-    /// The folders it may be in besides those on `PATH`.
+    /// The folders it may be in besides those on `PATH` and the app's own.
     pub folders: fn() -> Vec<PathBuf>,
     /// What is different without it, as a sentence.
     pub without: &'static str,
     /// Whether the app says so at the start when it is missing.
     pub needed: bool,
+    /// What to know about choosing another one, as a sentence.
+    pub note: Option<&'static str>,
 }
 
 pub const FFPROBE: Program = Program {
@@ -27,6 +29,7 @@ pub const FFPROBE: Program = Program {
     folders: Vec::new,
     without: "Codecs and tracks of videos aren't shown.",
     needed: true,
+    note: None,
 };
 
 /// The programs a section runs. Music reads its files itself.
@@ -45,6 +48,8 @@ pub struct Found {
     label: &'static str,
     without: &'static str,
     needed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<&'static str>,
     /// Where it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<PathBuf>,
@@ -55,18 +60,17 @@ pub struct Found {
 
 impl Program {
     /// Where the program is: at the configured path, which may be its folder,
-    /// or else on `PATH` or in one of its own folders.
+    /// or else on `PATH`, beside this app, or in one of its own folders.
     pub fn find(&self, configured: Option<&str>) -> Option<PathBuf> {
         configured.and_then(|path| self.at(Path::new(path))).or_else(|| {
             let on_path = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect::<Vec<_>>());
             // A relative folder on PATH means whichever folder the app was started in.
-            let folders = on_path.into_iter().flatten().filter(|folder| folder.is_absolute()).chain((self.folders)());
-            folders.into_iter().find_map(|folder| self.within(&folder))
+            let on_path = on_path.into_iter().flatten().filter(|folder| folder.is_absolute());
+            on_path.chain(beside_this_exe()).chain((self.folders)()).find_map(|folder| self.within(&folder))
         })
     }
 
-    /// The program at a path the user gave. A file may have any name, as a
-    /// portable one often does.
+    /// The program at a path the user gave.
     fn at(&self, path: &Path) -> Option<PathBuf> {
         if path.is_file() { Some(path.into()) } else { self.within(path) }
     }
@@ -75,10 +79,16 @@ impl Program {
         self.files.iter().map(|name| folder.join(name)).find(|path| path.is_file())
     }
 
-    /// Why the path can't be kept for this program.
+    /// Why the path can't be kept for this program. A file's name may have more
+    /// to it, such as `ffprobe-arm64.exe`, but not be another program's.
     pub fn check(&self, path: &str) -> Result<(), String> {
-        let found = self.at(Path::new(path));
-        found.map(|_| ()).ok_or_else(|| format!("{} isn't at {path}", self.label))
+        let found = self.at(Path::new(path)).ok_or_else(|| format!("{} isn't at {path}", self.label))?;
+        let name = found.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        let stems: Vec<_> = self.files.iter().filter_map(|file| Path::new(file).file_stem()?.to_str()).collect();
+        if stems.iter().any(|stem| name.starts_with(stem)) {
+            return Ok(());
+        }
+        Err(format!("{name} isn't {}: choose a file whose name starts with “{}”", self.label, stems[0]))
     }
 
     pub fn status(&self, configured: Option<String>) -> Found {
@@ -87,10 +97,15 @@ impl Program {
             label: self.label,
             without: self.without,
             needed: self.needed,
+            note: self.note,
             path: self.find(configured.as_deref()),
             configured,
         }
     }
+}
+
+fn beside_this_exe() -> Option<PathBuf> {
+    std::env::current_exe().ok()?.parent().map(PathBuf::from)
 }
 
 /// The program with this id.
@@ -115,8 +130,10 @@ mod tests {
         };
         let (renamed, own) = (file("probe-arm64.exe"), file("no-such-probe.cmd"));
         let find = |path: &Path| PROBE.find(Some(path.to_str().unwrap()));
-        assert_eq!((find(&renamed), find(dir.path())), (Some(renamed), Some(own)));
+        assert_eq!((find(&renamed), find(dir.path())), (Some(renamed.clone()), Some(own)));
         assert!(PROBE.check(dir.path().to_str().unwrap()).is_ok());
+        assert!(PROBE.check(file("No-Such-Probe-arm64.exe").to_str().unwrap()).is_ok());
+        assert!(PROBE.check(renamed.to_str().unwrap()).is_err());
     }
 
     #[test]

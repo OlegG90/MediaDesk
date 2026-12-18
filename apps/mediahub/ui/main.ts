@@ -38,7 +38,13 @@ const programs = new Programs(
   () => show(APP),
   sectionPrograms('video'),
   sectionPrograms('music'),
-  { list: () => invoke('app_programs'), set: (id, path) => invoke('set_app_program', { id, path }) },
+  {
+    list: () => invoke('app_programs'),
+    set: async (id, path) => {
+      await invoke('set_app_program', { id, path })
+      if (id === 'pi') agent.retry()
+    },
+  },
 )
 byId('content').prepend(programs.notice)
 appView.append(programs.settings, agentSettings.element, modules.element)

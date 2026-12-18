@@ -15,15 +15,17 @@ const PI: Program = Program {
     folders: || own_folder().into_iter().collect(),
     without: "The agent is off.",
     needed: true,
+    note: None,
 };
 
 const BREADER: Program = Program {
     id: "breader",
     label: "Book Reader",
     files: &["breader.exe"],
-    folders: || beside_this_exe().into_iter().collect(),
+    folders: Vec::new,
     without: "Books uses the library kept for your Windows account.",
     needed: false,
+    note: Some("Another one applies after MediaHub is started again."),
 };
 
 const ALL: [Program; 2] = [PI, BREADER];
@@ -31,10 +33,6 @@ const ALL: [Program; 2] = [PI, BREADER];
 /// Where Pi's own installer puts it.
 fn own_folder() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(r".pi\agent\bin"))
-}
-
-fn beside_this_exe() -> Option<PathBuf> {
-    std::env::current_exe().ok()?.parent().map(PathBuf::from)
 }
 
 fn configured<'a>(settings: &'a mut AppSettings, id: &str) -> &'a mut Option<String> {

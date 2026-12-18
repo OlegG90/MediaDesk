@@ -115,7 +115,7 @@ The Catalogs page of each section is there, empty.
 
 The apps run programs that aren't a part of them: ffprobe (Video), Pi Coding Agent (the agent) and `breader.exe` (the library in Books). Music needs none, and none of them needs bash.
 
-- Each is looked for at the start: at the path chosen in the settings, on `PATH`, then in the folders it is usually in. A chosen file may have any name; a folder is searched for the usual one.
+- Each is looked for at the start: at the path chosen in the settings, on `PATH`, beside the app, then in the folders it is usually in. A chosen file's name must start with the program's, as in `ffprobe-arm64.exe`.
 - A notice at the top of the window names what is missing and what is off without it. Once closed, it returns only when something else is missing too. Without Book Reader nothing is off, so there is no notice.
 - **Programs** in the settings (System in MediaHub, Settings in VDesk) shows where each was found, and has a button to choose its file. ffprobe's path is in `vdesk.json`, so VDesk and MediaHub share it.
 

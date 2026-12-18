@@ -185,6 +185,11 @@ export class AgentPanel {
     if (this.hasFiles) this.text.focus()
   }
 
+  /** Starts Pi if the panel is open without it, such as when it wasn't found. */
+  retry(): void {
+    if (!this.element.hidden) void this.open()
+  }
+
   private async open(): Promise<void> {
     this.element.hidden = false
     if (this.ready) return
