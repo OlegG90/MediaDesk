@@ -1,6 +1,6 @@
 # Agent — how it works (M-06)
 
-A design from a check of Pi Coding Agent 1.10.0 on 2026-12-18. Nothing here is built yet. The agent proposes, the user confirms, the app writes.
+A design from a check of Pi Coding Agent 1.10.0 and Олег's decisions, both on 2026-12-18. Nothing here is built yet. The agent proposes, the user confirms, the app writes.
 
 ## What the check showed
 
@@ -15,69 +15,106 @@ Made-up file names only, on Windows on ARM64, with the model `opencode-go/muse-e
 | A name that reads as an instruction | Skipped as a file it can't recognize. Two tries with one such name, so the app's own checks still matter |
 | A model that fails | Text mode exits with 1 and the reason on stderr; `--mode json` exits with **0** and puts the error in the event stream |
 
-Not checked: real libraries, messy names in bulk, tags, other providers, cancelling a run.
+The check used one-shot `pi -p`. MediaHub now uses RPC mode (below), which wasn't tried yet. Not checked either: real libraries, messy names in bulk, tags, other providers, cancelling a run, extension tools.
 
-## Calling Pi
+## Decisions (Олег, 2026-12-18)
+
+- **MediaHub is a front-end for Pi, like Pi-Desktop.** A chat panel, not a one-shot call. Pi is set up the way it is now, interactively in its terminal; MediaHub stores no model and no key for it and lists the models Pi already has.
+- **The panel** docks to the right or the bottom of the window; the place is a setting.
+- **The agent is utilitarian.** It acts on what is selected: a file or a folder, not the whole library. Usually one item, at most 200 files per request (a downloaded series by seasons). Questions about one item are fine ("find the plot and the cast of this film"); broad questions over the library are not a goal.
+- **What it may change:** names, music tags, and the place of files: it may propose new folders and moves, such as `Title.(Year)/Season 1/`. It never deletes.
+- **Lookups:** Pi gets only MediaHub's lookup tools (TMDb, TVDB, OMDb, MusicBrainz…). No file tools, no shell, no free web. The list of sources is editable in the settings.
+- **Undo:** every apply is logged, and "Undo last" reverses it.
+- **The cloud warning** (names and relative paths go to the model's provider) is shown once and stays in the settings.
+- **Without Pi** the panel says how to install it; MediaHub doesn't install it.
+- **Only in MediaHub.** VDesk and MDesk don't have the agent.
+- **Books** are read only, for now.
+
+## Names
+
+From the vault note "Фільми та Серіали" (Jellyfin/Plex rules, simplified):
+
+| What | Name |
+|---|---|
+| Film | `Title.(Year).ext` |
+| Series folder | `Title.(Year)/Season N/` |
+| Episode | `Title.S01E01.[Episode title].ext` |
+
+The same as the FileBot templates `{n}.({y})` and `{n}.{s00e00}.[{t}]`. The templates are a setting; these are the defaults, and the agent is told them in its system prompt.
+
+## Running Pi
+
+One long-lived Pi per MediaHub window, in [RPC mode](https://pi.dev/docs/latest/rpc): JSON lines on stdin and stdout.
 
 ```
-pi -p --no-session --no-tools --no-extensions --no-mcp --no-skills
-   --no-prompt-templates --no-context-files --no-approve
-   --system-prompt <file>
+pi --mode rpc --no-session --no-extensions -e <MediaHub's extension>
+   --tools 'mediahub_*' --no-mcp --no-skills --no-prompt-templates
+   --no-context-files --system-prompt <file>
 ```
 
-- **The request goes on stdin**, never in the arguments: names can hold anything, and `pi` on Windows is a `.cmd` script.
-- **Text mode**, because its exit code tells success from failure.
-- **The model is Pi's own setting.** MediaHub stores no model and no key. When Pi fails, its message is shown as it is: a retired model is fixed in Pi.
+- **Models:** `get_available_models` fills the picker, `set_model` switches. What Pi has configured is what MediaHub shows. When Pi fails, its message is shown as it is.
+- **Chat:** `prompt` sends a message, the event stream shows the answer as it is written, `abort` is the Stop button.
+- **Tools:** `--no-extensions` turns off the user's own Pi extensions; `-e` still loads MediaHub's, and `--tools 'mediahub_*'` declares only its tools. Built-in `read`, `bash`, `edit` and `write` are not declared.
 - **The working folder is `C:\`.** Pi tells the model which folder it runs in, so it must not be one with the user's name.
-- Pi is looked for on `PATH`, then in `~/.pi/agent/bin`. Without it, the agent's commands say how to get it.
-- No console window. A limit of 2 minutes per request and a Cancel button; both end Pi and the processes it started.
+- Pi is looked for on `PATH`, then in `~/.pi/agent/bin`. No console window. Closing the panel or the window ends Pi and what it started.
 
-## The contract
+### MediaHub's tools
 
-The request. `id` is a number that holds for this request only; the app keeps which file it stands for. Paths are relative to the added folder, so neither keys nor full paths leave the app.
+A small Pi extension that ships with MediaHub. Its tools don't do the work: each call goes to MediaHub over a local pipe, whose name Pi gets in its environment, and MediaHub answers.
+
+| Tool | What it does |
+|---|---|
+| `mediahub_selection` | The selected files: an `id` per file and its path relative to the added folder, plus tags for music |
+| `mediahub_lookup` | A search in one of the sources from the settings: `{source, query, year?, season?}` → candidates |
+| `mediahub_propose` | Hands MediaHub a plan (below). MediaHub checks it and opens the preview; the tool's answer says what passed |
+
+MediaHub makes the HTTP requests itself. The sources' API keys are in Windows Credential Manager; neither the extension nor the model sees them. A source is `{name, kind, url, key reference}`, and the list can be changed in the settings.
+
+The ids hold for one selection only; MediaHub keeps which file each stands for. Neither keys nor full paths leave the app.
+
+### The plan
 
 ```json
-{ "task": "Name series as 'Title - S01E01' and films as 'Title (Year)'.",
-  "files": [{ "id": 0, "path": "Show/S1/show.s01e01.1080p.mkv" }] }
-```
-
-The answer:
-
-```json
-{ "changes": [{ "id": 0, "name": "Show - S01E01.mkv", "why": "title and episode are in the name" }],
+{ "changes": [{ "id": 0, "folder": "Condor.(2018)/Season 1", "name": "Condor.S01E01.[What Loneliness].mkv",
+                "why": "TVDB: Condor, S01E01" }],
   "skipped": [{ "id": 1, "why": "no title in the name" }] }
 ```
 
-For music, a change can have `tags` (`title`, `artist`, `album`, `track`) instead of, or along with, `name`, and a file in the request has its present tags.
+`folder` is optional and relative to the added folder the file is in. For music a change can have `tags` (`title`, `artist`, `album`, `track`) instead of, or along with, `name`.
 
-### Checking the answer
+### Checking the plan
 
-The answer is untrusted input. The app, not the prompt, guarantees that:
+The plan is untrusted input. The app, not the prompt, guarantees that:
 
-- it is one JSON object of this shape; otherwise the request fails with nothing proposed;
-- an id that wasn't asked about, or comes twice, fails the request; a file the answer leaves out counts as skipped;
+- it is one object of this shape; otherwise `mediahub_propose` answers with the error and nothing is shown;
+- an id that wasn't in the selection, or comes twice, fails the plan; a file the plan leaves out counts as skipped;
 - a name is a plain Windows file name: no separators or forbidden characters, no reserved name (`CON`, `NUL`), no dot or space at the end, the same extension;
-- a name that is taken in its folder, or proposed twice there, is shown as a conflict and can't be ticked.
+- a folder is made of such names, stays inside the added folder (no `..`, no drive), and is never a path to an existing file;
+- a target that is taken, or proposed twice, is shown as a conflict and can't be ticked;
+- nothing in the plan deletes.
 
-### Preview and apply
+### Preview, apply, undo
 
-1. The user picks files or a folder and a task. The first time, the app says that names and relative paths go to the model's provider.
-2. The preview lists old → new with the reason, a tick for each change, and the skipped files. Nothing is ticked that has a conflict.
-3. Apply writes the ticked changes only, from the plan the app has kept; the window sends back ids, not names.
-4. Right before each write the file's size and time are compared with those of the request; a file changed since is left alone and reported.
-5. The folder is rescanned, and the result says what was done and what wasn't.
+1. The first time, the panel says that names and relative paths go to the model's provider.
+2. The preview lists old → new (with the folder) and the reason, a tick for each change, and the skipped files. Nothing is ticked that has a conflict.
+3. Apply writes the ticked changes only, from the plan the app has kept; the window sends back ids, not names. Folders are created as needed.
+4. Right before each write the file's size and time are compared with those at selection; a file changed since is left alone and reported.
+5. Each apply is written to a log: old and new path, tags before and after, folders created. "Undo last" moves the files back, restores the tags and removes the folders it created if they are empty. A file changed since the apply is left alone and reported.
+6. The folder is rescanned, and the result says what was done and what wasn't.
 
 ## What has to change in the code
 
 - Music's `rename_apply` works the names out again from the template, so it can't take a plan. Renaming a list of `(file, new name)` moves to `media-core`; the template rename, Video's rename and the agent all use it.
 - It must not overwrite. Today the code looks whether the name is free and then calls `std::fs::rename`, which replaces a file that appears in between. The shared one uses a move that fails when the name is taken.
-- Subtitles and sound tracks named after a video are renamed with it.
+- Subtitles and sound tracks named after a video are renamed and moved with it.
+- The shared rename also moves into a folder inside the same added folder and creates the folders it needs, and it writes the undo log.
 
 ## Order of work
 
 1. The shared rename, with Video's rename by template on top (the part of M-02 still to come).
-2. The agent for **Video names**: the call, the checks, the preview.
+2. The agent for **Video names**: the panel, Pi in RPC mode, MediaHub's extension and lookups, the checks, the preview, undo.
 3. Music: names and tags.
+4. Moves into folders, for video and music.
 
 Books are left out of writing: their library is Book Reader's, so a change there needs a command of its own first.
 
