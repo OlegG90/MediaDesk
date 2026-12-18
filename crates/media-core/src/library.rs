@@ -331,16 +331,19 @@ impl Cache {
         changed
     }
 
-    /// Takes over what another cache has about a source.
-    pub(crate) fn adopt(&mut self, other: &Cache, source_id: &str) {
-        if let Some(status) = other.statuses.get(source_id) {
-            self.statuses.insert(source_id.into(), status.clone());
+    /// Takes over what another cache has about the source `theirs`, which is `ours` here.
+    pub(crate) fn adopt(&mut self, other: &Cache, theirs: &str, ours: &str) {
+        let key_here = |key: &str| format!("{ours}{}", &key[theirs.len()..]);
+        if let Some(status) = other.statuses.get(theirs) {
+            self.statuses.insert(ours.into(), status.clone());
         }
-        if let Some(entries) = other.entries.get(source_id) {
-            self.entries.insert(source_id.into(), entries.clone());
+        if let Some(entries) = other.entries.get(theirs) {
+            let entries = entries.iter().filter(|entry| is_key_of(&entry.key, theirs)).cloned();
+            let entries = entries.map(|entry| Entry { key: key_here(&entry.key), source_id: ours.into(), ..entry });
+            self.entries.insert(ours.into(), entries.collect());
         }
-        let codecs = other.codecs.iter().filter(|(key, _)| is_key_of(key, source_id));
-        self.codecs.extend(codecs.map(|(key, record)| (key.clone(), record.clone())));
+        let codecs = other.codecs.iter().filter(|(key, _)| is_key_of(key, theirs));
+        self.codecs.extend(codecs.map(|(key, record)| (key_here(key), record.clone())));
     }
 
     pub fn remove(&mut self, source_id: &str) {

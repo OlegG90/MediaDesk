@@ -6,7 +6,8 @@ use crate::library::Source;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::io;
+use std::fmt::Display;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -134,6 +135,21 @@ pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path)
+}
+
+/// The file's bytes, `None` when there is no such file. A file that is there
+/// but can't be read must not pass for an empty one, to be written over.
+pub(crate) fn read_if_there(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(failed(path, error)),
+    }
+}
+
+/// An error with the file it is about.
+pub(crate) fn failed(path: &Path, error: impl Display) -> String {
+    format!("{}: {error}", path.display())
 }
 
 fn is_writable(dir: &Path, app: &str) -> bool {

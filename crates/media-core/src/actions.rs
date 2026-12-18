@@ -20,6 +20,13 @@ pub struct Action {
     pub args: String,
 }
 
+impl Action {
+    /// Whether the two differ in nothing but their ids.
+    pub(crate) fn does_same(&self, other: &Action) -> bool {
+        (&self.name, &self.command, &self.args) == (&other.name, &other.command, &other.args)
+    }
+}
+
 /// Splits a command line into arguments, honoring double quotes.
 pub fn split_args(input: &str) -> Vec<String> {
     let mut args = Vec::new();

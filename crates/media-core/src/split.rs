@@ -6,11 +6,9 @@
 use crate::actions::Action;
 use crate::library::{Cache, Source};
 use crate::media::MediaType;
-use crate::store::{self, SectionSettings, Store};
+use crate::store::{self, failed, read_if_there, SectionSettings, Store};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
-use std::fmt::Display;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// What the shared file held for the sections.
@@ -54,20 +52,6 @@ pub fn split(shared: &Path, sections: &[(MediaType, PathBuf)]) -> Result<(), Str
     Ok(())
 }
 
-/// The file's bytes, `None` when there is no such file. A file that is there
-/// but can't be read must not pass for an empty one, to be written over.
-fn read_if_there(path: &Path) -> Result<Option<Vec<u8>>, String> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(failed(path, error)),
-    }
-}
-
-fn failed(path: &Path, error: impl Display) -> String {
-    format!("{}: {error}", path.display())
-}
-
 fn move_section(
     all: &Map<String, Value>,
     shared_cache: &Cache,
@@ -91,15 +75,12 @@ fn move_section(
                 // Its files are keyed by the old id: the next scan lists them.
                 source.id = store::next_id(settings.sources.iter().map(|s| s.id.as_str()), "source");
             } else {
-                cache.adopt(shared_cache, &source.id);
+                cache.adopt(shared_cache, &source.id, &source.id);
             }
             settings.sources.push(source);
         }
         for mut action in actions {
-            let is_same = |known: &Action| {
-                (&known.name, &known.command, &known.args) == (&action.name, &action.command, &action.args)
-            };
-            if settings.actions.iter().any(is_same) {
+            if settings.actions.iter().any(|known| known.does_same(&action)) {
                 continue;
             }
             if settings.actions.iter().any(|known| known.id == action.id) {

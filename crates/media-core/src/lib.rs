@@ -5,6 +5,7 @@
 pub mod actions;
 pub mod busy;
 pub mod codecs;
+pub mod join;
 pub mod library;
 pub mod listing;
 pub mod lock;
