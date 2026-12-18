@@ -25,7 +25,7 @@ Each section is a module: a Tauri plugin and a UI package. Two kinds of shell ho
 - **Book Reader** (`breader.exe`) — books. An app of its own (desktop + Android) in its own repository, `book-reader`, which gives MediaHub its Tauri plugin (`plugin-books`) and its page. Reading, the library, catalogs and sync are all its code; MediaHub runs them in its own process. See the vault note *BookReader-інтеграція*.
 - **Video Catalog/Player** (`vdesk.exe`) — video. A standalone app on the shared core: a library of attached folders, ffprobe metadata, playback through system apps, rename, custom actions.
 - **Music Catalog/Player** (`mdesk.exe`) — music. A standalone app on the shared core: a library, tags and encoding (`lofty`), tag editing, template rename, custom actions.
-- **Agent** — a component of the umbrella, not a standalone app. Its context is always bound to the three apps; it enriches metadata and proposes renames/tag edits across all three.
+- **Agent** — a component of the umbrella, not a standalone app: a chat panel over Pi Coding Agent that works on the selected file or folder and proposes names, tags and moves for the user to confirm.
 
 The shared core lives in this repository for now; after the Video/Music vision is realized, those apps move to their own repositories (like Book Reader) and the core becomes a shared package (like reader-core).
 
@@ -88,10 +88,11 @@ Video and Music show their files the same way; the layout follows Book Reader's,
 
 ## Agent *(planned)*
 
-- Invokes the installed **Pi Coding Agent** (headless) with an external model.
-- Context bound to the three apps: each app exposes its library through `--print-library --json` (see Command line), and Video/Music under MediaHub also through the shared core.
-- Tasks: enrich metadata, recognize "title → series/episode", clean tags, propose renames.
-- **Safety contract**: the agent returns a JSON plan and **never writes files itself** — the app shows a `preview` (diff of names/tags) → the user confirms → the app applies through the same code as ordinary operations.
+- A chat panel in MediaHub (right or bottom, a setting) over the installed **Pi Coding Agent** in RPC mode. The model is Pi's own setting; MediaHub lists the models Pi has. Not in VDesk or MDesk.
+- Acts on the selected file or folder (up to 200 files): names, music tags, moves into folders. It never deletes; Books are read only.
+- Pi has only MediaHub's tools: the selection, lookups in the sources from the settings (TMDb, TVDB, OMDb, MusicBrainz…), and handing over a plan. No file tools, no shell.
+- **Safety contract**: the agent hands over a JSON plan and **never writes files itself** — the app checks it, shows a `preview` (old → new) → the user ticks → the app applies through the same code as ordinary operations, logs it, and can undo the last apply.
+- The call, the JSON and the checks are in [agent.md](agent.md).
 
 ## Custom actions
 

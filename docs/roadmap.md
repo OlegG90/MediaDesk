@@ -2,7 +2,7 @@
 
 ## Stages
 
-Done: the core, Video and Music without video rename, Books, and the umbrella with the standalone apps and their command line. Next: copying and deleting files, then the agent.
+Done: the core, Video and Music without video rename, Books, the umbrella with the standalone apps and their command line, and copying and deleting files. Next: renaming video files, then the agent.
 
 1. **Shared core (M-01)** — the virtual library as the foundation for Video/Music: sources (local + UNC), a background scanner with timeouts, the index cache, source status (`available`/`unavailable`), file keys (content identity comes with sync), offline resilience (polling + backoff for network folders). Plus the Tauri shell (WinUI3-style) and tray/autostart plumbing.
 2. **Video Catalog/Player (M-02)** — on the core: the file list, ffprobe metadata, playback through system apps, custom actions. Rename by template is still to come.
@@ -10,7 +10,7 @@ Done: the core, Video and Music without video rename, Books, and the umbrella wi
 4. **Books (M-04)** — Book Reader's library in MediaHub's window, from Book Reader's own plugin and page; `--quit` and `--print-library --json` in Book Reader.
 5. **Umbrella (M-05)** — the sections in one window, standalone `vdesk.exe` and `mdesk.exe`, tray/autostart, one app at a time per section, and the standalone apps' command line (`<file>`, `--print-library --json`).
 6. **File operations (M-05a)** — copy files and folders between the section's folders, and delete them, through Windows' own copy and delete: its progress, its questions about files that are there already, the Recycle Bin.
-7. **Agent (M-06)** — Pi Coding Agent with the three apps' context (spike: headless invocation, the JSON-plan → preview → apply contract).
+7. **Agent (M-06)** — a chat panel over Pi Coding Agent in RPC mode, acting on the selection (the design is in [agent.md](agent.md): MediaHub's lookup tools, the JSON plan → preview → apply → undo contract), after video rename.
 8. **Online catalogs (M-07)** — Jellyfin and Navidrome clients (+ current-media offline cache).
 
 ## Open questions
