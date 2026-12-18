@@ -1,11 +1,9 @@
-//! Other programs the apps run, such as ffprobe: where each is, and what
-//! doesn't work without it.
+//! Other programs the app runs: where each is, and what doesn't work without it.
 
-use crate::media::MediaType;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-/// A program an app looks for.
+/// A program the app looks for.
 pub struct Program {
     /// Its name in the settings.
     pub id: &'static str,
@@ -26,12 +24,21 @@ pub const FFPROBE: Program = Program {
     without: "Codecs and tracks of videos aren't shown.",
 };
 
-/// The programs a section runs. Music reads its files itself.
-pub fn of(media_type: MediaType) -> &'static [Program] {
-    match media_type {
-        MediaType::Video => &[FFPROBE],
-        MediaType::Music => &[],
-    }
+/// Runs the agent.
+pub const PI: Program = Program {
+    id: "pi",
+    label: "Pi Coding Agent",
+    files: &["pi.exe", "pi.cmd"],
+    folders: || pi_folder().into_iter().collect(),
+    without: "The agent is off.",
+};
+
+/// Every program the app runs.
+pub const ALL: &[Program] = &[FFPROBE, PI];
+
+/// Where Pi's own installer puts it.
+fn pi_folder() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(r".pi\agent\bin"))
 }
 
 /// A program as the window shows it. It is the user's own, so the path may be seen.
@@ -98,8 +105,8 @@ fn beside_this_exe() -> Option<PathBuf> {
 }
 
 /// The program with this id.
-pub fn by_id<'a>(programs: &'a [Program], id: &str) -> Result<&'a Program, String> {
-    programs.iter().find(|program| program.id == id).ok_or_else(|| "there is no such program".into())
+pub fn by_id(id: &str) -> Result<&'static Program, String> {
+    ALL.iter().find(|program| program.id == id).ok_or_else(|| "there is no such program".into())
 }
 
 #[cfg(test)]

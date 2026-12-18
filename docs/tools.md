@@ -4,7 +4,7 @@ The place for tools is built (`media_core::tools`); there are no tools yet. Ол
 
 ## What a tool is
 
-A tool is one operation on one file: "Remove tracks", "Convert to a lower resolution". It is a module in `media-core` or in a section's crate that describes itself and does the work; the window knows only the description.
+A tool is one operation on one file: "Remove tracks", "Convert to a lower resolution". It is a module in `media-core` or in the app that describes itself and does the work; the window knows only the description.
 
 | Part | What it says |
 |---|---|
@@ -14,7 +14,7 @@ A tool is one operation on one file: "Remove tracks", "Convert to a lower resolu
 | `draft(file, options)` | What it would make, without writing: the new file's type and estimated size |
 | `run(file, options, output, job)` | Writes the new file, reports progress, can be cancelled |
 
-The tools of each section are listed in `tools::of`. The window asks for those of a file and gets `{id, label, problem?}`; they are in the file's menu and under "Tools" in its details. A new tool needs an entry in that list and the dialog for its options, which the section gives as `tools` under the tool's id.
+The tools are listed in `tools::ALL`. The window asks for those of a file and gets `{id, label, problem?}`; they are in the file's menu and under "Tools" in its details. A new tool needs an entry in that list and the dialog for its options, which `media/page.ts` gives in `TOOLS` under the tool's id.
 
 ## The rules for every tool
 
@@ -28,7 +28,7 @@ The app keeps these, not each tool, so a tool can't break them:
 
 ## Modules
 
-Each tool is a module of layer 1 in [spec.md](spec.md); the section's settings file keeps those that are off. One that is off in System > Modules (in VDesk and MDesk, in Settings) is not in the menus, and its commands refuse with `"<Label> is turned off in System > Modules"`. One that is on but lacks its program stays in the menu, dimmed, with the reason.
+Each tool is a module of layer 1 in [spec.md](spec.md); the settings keep those that are off. One that is off in System > Modules is not in the menus, and its commands refuse with `"<Label> is turned off in System > Modules"`. One that is on but lacks its program stays in the menu, dimmed, with the reason.
 
 **Built in, not loaded.** A tool is compiled into the app. Plugins loaded from files would need a stable interface and trust in foreign code that runs with the user's rights, for tools nobody has written yet. Custom actions already cover "run my own program on this file": they stay as they are and are listed in the same menu after the tools.
 

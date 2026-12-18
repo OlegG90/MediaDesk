@@ -6,7 +6,6 @@
 
 use crate::busy::Write;
 use crate::library::{is_unchanged, Entry};
-use crate::media::MediaType;
 use crate::rename::{move_file, stem};
 use serde::Serialize;
 use serde_json::Value;
@@ -16,12 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-/// The tools of a section, in the order of the menu. There are none yet.
-pub fn of(media_type: MediaType) -> &'static [&'static dyn Tool] {
-    match media_type {
-        MediaType::Video | MediaType::Music => &[],
-    }
-}
+/// Every tool, in the order of the menu. There are none yet.
+pub const ALL: &[&dyn Tool] = &[];
 
 /// One operation on one file.
 pub trait Tool: Sync {
@@ -250,7 +245,7 @@ mod tests {
             "The start of a film"
         }
         fn accepts(&self, file: &Entry) -> bool {
-            file.kind == FileKind::Media
+            file.kind == FileKind::Video
         }
         fn ready(&self) -> Result<(), String> {
             if self.ready { Ok(()) } else { Err("needs scissors".into()) }
@@ -279,7 +274,7 @@ mod tests {
             size: meta.len(),
             mtime: modified(&meta),
             source_id: "s".into(),
-            kind: FileKind::Media,
+            kind: FileKind::Video,
         }
     }
 

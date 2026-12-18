@@ -1,0 +1,95 @@
+// Media Desk's tools for Pi. They do nothing themselves: each call goes to
+// Media Desk over the pipe named in the environment, and Media Desk answers.
+import net from 'node:net'
+
+/** Sends one call and waits for its answer, each a line of JSON. */
+function call(tool, args, signal) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(process.env.MEDIADESK_PIPE)
+    const stop = () => socket.destroy(new Error('stopped'))
+    signal?.addEventListener('abort', stop, { once: true })
+    let answer = ''
+    socket.setEncoding('utf8')
+    socket.on('connect', () => socket.write(JSON.stringify({ tool, args }) + '\n'))
+    socket.on('data', (text) => {
+      answer += text
+      if (!answer.endsWith('\n')) return
+      const { text: result, error } = JSON.parse(answer)
+      if (error === undefined) resolve(result)
+      else reject(new Error(error))
+      socket.destroy()
+    })
+    socket.on('error', reject)
+    socket.on('close', () => {
+      signal?.removeEventListener('abort', stop)
+      // Of no effect once there was an answer.
+      reject(new Error('Media Desk did not answer'))
+    })
+  })
+}
+
+const string = (description) => ({ type: 'string', description })
+const integer = (description) => ({ type: 'integer', description })
+const object = (properties, required = []) => ({ type: 'object', properties, required })
+const list = (items) => ({ type: 'array', items })
+
+const TOOLS = [
+  {
+    name: 'mediadesk_selection',
+    label: 'Selected files',
+    description: 'Lists the files the user selected: an id and a relative path for each.',
+    parameters: object({}),
+  },
+  {
+    name: 'mediadesk_lookup',
+    label: 'Lookup',
+    description:
+      'Searches a film and series database. A query gives candidates with their ids; an id gives the plot and the cast of one. With a season it lists the episodes of that season too, of the best candidate or of the id.',
+    parameters: object(
+      {
+        source: string('The name of the database, one of those in mediadesk_selection'),
+        query: string('The title alone, without the year'),
+        id: string('The id of a candidate from an earlier answer, in place of the query'),
+        year: integer('The year of the film, or of the first season'),
+        kind: { type: 'string', enum: ['film', 'series'] },
+        season: integer('The season whose episodes are wanted'),
+        language: string('The language of the titles, such as en-US or uk-UA; not every database has it'),
+      },
+      ['source'],
+    ),
+  },
+  {
+    name: 'mediadesk_propose',
+    label: 'Propose names',
+    description:
+      'Shows the user new names for the selected files. The user decides; nothing is renamed by this call. Put all the files in one call. A new call replaces the one before.',
+    parameters: object(
+      {
+        changes: list(
+          object(
+            {
+              id: integer('The id from mediadesk_selection'),
+              name: string('The new file name with the same extension, without a folder'),
+              why: string('The reason in a few words, such as the database and the title found'),
+            },
+            ['id', 'name'],
+          ),
+        ),
+        skipped: list(object({ id: integer('The id from mediadesk_selection'), why: string('Why it gets no name') }, ['id', 'why'])),
+      },
+      ['changes'],
+    ),
+  },
+]
+
+export default function (pi) {
+  for (const tool of TOOLS) {
+    pi.registerTool({
+      ...tool,
+      execute: async (_id, args, signal) => ({
+        content: [{ type: 'text', text: await call(tool.name, args, signal) }],
+        details: undefined,
+      }),
+    })
+  }
+}

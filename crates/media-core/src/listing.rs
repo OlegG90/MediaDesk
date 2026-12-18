@@ -1,9 +1,10 @@
-//! A section's library as a list for other programs (`--print-library`). It
-//! only reads what the apps keep, so it works whichever app has the section.
+//! The library as a list for other programs (`--print-library`). It only reads
+//! what the app keeps, so it works while the app runs too.
 
 use crate::library::{Cache, Entry, Source, State};
 use crate::media::FileKind;
-use crate::store::{self, SectionSettings};
+use crate::settings::Settings;
+use crate::store;
 use serde::Serialize;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ pub struct Listing {
     files: Vec<ListedFile>,
 }
 
-/// A folder of the section.
+/// A folder of the library.
 #[derive(Debug, Serialize)]
 struct ListedFolder {
     path: PathBuf,
@@ -39,12 +40,12 @@ struct ListedFile {
 }
 
 impl Listing {
-    /// Reads the library of the section whose settings are in `state`.
+    /// Reads the library whose settings are in `state`.
     pub fn read(state: &Path) -> Result<Self, String> {
         let failed = |e: &dyn std::fmt::Display| format!("{}: {e}", state.display());
-        let settings: SectionSettings = match std::fs::read(state) {
+        let settings: Settings = match std::fs::read(state) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| failed(&e))?,
-            Err(e) if e.kind() == ErrorKind::NotFound => SectionSettings::default(),
+            Err(e) if e.kind() == ErrorKind::NotFound => Settings::default(),
             Err(e) => return Err(failed(&e)),
         };
         let cache = Cache::load(&store::cache_file(state));
@@ -61,9 +62,9 @@ impl Listing {
         Ok(Listing { folders: folders.collect(), files })
     }
 
-    /// The path of every media file, one per line.
+    /// The path of every video and sound file, one per line.
     pub fn text(&self) -> String {
-        let media = self.files.iter().filter(|file| file.kind == FileKind::Media);
+        let media = self.files.iter().filter(|file| file.kind.plays());
         media.map(|file| file.path.display().to_string()).collect::<Vec<_>>().join("\n")
     }
 
@@ -88,14 +89,13 @@ fn listed(cache: &Cache, source: &Source, entry: &Entry) -> ListedFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media::MediaType;
+    use crate::desk::Desk;
     use crate::scanner;
-    use crate::section::Section;
 
     #[tokio::test]
     async fn lists_the_files_of_every_folder() {
         let dir = tempfile::tempdir().unwrap();
-        let state = dir.path().join("vdesk.json");
+        let state = dir.path().join("mediadesk.json");
         assert!(Listing::read(&state).unwrap().files.is_empty());
 
         let films = dir.path().join("films");
@@ -103,9 +103,9 @@ mod tests {
         for name in ["a.mkv", "a.srt"] {
             std::fs::write(films.join(name), b"123").unwrap();
         }
-        let section = Section::load(MediaType::Video, &state);
-        scanner::add_source(&section, films.clone()).await.unwrap();
-        scanner::add_source(&section, dir.path().join("gone")).await.unwrap();
+        let desk = Desk::load(&state);
+        scanner::add_source(&desk, films.clone()).await.unwrap();
+        scanner::add_source(&desk, dir.path().join("gone")).await.unwrap();
 
         let listing = Listing::read(&state).unwrap();
         assert_eq!(listing.text(), films.join("a.mkv").display().to_string());
@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn settings_that_cannot_be_read_are_an_error() {
         let dir = tempfile::tempdir().unwrap();
-        let state = dir.path().join("vdesk.json");
+        let state = dir.path().join("mediadesk.json");
         std::fs::write(&state, b"{").unwrap();
         assert!(Listing::read(&state).is_err());
     }

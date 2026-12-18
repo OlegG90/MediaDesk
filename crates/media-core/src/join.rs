@@ -4,7 +4,9 @@
 
 use crate::library::Cache;
 use crate::media::FileKind;
-use crate::store::{self, SectionSettings};
+use crate::programs::PI;
+use crate::settings::Settings;
+use crate::store;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -26,9 +28,9 @@ pub fn join(old: &Old, new: &Path) -> Result<(), String> {
     if new.exists() {
         return Ok(());
     }
-    let app: Option<Map<String, Value>> = read(&old.app)?;
-    let video: Option<SectionSettings> = read(&old.video)?;
-    let music: Option<SectionSettings> = read(&old.music)?;
+    let mut app: Option<Map<String, Value>> = read(&old.app)?;
+    let video: Option<Settings> = read(&old.video)?;
+    let music: Option<Settings> = read(&old.music)?;
     if app.is_none() && video.is_none() && music.is_none() {
         return Ok(());
     }
@@ -40,6 +42,9 @@ pub fn join(old: &Old, new: &Path) -> Result<(), String> {
     let mut settings = video.unwrap_or_default();
     let music_cache = Cache::load(&store::cache_file(&old.music));
     add_music(&mut settings, &mut cache, music.unwrap_or_default(), &music_cache);
+    if let Some(Value::String(pi)) = app.as_mut().and_then(|app| app.remove("piPath")) {
+        settings.programs.insert(PI.id.into(), pi);
+    }
     let cache_file = store::cache_file(new);
     cache.save(&cache_file).map_err(|e| store::failed(&cache_file, e))?;
 
@@ -72,7 +77,7 @@ fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
 
 /// Adds what Music had to what Video had. Both numbered their folders and
 /// actions from one, so Music's get numbers of their own.
-fn add_music(settings: &mut SectionSettings, cache: &mut Cache, music: SectionSettings, music_cache: &Cache) {
+fn add_music(settings: &mut Settings, cache: &mut Cache, music: Settings, music_cache: &Cache) {
     for mut source in music.sources {
         // A folder in both has Video's list, which has the audio files too.
         if settings.sources.iter().any(|known| known.is_at(&source.path)) {
@@ -81,7 +86,8 @@ fn add_music(settings: &mut SectionSettings, cache: &mut Cache, music: SectionSe
         let id = store::next_id(settings.sources.iter().map(|s| s.id.as_str()), "source");
         cache.adopt(music_cache, &source.id, &id);
         for entry in cache.entries.get_mut(&id).into_iter().flatten() {
-            if entry.kind == FileKind::Media {
+            // Music called its own files media, as Video did.
+            if entry.kind == FileKind::Video {
                 entry.kind = FileKind::Audio;
             }
         }
@@ -111,8 +117,8 @@ fn add_music(settings: &mut SectionSettings, cache: &mut Cache, music: SectionSe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media::MediaType;
-    use crate::section::Section;
+    use crate::desk::Desk;
+    use crate::settings::Dock;
 
     /// The old apps' files in a folder, and where the new one goes.
     fn files(dir: &Path) -> (Old, PathBuf) {
@@ -144,7 +150,7 @@ mod tests {
         let (old, new) = files(dir.path());
         std::fs::write(&old.video, VIDEO).unwrap();
         std::fs::write(&old.music, MUSIC).unwrap();
-        std::fs::write(&old.app, r#"{"tray": true, "agentDock": "bottom", "agentAccepted": true}"#).unwrap();
+        std::fs::write(&old.app, r#"{"tray": true, "agentDock": "bottom", "agentAccepted": true, "piPath": "C:/pi.exe"}"#).unwrap();
         std::fs::write(dir.path().join("mediahub.undo.json"), "[[]]").unwrap();
         cache(dir.path(), "vdesk", r#"{"version": 2, "statuses": {}, "entries": {"source-1": [{"key": "source-1:a.mkv",
             "path": "C:/v/a.mkv", "folder": "", "name": "a.mkv", "size": 1, "mtime": 2, "sourceId": "source-1"}]}}"#);
@@ -155,16 +161,17 @@ mod tests {
 
         join(&old, &new).unwrap();
 
-        let section = Section::load(MediaType::Video, &new);
-        let settings = section.store.read(Clone::clone);
+        let desk = Desk::load(&new);
+        let settings = desk.store.read(Clone::clone);
         let sources: Vec<_> = settings.sources.iter().map(|s| (s.id.as_str(), s.path.to_str().unwrap())).collect();
         assert_eq!(sources, [("source-1", "C:/v"), ("source-2", "//nas/all"), ("source-3", "C:/m")]);
         let actions: Vec<_> = settings.actions.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect();
         assert_eq!(actions, [("action-1", "Tag"), ("action-2", "Gain")]);
         assert_eq!((settings.last_apps["mkv"].as_str(), settings.last_apps["mp3"].as_str()), ("VLC", "foobar2000"));
-        assert_eq!(settings.programs["ffprobe"], "C:/ffprobe.exe");
+        assert_eq!((settings.programs["ffprobe"].as_str(), settings.programs["pi"].as_str()), ("C:/ffprobe.exe", "C:/pi.exe"));
+        assert!(settings.agent_accepted && settings.agent_dock == Dock::Bottom);
         // The folder out of reach still shows its files, as audio, with what was read of them.
-        let entries = section.library.entries();
+        let entries = desk.library.entries();
         let track = entries.iter().find(|e| e.key == "source-3:x/b.mp3").unwrap();
         assert_eq!((track.source_id.as_str(), track.kind, track.codec.as_deref()), ("source-3", FileKind::Audio, Some("mp3")));
         assert!(entries.iter().any(|e| e.key == "source-1:a.mkv"));

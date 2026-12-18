@@ -1,54 +1,11 @@
-//! Settings kept in a JSON file, and those of a section: its sources, its
-//! custom actions and the apps last used.
+//! Values kept in JSON files, such as the settings, and where those files are.
 
-use crate::actions::Action;
-use crate::library::Source;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use serde::Serialize;
 use std::fmt::Display;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-
-/// What a section keeps of its own, whichever shell it runs in.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SectionSettings {
-    #[serde(default)]
-    pub sources: Vec<Source>,
-    #[serde(default)]
-    pub actions: Vec<Action>,
-    /// The ids of the modules turned off.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub disabled_modules: Vec<String>,
-    /// Where the programs are that the user chose, by their ids.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub programs: BTreeMap<String, String>,
-    /// The name of the app last chosen in "Open with", by file extension.
-    #[serde(default)]
-    pub last_apps: BTreeMap<String, String>,
-    /// Closing the window of the section's own app hides it in the tray.
-    #[serde(default)]
-    pub tray: bool,
-    /// How Video names files; the usual way until it is set.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name_templates: Option<NameTemplates>,
-}
-
-/// The templates Video names its files by, without the extension.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct NameTemplates {
-    pub film: String,
-    pub episode: String,
-}
-
-/// The names Jellyfin and Plex understand.
-impl Default for NameTemplates {
-    fn default() -> Self {
-        NameTemplates { film: "{n}.({y})".into(), episode: "{n}.{s00e00}.[{t}]".into() }
-    }
-}
 
 /// The persisted settings, kept behind a lock so commands can read and update
 /// them from any thread.
@@ -166,13 +123,14 @@ fn is_writable(dir: &Path, app: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::Status;
+    use crate::library::{Source, Status};
+    use crate::settings::Settings;
 
     #[test]
     fn store_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("mediahub.json");
-        let store = Store::<SectionSettings>::load(path.clone());
+        let path = dir.path().join("mediadesk.json");
+        let store = Store::<Settings>::load(path.clone());
         store.update(|s| {
             s.sources.push(Source {
                 id: "s1".into(),
@@ -181,14 +139,14 @@ mod tests {
             })
         });
         store.save().unwrap();
-        let loaded = Store::<SectionSettings>::load(path.clone());
+        let loaded = Store::<Settings>::load(path.clone());
         assert_eq!(loaded.read(|s| s.sources.len()), 1);
     }
 
     #[test]
     fn write_atomically_leaves_no_tmp() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("mediahub.json");
+        let path = dir.path().join("mediadesk.json");
         write_atomically(&path, b"{}").unwrap();
         assert!(path.exists());
         assert!(!path.with_extension("tmp").exists());

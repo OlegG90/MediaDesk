@@ -466,7 +466,6 @@ fn verbatim(path: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::library::{scan_source, Source, Status};
-    use crate::media::MediaType;
     use std::fs;
 
     /// The files as a scan finds them, each with its own name as content.
@@ -475,7 +474,7 @@ mod tests {
             fs::write(dir.join(name), name).unwrap();
         }
         let source = Source { id: "s1".into(), path: dir.to_path_buf(), status: Status::unknown() };
-        let (_, found) = scan_source(&source, MediaType::Video);
+        let (_, found) = scan_source(&source);
         names.iter().map(|name| found.iter().find(|e| e.name == *name).unwrap().clone()).collect()
     }
 

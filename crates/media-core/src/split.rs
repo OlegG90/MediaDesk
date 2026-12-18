@@ -1,12 +1,11 @@
-//! The move from one settings file for everything to one per section. MediaHub
-//! used to keep every source and action in its own file; each now goes to the
-//! section it belongs to, and what it kept for books, which Book Reader looks
-//! after itself, goes away.
+//! What MediaHub's first settings file held for Video and Music goes to a file
+//! for each, as its later versions kept them; `join` goes on from there. What
+//! it kept for books goes away.
 
 use crate::actions::Action;
 use crate::library::{Cache, Source};
-use crate::media::MediaType;
-use crate::store::{self, failed, read_if_there, SectionSettings, Store};
+use crate::settings::Settings;
+use crate::store::{self, failed, read_if_there, Store};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -14,14 +13,14 @@ use std::path::{Path, PathBuf};
 /// What the shared file held for the sections.
 const MOVED: [&str; 3] = ["sources", "actions", "lastApps"];
 
-/// Moves the sections' part of `shared` to their own files, with what its cache
-/// knows of their folders. Does nothing when there is none. A copy of the old
+/// Moves the part of each section, `video` and `music`, from `shared` to the
+/// file given for it, with what its cache knows of their folders. Does nothing when there is none. A copy of the old
 /// file stays beside it.
 ///
 /// The old part goes last, and what a section has already is left alone, so a
 /// move cut short can run again. Until it succeeds the sections must not be
 /// used: they would lack what is still in `shared`.
-pub fn split(shared: &Path, sections: &[(MediaType, PathBuf)]) -> Result<(), String> {
+pub fn split(shared: &Path, sections: &[(&str, PathBuf)]) -> Result<(), String> {
     let Some(bytes) = read_if_there(shared)? else { return Ok(()) };
     let Ok(mut all) = serde_json::from_slice::<Map<String, Value>>(&bytes) else { return Ok(()) };
     if !MOVED.iter().any(|key| all.contains_key(*key)) {
@@ -36,7 +35,7 @@ pub fn split(shared: &Path, sections: &[(MediaType, PathBuf)]) -> Result<(), Str
     read_if_there(&shared_cache)?;
     let cache = Cache::load(&shared_cache);
     for (media_type, state) in sections {
-        move_section(&all, &cache, *media_type, state)?;
+        move_section(&all, &cache, media_type, state)?;
     }
 
     for key in MOVED {
@@ -55,17 +54,17 @@ pub fn split(shared: &Path, sections: &[(MediaType, PathBuf)]) -> Result<(), Str
 fn move_section(
     all: &Map<String, Value>,
     shared_cache: &Cache,
-    media_type: MediaType,
+    media_type: &str,
     state: &Path,
 ) -> Result<(), String> {
     if let Some(bytes) = read_if_there(state)? {
-        serde_json::from_slice::<SectionSettings>(&bytes).map_err(|e| failed(state, e))?;
+        serde_json::from_slice::<Settings>(&bytes).map_err(|e| failed(state, e))?;
     }
     let sources: Vec<Source> = items_of(all, "sources", media_type);
     let actions: Vec<Action> = items_of(all, "actions", media_type);
     let cache_file = store::cache_file(state);
     let mut cache = Cache::load(&cache_file);
-    let store = Store::<SectionSettings>::load(state.to_path_buf());
+    let store = Store::<Settings>::load(state.to_path_buf());
     store.update(|settings| {
         for mut source in sources {
             if settings.sources.iter().any(|known| known.is_at(&source.path)) {
@@ -102,10 +101,10 @@ fn move_section(
 
 /// The items of one list that belong to a section; one that can't be read is
 /// left out, as the copy still has it.
-fn items_of<T: DeserializeOwned>(all: &Map<String, Value>, key: &str, media_type: MediaType) -> Vec<T> {
+fn items_of<T: DeserializeOwned>(all: &Map<String, Value>, key: &str, media_type: &str) -> Vec<T> {
     let items = all.get(key).and_then(Value::as_array).into_iter().flatten();
     items
-        .filter(|item| item.get("mediaType").is_some_and(|value| *value == serde_json::json!(media_type)))
+        .filter(|item| item.get("mediaType").is_some_and(|value| value == media_type))
         .filter_map(|item| T::deserialize(item).ok())
         .collect()
 }
@@ -113,7 +112,7 @@ fn items_of<T: DeserializeOwned>(all: &Map<String, Value>, key: &str, media_type
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::section::Section;
+    use crate::desk::Desk;
 
     const SHARED: &str = r#"{
         "sources": [
@@ -141,17 +140,17 @@ mod tests {
         std::fs::write(&shared, SHARED).unwrap();
         std::fs::create_dir(cache.parent().unwrap()).unwrap();
         std::fs::write(&cache, CACHE).unwrap();
-        let state = |media: MediaType| dir.path().join(format!("{}.json", media.app_name()));
-        let sections = [MediaType::Video, MediaType::Music].map(|media| (media, state(media)));
+        let state = |media: &str| dir.path().join(format!("{media}.json"));
+        let sections = ["video", "music"].map(|media| (media, state(media)));
 
         split(&shared, &sections).unwrap();
 
-        let video = Section::load(MediaType::Video, &state(MediaType::Video));
+        let video = Desk::load(&state("video"));
         assert_eq!(video.store.read(|s| s.sources.iter().map(|s| s.id.clone()).collect::<Vec<_>>()), ["source-1"]);
         assert!(video.store.read(|s| s.actions.is_empty()));
         // The folder is out of reach, so only the cache knows its files.
         assert_eq!(video.library.entries()[0].codec.as_deref(), Some("hevc"));
-        let music = Section::load(MediaType::Music, &state(MediaType::Music));
+        let music = Desk::load(&state("music"));
         assert_eq!(music.store.read(|s| (s.sources.len(), s.actions[0].name.clone())), (1, "Tag".into()));
 
         let left: Value = serde_json::from_slice(&std::fs::read(&shared).unwrap()).unwrap();
@@ -165,7 +164,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let shared = dir.path().join("app.json");
         let state = dir.path().join("mdesk.json");
-        let sections = [(MediaType::Music, state.clone())];
+        let sections = [("music", state.clone())];
         // The section already has a folder of its own under the same id.
         std::fs::write(&state, r#"{"sources": [{"id": "source-2", "path": "D:/own"}]}"#).unwrap();
         std::fs::write(&shared, SHARED).unwrap();
@@ -175,7 +174,7 @@ mod tests {
         split(&shared, &sections).unwrap();
 
         assert_eq!(std::fs::read(&state).unwrap(), after);
-        let settings: SectionSettings = serde_json::from_slice(&after).unwrap();
+        let settings: Settings = serde_json::from_slice(&after).unwrap();
         let sources: Vec<_> = settings.sources.iter().map(|s| (s.id.as_str(), s.path.to_str().unwrap())).collect();
         assert_eq!(sources, [("source-2", "D:/own"), ("source-3", "C:/m")]);
         assert_eq!(settings.actions.len(), 1);
@@ -188,7 +187,7 @@ mod tests {
         std::fs::write(&shared, SHARED).unwrap();
         std::fs::write(&state, "{\"sources\": [").unwrap();
 
-        let error = split(&shared, &[(MediaType::Music, state.clone())]).unwrap_err();
+        let error = split(&shared, &[("music", state.clone())]).unwrap_err();
 
         assert!(error.contains("mdesk.json"), "{error}");
         assert_eq!(std::fs::read_to_string(&state).unwrap(), "{\"sources\": [");

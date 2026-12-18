@@ -1,68 +1,51 @@
-//! The media kinds MediaHub understands and the file extensions of each.
+//! The kinds of files Media Desk understands, told by their extensions.
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum MediaType {
-    Video,
-    Music,
-}
-
-/// What a file is to the section that lists it.
+/// What a file in the library is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FileKind {
-    /// What the section is about.
+    /// Called `media` in the files of the apps before Media Desk.
     #[default]
-    Media,
-    /// A sound track kept beside its video.
+    #[serde(alias = "media")]
+    Video,
     Audio,
     Subtitles,
     /// Not media at all.
     Other,
 }
 
-/// Sound tracks that come apart from a video, besides what Music lists.
-const TRACKS: &[&str] = &["mka", "ac3", "eac3", "dts", "dtshd", "thd"];
+const VIDEO: &[&str] = &["mp4", "mkv", "avi", "mov", "m4v", "webm", "flv", "wmv", "ts", "m2ts", "mpg", "mpeg"];
+/// Sound files whose tags can be read and written.
+const TAGGED: &[&str] = &["mp3", "flac", "m4a", "ogg", "opus", "wav", "aac", "aiff"];
+/// The other sound files: mostly tracks that come apart from a video.
+const SOUND: &[&str] = &["wma", "mka", "ac3", "eac3", "dts", "dtshd", "thd"];
 const SUBTITLES: &[&str] = &["srt", "ass", "ssa", "sub", "idx", "sup", "vtt", "smi"];
 
-impl MediaType {
-    /// The app this kind belongs to. Its state files carry the name, whichever
-    /// shell the section runs in.
-    pub fn app_name(self) -> &'static str {
-        match self {
-            MediaType::Video => "vdesk",
-            MediaType::Music => "mdesk",
+impl FileKind {
+    /// What a file is by its name.
+    pub fn of(name: &str) -> Self {
+        if has_extension(name, VIDEO) {
+            FileKind::Video
+        } else if has_extension(name, TAGGED) || has_extension(name, SOUND) {
+            FileKind::Audio
+        } else if has_extension(name, SUBTITLES) {
+            FileKind::Subtitles
+        } else {
+            FileKind::Other
         }
     }
 
-    /// What a file is to this section by its name.
-    pub fn kind_of(self, name: &str) -> FileKind {
-        if self.matches(name) {
-            return FileKind::Media;
-        }
-        match self {
-            MediaType::Video if MediaType::Music.matches(name) || has_extension(name, TRACKS) => FileKind::Audio,
-            MediaType::Video if has_extension(name, SUBTITLES) => FileKind::Subtitles,
-            _ => FileKind::Other,
-        }
+    /// Whether it plays by itself: a video or a sound file.
+    pub fn plays(self) -> bool {
+        matches!(self, FileKind::Video | FileKind::Audio)
     }
+}
 
-    /// The file extensions this kind lists.
-    pub fn extensions(self) -> &'static [&'static str] {
-        match self {
-            MediaType::Video => &[
-                "mp4", "mkv", "avi", "mov", "m4v", "webm", "flv", "wmv", "ts", "m2ts", "mpg", "mpeg",
-            ],
-            MediaType::Music => &["mp3", "flac", "m4a", "ogg", "opus", "wav", "aac", "wma", "aiff"],
-        }
-    }
-
-    /// Whether a file name ends in one of this kind's extensions, ignoring case.
-    pub fn matches(self, name: &str) -> bool {
-        has_extension(name, self.extensions())
-    }
+/// Whether the file is of a kind whose tags the app reads and writes.
+pub fn has_tags(name: &str) -> bool {
+    has_extension(name, TAGGED)
 }
 
 fn has_extension(name: &str, extensions: &[&str]) -> bool {
@@ -72,26 +55,21 @@ fn has_extension(name: &str, extensions: &[&str]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileKind, MediaType};
+    use super::*;
 
     #[test]
-    fn matches_case_insensitively() {
-        assert!(MediaType::Video.matches("Movie.MKV"));
-        assert!(!MediaType::Video.matches("song.mp3"));
-    }
-
-    #[test]
-    fn tells_what_lies_beside_a_video() {
-        let kind = |name| MediaType::Video.kind_of(name);
-        assert_eq!(kind("Film.mkv"), FileKind::Media);
-        assert_eq!(kind("Film.ukr.ac3"), FileKind::Audio);
-        assert_eq!(kind("Film.en.SRT"), FileKind::Subtitles);
-        assert_eq!(kind("Film.mkv.!qB"), FileKind::Other);
-        assert_eq!(MediaType::Music.kind_of("cover.jpg"), FileKind::Other);
-    }
-
-    #[test]
-    fn no_false_suffix() {
-        assert!(!MediaType::Music.matches("x.mp3.txt"));
+    fn tells_files_by_their_extension() {
+        for (name, kind) in [
+            ("Film.MKV", FileKind::Video),
+            ("Film.ukr.ac3", FileKind::Audio),
+            ("song.mp3", FileKind::Audio),
+            ("Film.en.SRT", FileKind::Subtitles),
+            ("Film.mkv.!qB", FileKind::Other),
+            ("x.mp3.txt", FileKind::Other),
+            ("mp3", FileKind::Other),
+        ] {
+            assert_eq!(FileKind::of(name), kind, "{name}");
+        }
+        assert!(has_tags("song.FLAC") && !has_tags("Film.ukr.ac3"));
     }
 }

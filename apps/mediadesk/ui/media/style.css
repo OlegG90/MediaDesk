@@ -1,0 +1,76 @@
+.rename-dialog {
+  width: 720px;
+}
+
+.rename-given {
+  display: flex;
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
+.rename-given label {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+}
+
+.rename-given label:last-child {
+  flex: 0 1 140px;
+}
+
+.rename-given input {
+  width: 100%;
+}
+
+.rename-dialog .summary {
+  margin: 8px 0;
+}
+
+.rename-dialog .summary:empty {
+  display: none;
+}
+
+.rename-dialog .changes {
+  max-height: 50vh;
+}
+
+.tags h3 {
+  align-items: center;
+}
+
+.tags h3 button {
+  margin: -6px -8px -6px auto;
+  color: var(--accent);
+}
+
+.tag-form {
+  display: grid;
+  gap: 8px;
+}
+
+.tag-form label {
+  display: grid;
+  gap: 4px;
+}
+
+.tag-form input,
+.tag-form textarea {
+  width: 100%;
+}
+
+.tag-form textarea {
+  resize: vertical;
+}
+
+.tag-form .error {
+  margin: 0;
+}
+
+.tag-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.tag-buttons button {
+  flex: 1;
+}

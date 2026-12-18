@@ -1962,17 +1962,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mdesk"
-version = "0.1.0"
-dependencies = [
- "media-core",
- "plugin-music",
- "shell-common",
- "tauri",
- "tauri-build",
-]
-
-[[package]]
 name = "media-core"
 version = "0.1.0"
 dependencies = [
@@ -1983,19 +1972,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "mediahub"
+name = "mediadesk"
 version = "0.1.0"
 dependencies = [
  "keyring",
+ "lofty",
  "media-core",
- "plugin-music",
- "plugin-video",
  "serde",
  "serde_json",
- "shell-common",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tempfile",
  "tokio",
  "ureq",
  "windows",
@@ -2595,31 +2586,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "plugin-music"
-version = "0.1.0"
-dependencies = [
- "lofty",
- "media-core",
- "serde",
- "tauri",
- "tauri-plugin",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "plugin-video"
-version = "0.1.0"
-dependencies = [
- "media-core",
- "serde",
- "serde_json",
- "tauri",
- "tauri-plugin",
- "tokio",
-]
-
-[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3131,20 +3097,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
-]
-
-[[package]]
-name = "shell-common"
-version = "0.1.0"
-dependencies = [
- "media-core",
- "serde",
- "tauri",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "tokio",
- "windows",
 ]
 
 [[package]]
@@ -4156,17 +4108,6 @@ dependencies = [
  "js-sys",
  "serde_core",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "vdesk"
-version = "0.1.0"
-dependencies = [
- "media-core",
- "plugin-video",
- "shell-common",
- "tauri",
- "tauri-build",
 ]
 
 [[package]]

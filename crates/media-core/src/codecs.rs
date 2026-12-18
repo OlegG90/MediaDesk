@@ -76,9 +76,8 @@ async fn read_with_timeout(entry: &Entry, read: &impl ReadCodec) -> Option<Optio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media::MediaType;
+    use crate::desk::Desk;
     use crate::scanner;
-    use crate::section::Section;
 
     fn read(path: &Path) -> Result<Option<String>, String> {
         match std::fs::read_to_string(path).unwrap().as_str() {
@@ -95,10 +94,10 @@ mod tests {
             std::fs::write(media.path().join(name), text).unwrap();
         }
         let app = tempfile::tempdir().unwrap();
-        let state = app.path().join("vdesk.json");
-        let section = Section::load(MediaType::Video, &state);
-        let library = &section.library;
-        scanner::add_source(&section, media.path().into()).await.unwrap();
+        let state = app.path().join("mediadesk.json");
+        let desk = Desk::load(&state);
+        let library = &desk.library;
+        scanner::add_source(&desk, media.path().into()).await.unwrap();
         assert_eq!(library.without_codec().len(), 3);
 
         let unread = read_missing(library, &read, &HashSet::new()).await;
@@ -108,7 +107,7 @@ mod tests {
         let left: Vec<_> = library.without_codec().into_iter().map(|e| e.name).collect();
         assert_eq!(left, vec!["c.mp4"]);
 
-        let reloaded = Section::load(MediaType::Video, &state).library;
+        let reloaded = Desk::load(&state).library;
         assert_eq!(reloaded.entries()[0].codec.as_deref(), Some("h264"));
     }
 }
