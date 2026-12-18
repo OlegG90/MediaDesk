@@ -6,12 +6,11 @@
     "ui/*"
   ],
   "scripts": {
-    "dev": "npm run build:books && cd apps/mediahub && tauri dev",
+    "dev": "cd apps/mediahub && tauri dev",
     "dev:video": "cd apps/video && tauri dev",
     "dev:music": "cd apps/music && tauri dev",
     "vite": "vite -c vite.config.ts",
-    "build:books": "node scripts/books-page.mjs",
-    "build:web": "tsc --noEmit && npm run build:books && vite build apps/mediahub/ui -c vite.config.ts && vite build apps/video/ui -c vite.config.ts && vite build apps/music/ui -c vite.config.ts",
+    "build:web": "tsc --noEmit && vite build apps/mediahub/ui -c vite.config.ts && vite build apps/video/ui -c vite.config.ts && vite build apps/music/ui -c vite.config.ts",
     "build": "npm run build:web && cargo build --release -p mediahub -p vdesk -p mdesk --features tauri/custom-protocol",
     "test": "vitest run && cargo test --workspace"
   },
@@ -25,8 +24,7 @@
     "@mediahub/ui-music": "*",
     "@mediahub/ui-shared": "*",
     "@mediahub/ui-video": "*",
-    "@tauri-apps/api": "^2.11.1",
-    "book-reader": "git+https://github.com/OlegG90/book-reader.git#6aef6a1d4e7afe58d5895b0b1ad887360b00d4b0"
+    "@tauri-apps/api": "^2.11.1"
   },
   "engines": {
     "node": "^24.15.0 || >=26.0.0"

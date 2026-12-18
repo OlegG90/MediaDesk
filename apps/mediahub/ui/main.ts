@@ -1,12 +1,10 @@
 import './agent.css'
 import * as music from '@mediahub/ui-music'
-import { ModuleSettings, type NavItem, NavPane, rescanOnFocus, type Page, Programs, sectionPrograms, type SectionView } from '@mediahub/ui-shared'
+import { ModuleSettings, NavPane, rescanOnFocus, type Page, Programs, sectionPrograms, type SectionView } from '@mediahub/ui-shared'
 import * as video from '@mediahub/ui-video'
 import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
 import { AgentPanel } from './agent'
 import { AgentSettings } from './agent-settings'
-import { BooksSection } from './books'
 
 interface Settings {
   tray: boolean
@@ -15,7 +13,6 @@ interface Settings {
 
 /** The app's own pages; the sections' pages are `<section>:<page>`. */
 const APP = 'app'
-const BOOKS = 'books'
 /** Opens and closes the panel beside the pages. */
 const AGENT = 'agent'
 
@@ -24,11 +21,6 @@ const byId = <T extends HTMLElement = HTMLElement>(id: string): T => document.ge
 const appView = byId('app')
 const setTrayEl = byId<HTMLInputElement>('set-tray')
 const setAutostartEl = byId<HTMLInputElement>('set-autostart')
-const inBooks = (page: NavItem): NavItem => ({ ...page, id: `${BOOKS}:${page.id}` })
-const books = new BooksSection(byId(BOOKS), (pages, shown) => {
-  pane.setItems(BOOKS, pages.map(inBooks))
-  if (!books.hidden) pane.select(`${BOOKS}:${shown}`)
-})
 
 const agent = new AgentPanel(() => sections.video.rescan())
 byId('work').append(agent.element)
@@ -63,7 +55,6 @@ const pane = new NavPane(
   byId('layout'),
   [
     ...groups,
-    { id: BOOKS, label: 'Books', icon: 'books', items: BooksSection.pages.map(inBooks) },
     { id: AGENT, label: 'Agent', icon: 'chat' },
     { id: APP, label: 'System', icon: 'settings' },
   ],
@@ -78,8 +69,6 @@ function show(id: string): void {
     if (name === shown) section.show(page as Page)
     else section.hide()
   }
-  if (shown === BOOKS) books.show(page)
-  else books.hide()
   appView.hidden = id !== APP
   if (id === APP) void loadSettings()
 }
@@ -99,9 +88,7 @@ setAutostartEl.addEventListener('change', () => {
   invoke('set_autostart', { enabled: setAutostartEl.checked }).catch(console.error)
 })
 
-// A book's window asks for the library.
-listen<string>('show-page', ({ payload }) => show(payload)).catch(console.error)
-show(location.hash.slice(1) || 'video:library')
+show('video:library')
 rescanOnFocus(Object.values(sections))
 void programs.load()
 // A section can be asked only once it is open.

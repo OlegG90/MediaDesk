@@ -13,25 +13,14 @@
     "security": {
       "csp": {
         "default-src": "'self' ipc: http://ipc.localhost",
-        "script-src": "'self'",
-        "style-src": "'self' 'unsafe-inline' blob:",
-        "img-src": "'self' blob: data:",
-        "font-src": "'self' blob: data:",
-        "media-src": "'self' blob: data:",
-        "frame-src": "blob: http://tauri.localhost/books.html",
-        "connect-src": "'self' ipc: http://ipc.localhost blob:",
-        "worker-src": "'self' blob:"
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data:"
       },
       "devCsp": {
         "default-src": "'self' ipc: http://ipc.localhost",
-        "script-src": "'self'",
-        "style-src": "'self' 'unsafe-inline' blob:",
-        "img-src": "'self' blob: data:",
-        "font-src": "'self' blob: data:",
-        "media-src": "'self' blob: data:",
-        "frame-src": "blob: http://localhost:1422/books.html",
-        "connect-src": "'self' ipc: http://ipc.localhost blob: ws://localhost:1422",
-        "worker-src": "'self' blob:"
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data:",
+        "connect-src": "'self' ipc: http://ipc.localhost ws://localhost:1422"
       }
     }
   },

@@ -2,7 +2,7 @@
 
 use crate::tray;
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 pub const LABEL: &str = "main";
 
@@ -13,10 +13,8 @@ pub const LABEL: &str = "main";
 const NO_CONTEXT_MENU_SCRIPT: &str =
     "document.addEventListener('contextmenu', e => { if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')) return; e.preventDefault(); });";
 
-/// Opens the window, at `page` if one is given.
-pub(crate) fn open(app: &AppHandle, page: Option<&str>) -> tauri::Result<()> {
-    let url = page.map_or_else(WebviewUrl::default, |page| WebviewUrl::App(format!("index.html#{page}").into()));
-    WebviewWindowBuilder::new(app, LABEL, url)
+pub(crate) fn open(app: &AppHandle) -> tauri::Result<()> {
+    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::default())
         .title(&app.package_info().name)
         .inner_size(1100.0, 800.0)
         .min_inner_size(400.0, 300.0)
@@ -30,9 +28,8 @@ pub(crate) fn open(app: &AppHandle, page: Option<&str>) -> tauri::Result<()> {
 enum Phase {
     Open,
     Closing,
-    /// Asked for while it was closing: it opens again, at a page if one is
-    /// given, once it is gone.
-    Reopening(Option<String>),
+    /// Asked for while it was closing: it opens again once it is gone.
+    Reopening,
 }
 
 static PHASE: Mutex<Phase> = Mutex::new(Phase::Open);
@@ -45,23 +42,19 @@ pub(crate) fn closing() {
     }
 }
 
-/// Brings the window to the front, also from the tray, and to `page` if one is
-/// given. Opens it again if it was closed while another window kept the app running.
-pub fn show(app: &AppHandle, page: Option<&str>) {
+/// Brings the window to the front, also from the tray.
+pub(crate) fn show(app: &AppHandle) {
     {
         let mut phase = PHASE.lock().unwrap();
         if !matches!(*phase, Phase::Open) {
-            *phase = Phase::Reopening(page.map(str::to_string));
+            *phase = Phase::Reopening;
             return;
         }
     }
     let Some(window) = app.get_webview_window(LABEL) else {
-        let _ = open(app, page);
+        let _ = open(app);
         return;
     };
-    if let Some(page) = page {
-        let _ = app.emit_to(LABEL, "show-page", page);
-    }
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
@@ -74,22 +67,22 @@ pub(crate) fn on_run_event(app: &AppHandle, event: RunEvent) {
     match event {
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == LABEL => {
             let mut phase = PHASE.lock().unwrap();
-            let Phase::Reopening(page) = &*phase else {
+            if !matches!(*phase, Phase::Reopening) {
                 *phase = Phase::Open;
                 return;
-            };
-            let (app, page) = (app.clone(), page.clone());
+            }
+            let app = app.clone();
             tray::forget_quit();
             // Not here: building a window in an event handler would wait for itself.
             tauri::async_runtime::spawn(async move {
-                let opened = open(&app, page.as_deref());
+                let opened = open(&app);
                 *PHASE.lock().unwrap() = Phase::Open;
                 if opened.is_err() && app.webview_windows().is_empty() {
                     app.exit(1);
                 }
             });
         }
-        RunEvent::ExitRequested { api, code: None, .. } if matches!(*PHASE.lock().unwrap(), Phase::Reopening(_)) => {
+        RunEvent::ExitRequested { api, code: None, .. } if matches!(*PHASE.lock().unwrap(), Phase::Reopening) => {
             api.prevent_exit();
         }
         _ => {}

@@ -11,7 +11,6 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 media-core = { path = "crates/media-core" }
-plugin-books = { git = "https://github.com/OlegG90/book-reader", rev = "6aef6a1d4e7afe58d5895b0b1ad887360b00d4b0" }
 plugin-music = { path = "crates/plugin-music" }
 plugin-video = { path = "crates/plugin-video" }
 shell-common = { path = "crates/shell-common" }

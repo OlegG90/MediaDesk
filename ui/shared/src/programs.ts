@@ -7,12 +7,8 @@ import type { MediaType } from './types'
 export interface Program {
   id: string
   label: string
-  /** What is different without it. */
+  /** What is off without it. */
   without: string
-  /** Worth a word at the start when it is missing. */
-  needed: boolean
-  /** What to know about choosing another one. */
-  note?: string
   /** Where it was found. */
   path?: string
   /** The path from the settings. */
@@ -77,7 +73,7 @@ export class Programs {
     this.notify(all.map(({ program }) => program))
   }
 
-  private row({ id, label, without, needed, path, configured, note: hint }: Program, from: ProgramList): HTMLElement {
+  private row({ id, label, without, path, configured }: Program, from: ProgramList): HTMLElement {
     const set = async (to: string | null): Promise<void> => {
       await from.set(id, to)
       await this.load()
@@ -91,18 +87,17 @@ export class Programs {
     choose.dataset.id = `choose ${id}`
     const reset = button('quiet', ['Find by itself'], () => void attempt(this.error, () => set(null)))
     const note = el('div', 'note muted', path ?? `Not found. ${without}`)
-    if (!path && needed) note.className = 'note error'
+    if (!path) note.className = 'note error'
     // The path in the settings leads nowhere, and another one was found.
     if (configured && !path?.toLowerCase().startsWith(configured.toLowerCase())) {
       note.append(el('div', '', `Nothing is at ${configured}`))
     }
-    if (hint) note.append(el('div', 'muted', hint))
     return card(label, note, ...(configured ? [reset] : []), choose)
   }
 
   /** Says what is off; once closed, only when something else is missing too. */
   private notify(programs: Program[]): void {
-    const missing = programs.filter(({ needed, path }) => needed && !path)
+    const missing = programs.filter(({ path }) => !path)
     // One that was found again is news the next time it is gone.
     const isFound = (dismissed: string): boolean => programs.some(({ id, path }) => id === dismissed && !!path)
     const dismissed = kept(DISMISSED, [], isList).filter((id) => !isFound(id))

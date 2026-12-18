@@ -14,12 +14,8 @@ pub struct Program {
     pub files: &'static [&'static str],
     /// The folders it may be in besides those on `PATH` and the app's own.
     pub folders: fn() -> Vec<PathBuf>,
-    /// What is different without it, as a sentence.
+    /// What is off without it, as a sentence.
     pub without: &'static str,
-    /// Whether the app says so at the start when it is missing.
-    pub needed: bool,
-    /// What to know about choosing another one, as a sentence.
-    pub note: Option<&'static str>,
 }
 
 pub const FFPROBE: Program = Program {
@@ -28,8 +24,6 @@ pub const FFPROBE: Program = Program {
     files: &["ffprobe.exe"],
     folders: Vec::new,
     without: "Codecs and tracks of videos aren't shown.",
-    needed: true,
-    note: None,
 };
 
 /// The programs a section runs. Music reads its files itself.
@@ -47,9 +41,6 @@ pub struct Found {
     id: &'static str,
     label: &'static str,
     without: &'static str,
-    needed: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    note: Option<&'static str>,
     /// Where it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<PathBuf>,
@@ -96,8 +87,6 @@ impl Program {
             id: self.id,
             label: self.label,
             without: self.without,
-            needed: self.needed,
-            note: self.note,
             path: self.find(configured.as_deref()),
             configured,
         }

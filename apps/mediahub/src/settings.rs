@@ -9,8 +9,6 @@ pub(crate) struct AppSettings {
     #[serde(default)]
     pub(crate) tray: bool,
     #[serde(default)]
-    pub(crate) breader_path: Option<String>,
-    #[serde(default)]
     pub(crate) agent_dock: Dock,
     /// Where Pi is, when the user chose it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
