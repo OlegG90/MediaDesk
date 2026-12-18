@@ -3,6 +3,7 @@
 //! commands read from, and registers `tauri-plugin-opener`.
 
 mod commands;
+mod names;
 mod video;
 
 use media_core::codecs;
@@ -23,9 +24,14 @@ pub fn init() -> TauriPlugin<Wry> {
         .invoke_handler(tauri::generate_handler![
             commands::video_info,
             commands::open_file,
+            commands::rename_preview,
+            commands::rename_apply,
+            commands::name_templates,
+            commands::set_name_templates,
         ])
         .setup(|app, _| {
             app.manage(commands::VideoInfoCache::default());
+            app.manage(commands::VideoPlan::default());
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 if let Ok(section) = app.state::<Sections>().opened(MediaType::Video).await {

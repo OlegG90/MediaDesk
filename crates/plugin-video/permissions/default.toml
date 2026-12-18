@@ -3,4 +3,8 @@ description = "Every command of the Video section"
 permissions = [
   "allow-video-info",
   "allow-open-file",
+  "allow-rename-preview",
+  "allow-rename-apply",
+  "allow-name-templates",
+  "allow-set-name-templates",
 ]

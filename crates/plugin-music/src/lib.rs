@@ -29,6 +29,7 @@ pub fn init() -> TauriPlugin<Wry> {
         ])
         .setup(|app, _| {
             app.manage(commands::MusicInfoCache::default());
+            app.manage(commands::MusicPlan::default());
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 if let Ok(section) = app.state::<Sections>().opened(MediaType::Music).await {

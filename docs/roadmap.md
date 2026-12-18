@@ -2,10 +2,10 @@
 
 ## Stages
 
-Done: the core, Video and Music without video rename, Books, the umbrella with the standalone apps and their command line, and copying and deleting files. Next: renaming video files, then the agent.
+Done: the core, Video, Music, Books, the umbrella with the standalone apps and their command line, and copying and deleting files. Next: the agent.
 
 1. **Shared core (M-01)** — the virtual library as the foundation for Video/Music: sources (local + UNC), a background scanner with timeouts, the index cache, source status (`available`/`unavailable`), file keys (content identity comes with sync), offline resilience (polling + backoff for network folders). Plus the Tauri shell (WinUI3-style) and tray/autostart plumbing.
-2. **Video Catalog/Player (M-02)** — on the core: the file list, ffprobe metadata, playback through system apps, custom actions. Rename by template is still to come.
+2. **Video Catalog/Player (M-02)** — on the core: the file list, ffprobe metadata, playback through system apps, rename by template, custom actions.
 3. **Music Catalog/Player (M-03)** — on the core: tags (`lofty`), tag editing, template rename.
 4. **Books (M-04)** — Book Reader's library in MediaHub's window, from Book Reader's own plugin and page; `--quit` and `--print-library --json` in Book Reader.
 5. **Umbrella (M-05)** — the sections in one window, standalone `vdesk.exe` and `mdesk.exe`, tray/autostart, one app at a time per section, and the standalone apps' command line (`<file>`, `--print-library --json`).

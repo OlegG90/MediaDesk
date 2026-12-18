@@ -1,9 +1,12 @@
-//! Video operations: metadata and opening in a system app.
+//! Video operations: metadata, renames by template and opening in a system app.
 
+use crate::names::{self, Given};
 use crate::video::VideoInfo;
 use crate::{section, CmdResult};
 use media_core::library::Entry;
+use media_core::rename::{LastPlan, Outcome, Preview, Skipped, Wanted};
 use media_core::section::Sections;
+use media_core::store::NameTemplates;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -43,6 +46,67 @@ pub(crate) async fn video_info(
     };
     cache.0.lock().unwrap().insert(key, (entry, info.clone()));
     Ok(info)
+}
+
+/// The renames last shown, for `rename_apply`.
+#[derive(Default)]
+pub(crate) struct VideoPlan(LastPlan);
+
+/// The renames the section's templates make for the files. A `title` or `year`
+/// given here goes to all of them in place of their own.
+#[tauri::command(async)]
+pub(crate) async fn rename_preview(
+    sections: State<'_, Sections>,
+    plan: State<'_, VideoPlan>,
+    keys: Vec<String>,
+    title: Option<String>,
+    year: Option<String>,
+) -> CmdResult<Preview> {
+    let section = section(&sections)?;
+    let templates = section.store.read(|s| s.name_templates.clone()).unwrap_or_default();
+    let given = Given { title, year };
+    let entries = section.library.within_reach(&keys);
+    if entries.is_empty() {
+        return Err("the files can't be reached".into());
+    }
+    let beside = section.library.beside(&entries);
+    let wanted = move || {
+        let (mut wanted, mut skipped) = (Vec::new(), Vec::new());
+        for (entry, beside) in entries.into_iter().zip(beside) {
+            match names::new_name(&entry.name, &entry.folder, &templates, &given) {
+                Ok(name) => wanted.push(Wanted { entry, name, beside }),
+                Err(why) => skipped.push(Skipped { name: entry.name, why }),
+            }
+        }
+        (wanted, skipped)
+    };
+    plan.0.preview(wanted).await
+}
+
+/// Applies the renames of the preview `id` to the files with these keys.
+#[tauri::command(async)]
+pub(crate) async fn rename_apply(plan: State<'_, VideoPlan>, id: u64, keys: Vec<String>) -> CmdResult<Outcome> {
+    plan.0.apply(id, keys).await
+}
+
+/// The templates Video names its files by.
+#[tauri::command]
+pub(crate) fn name_templates(sections: State<Sections>) -> CmdResult<NameTemplates> {
+    Ok(section(&sections)?.store.read(|s| s.name_templates.clone()).unwrap_or_default())
+}
+
+/// Changes the templates; an empty one goes back to the usual.
+#[tauri::command(async)]
+pub(crate) fn set_name_templates(sections: State<Sections>, film: String, episode: String) -> CmdResult<NameTemplates> {
+    let usual = NameTemplates::default();
+    let or = |template: String, usual: String| if template.trim().is_empty() { usual } else { template.trim().into() };
+    let templates = NameTemplates { film: or(film, usual.film), episode: or(episode, usual.episode) };
+    names::check_template(&templates.film, false)?;
+    names::check_template(&templates.episode, true)?;
+    let section = section(&sections)?;
+    section.store.update(|s| s.name_templates = Some(templates.clone()));
+    section.store.save()?;
+    Ok(templates)
 }
 
 /// Opens the file with its default system app.

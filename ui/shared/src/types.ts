@@ -42,6 +42,35 @@ export type AskedFile = { name: string } & (
 /** A file or a folder of a section, for the commands that copy and delete. */
 export type Target = { kind: 'file'; key: string } | { kind: 'folder'; sourceId: string; folder: string }
 
+/** A file's new name in a preview of renames. */
+export interface Change {
+  key: string
+  folder: string
+  oldName: string
+  newName: string
+  /** The new names of its sound tracks and subtitles. */
+  beside: string[]
+  /** Why it can't be applied. */
+  conflict?: string
+}
+
+/** Renames to look at before they are applied. */
+export interface Preview {
+  id: number
+  changes: Change[]
+  /** The files there is no name for. */
+  skipped: { name: string; why: string }[]
+  /** How many files are named so already. */
+  unchanged: number
+}
+
+/** What became of the renames. */
+export interface Outcome {
+  done: number
+  /** What wasn't done, and why. */
+  notes: string[]
+}
+
 export interface Action {
   id: string
   name: string

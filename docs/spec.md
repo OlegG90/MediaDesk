@@ -75,7 +75,10 @@ Video and Music show their files the same way; the layout follows Book Reader's,
 - Lists files from its sources (see Sections).
 - **Metadata** via `ffprobe` (JSON): container, video/audio codecs, resolution, bitrate, duration, tracks/subtitles.
 - **Playback** through system apps: "Open with the default app" (`ShellExecute`) or another registered one (see Open with).
-- *(planned)* **Rename** by template, natively: `preview → confirm → apply`; never overwrites (a duplicate does not clobber the existing file).
+- **Rename** by template, of a file or of all the videos in a folder, from their menus. One template is for films, `{n}.({y})`, and one for episodes, `{n}.{s00e00}.[{t}]`; both can be changed in Video's settings. The title, year, episode number and episode name come from the file's present name, and what it lacks from its folders; a title or year typed in the dialog goes to all the files. Nothing is looked up online.
+  - A preview lists old → new with a tick for each, and what can't be named and why. Only the ticked ones are renamed.
+  - A file is never written over: a name that is taken, or that two files would get, can't be ticked, and one taken in the meantime is left alone and reported. So is a file that changed since the preview.
+  - Separate sound tracks and subtitles that carry the video's name are renamed with it, all or none.
 - Custom actions apply (see below).
 
 ## Music Catalog/Player
@@ -83,7 +86,7 @@ Video and Music show their files the same way; the layout follows Book Reader's,
 - Lists files from its sources.
 - **Metadata**: tags and encoding (codec, bitrate, rate) via `lofty`.
 - **Tag editing** natively (artist, lyrics, …).
-- **Rename** by template, natively, with preview/confirm.
+- **Rename** by template from the tags, natively, with preview/confirm, under the same rules as Video.
 - Custom actions apply.
 
 ## Agent *(planned)*

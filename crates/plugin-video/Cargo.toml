@@ -1,6 +1,6 @@
 [package]
 name = "plugin-video"
-description = "The Video section as a Tauri plugin: metadata and opening files"
+description = "The Video section as a Tauri plugin: metadata, renaming and opening files"
 # Tauri takes the plugin's name in permissions ("video") from this key.
 links = "tauri-plugin-video"
 version.workspace = true

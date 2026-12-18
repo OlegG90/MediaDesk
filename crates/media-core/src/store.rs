@@ -24,6 +24,23 @@ pub struct SectionSettings {
     /// Closing the window of the section's own app hides it in the tray.
     #[serde(default)]
     pub tray: bool,
+    /// How Video names files; the usual way until it is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_templates: Option<NameTemplates>,
+}
+
+/// The templates Video names its files by, without the extension.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NameTemplates {
+    pub film: String,
+    pub episode: String,
+}
+
+/// The names Jellyfin and Plex understand.
+impl Default for NameTemplates {
+    fn default() -> Self {
+        NameTemplates { film: "{n}.({y})".into(), episode: "{n}.{s00e00}.[{t}]".into() }
+    }
 }
 
 /// The persisted settings, kept behind a lock so commands can read and update

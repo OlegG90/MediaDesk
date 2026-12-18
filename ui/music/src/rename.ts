@@ -1,10 +1,5 @@
-import { find } from '@mediahub/ui-shared'
+import { find, type Change, type Outcome, type Preview } from '@mediahub/ui-shared'
 import { invoke } from '@tauri-apps/api/core'
-
-interface RenameItem {
-  oldName: string
-  newName: string
-}
 
 const TEMPLATE = `
   <h2>Rename by template</h2>
@@ -23,6 +18,8 @@ export class RenameForm {
   private readonly template: HTMLInputElement
   private readonly list: HTMLElement
   private readonly applyButton: HTMLElement
+  /** The preview on screen; null while there is none to apply. */
+  private shown: Preview | null = null
 
   constructor(onRenamed: () => void) {
     this.onRenamed = onRenamed
@@ -49,24 +46,30 @@ export class RenameForm {
     const template = this.template.value.trim()
     if (!template) return
     try {
-      const items = await invoke<RenameItem[]>('plugin:music|rename_preview', { template })
+      const preview = await invoke<Preview>('plugin:music|rename_preview', { template })
       if (this.template.value.trim() !== template) return
-      this.showLines(items.map((item) => `${item.oldName} → ${item.newName}`))
-      this.applyButton.hidden = items.length === 0
+      this.shown = preview
+      const line = ({ oldName, newName, conflict }: Change): string =>
+        `${oldName} → ${newName}${conflict ? ` (skipped: ${conflict})` : ''}`
+      this.showLines([...preview.changes.map(line), ...preview.skipped.map(({ name, why }) => `${name}: ${why}`)])
+      this.applyButton.hidden = preview.changes.every(({ conflict }) => conflict)
     } catch (error) {
       console.error(error)
     }
   }
 
   private async apply(): Promise<void> {
-    const template = this.template.value.trim()
-    if (!template) return
+    if (!this.shown) return
+    const { id, changes } = this.shown
+    this.shown = null
+    this.applyButton.hidden = true
     try {
-      const notes = await invoke<string[]>('plugin:music|rename_apply', { template })
-      this.applyButton.hidden = true
-      this.showLines(notes)
+      const keys = changes.map(({ key }) => key)
+      const taken = changes.filter(({ conflict }) => conflict).map(({ oldName, conflict }) => `${oldName}: skipped, ${conflict}`)
+      const { notes } = await invoke<Outcome>('plugin:music|rename_apply', { id, keys })
+      this.showLines([...taken, ...notes])
     } catch (error) {
-      console.error(error)
+      this.showLines([String(error)])
     } finally {
       this.onRenamed()
     }
