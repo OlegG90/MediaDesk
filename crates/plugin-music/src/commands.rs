@@ -96,7 +96,7 @@ pub(crate) async fn rename_preview(
 /// Applies the renames of the preview `id` to the files with these keys.
 #[tauri::command(async)]
 pub(crate) async fn rename_apply(plan: State<'_, MusicPlan>, id: u64, keys: Vec<String>) -> CmdResult<Outcome> {
-    plan.0.apply(id, keys).await
+    plan.0.apply(id, keys, None).await
 }
 
 /// Opens the file with its default system app.

@@ -1,7 +1,8 @@
 import './style.css'
 
+export { ChangeList, files } from './changes'
 export type { Details } from './details'
-export { attempt, button, el, find } from './dom'
+export { attempt, button, card, el, find } from './dom'
 export { formatDuration } from './format'
 export { openLibrary } from './held'
 export type { IconName } from './icons'

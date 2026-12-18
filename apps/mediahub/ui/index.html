@@ -8,30 +8,32 @@
   </head>
   <body>
     <div id="layout" class="layout">
-      <main class="content">
-        <div id="video"></div>
-        <div id="music"></div>
-        <div id="books"></div>
-        <section id="app" class="page" hidden>
-          <h1>System</h1>
-          <label class="card setting">
-            <span class="card-text">Hide to tray on close</span>
-            <input type="checkbox" id="set-tray" />
-          </label>
-          <label class="card setting">
-            <span class="card-text">Launch at startup</span>
-            <input type="checkbox" id="set-autostart" />
-          </label>
-          <h2>Book Reader</h2>
-          <p id="breader-status" class="muted"></p>
-          <p class="muted">Another path applies after MediaHub is started again.</p>
-          <p id="breader-error" class="error" hidden></p>
-          <form id="breader-form" class="inline-form" autocomplete="off">
-            <input type="text" id="breader-path" placeholder="Path to breader.exe (optional)" aria-label="Path to breader.exe" />
-            <button type="submit">Save</button>
-          </form>
-        </section>
-      </main>
+      <div id="work" class="work">
+        <main class="content">
+          <div id="video"></div>
+          <div id="music"></div>
+          <div id="books"></div>
+          <section id="app" class="page" hidden>
+            <h1>System</h1>
+            <label class="card setting">
+              <span class="card-text">Hide to tray on close</span>
+              <input type="checkbox" id="set-tray" />
+            </label>
+            <label class="card setting">
+              <span class="card-text">Launch at startup</span>
+              <input type="checkbox" id="set-autostart" />
+            </label>
+            <h2>Book Reader</h2>
+            <p id="breader-status" class="muted"></p>
+            <p class="muted">Another path applies after MediaHub is started again.</p>
+            <p id="breader-error" class="error" hidden></p>
+            <form id="breader-form" class="inline-form" autocomplete="off">
+              <input type="text" id="breader-path" placeholder="Path to breader.exe (optional)" aria-label="Path to breader.exe" />
+              <button type="submit">Save</button>
+            </form>
+          </section>
+        </main>
+      </div>
     </div>
   </body>
 </html>

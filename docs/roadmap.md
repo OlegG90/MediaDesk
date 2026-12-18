@@ -2,7 +2,7 @@
 
 ## Stages
 
-Done: the core, Video, Music, Books, the umbrella with the standalone apps and their command line, and copying and deleting files. Next: the agent.
+Done: the core, Video, Music, Books, the umbrella with the standalone apps and their command line, copying and deleting files, and the agent for the names of videos. Next: the agent for music, then moves into folders.
 
 1. **Shared core (M-01)** — the virtual library as the foundation for Video/Music: sources (local + UNC), a background scanner with timeouts, the index cache, source status (`available`/`unavailable`), file keys (content identity comes with sync), offline resilience (polling + backoff for network folders). Plus the Tauri shell (WinUI3-style) and tray/autostart plumbing.
 2. **Video Catalog/Player (M-02)** — on the core: the file list, ffprobe metadata, playback through system apps, rename by template, custom actions.

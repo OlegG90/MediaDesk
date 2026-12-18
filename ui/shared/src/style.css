@@ -87,6 +87,7 @@ h3 {
 
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
@@ -140,6 +141,7 @@ button.icon-only {
 }
 
 input:not([type="checkbox"]),
+select,
 textarea {
   min-height: 32px;
   padding: 5px 10px;
@@ -859,4 +861,22 @@ input[type="checkbox"] {
   display: flex;
   gap: 8px;
   margin: 16px 0 0;
+}
+
+/* The renames of a preview. */
+
+.changes {
+  overflow: auto;
+}
+
+.changes li {
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--stroke);
+  overflow-wrap: anywhere;
+}
+
+.changes label {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
 }

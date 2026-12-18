@@ -4,13 +4,12 @@
 
 use crate::busy::Write;
 use crate::library::{lower, modified, Entry};
-use serde::Serialize;
+use crate::store::Store;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io;
-use std::path::Path;
-#[cfg(windows)]
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
@@ -54,6 +53,24 @@ pub struct Outcome {
     pub done: usize,
     /// What wasn't done, and why.
     pub notes: Vec<String>,
+    /// The files that have another name now. Paths stay out of the window.
+    #[serde(skip)]
+    pub moved: Vec<Moved>,
+}
+
+/// A file's change of name, and the file as it was then.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Moved {
+    pub from: PathBuf,
+    pub to: PathBuf,
+    size: u64,
+    mtime: u64,
+}
+
+/// The same renames the other way round.
+fn back(groups: &[Vec<Moved>]) -> Vec<Vec<Moved>> {
+    let back = |one: &Moved| Moved { from: one.to.clone(), to: one.from.clone(), ..*one };
+    groups.iter().map(|group| group.iter().map(back).collect()).collect()
 }
 
 pub struct Plan(Vec<Planned>);
@@ -97,28 +114,118 @@ impl Plan {
 
     /// Renames the files with these keys, except those in conflict. A file that
     /// changed since the plan was made is left alone, and so are all of a
-    /// video's files when one of them can't be renamed. Blocks until it ends.
-    pub fn apply(&self, keys: &[String]) -> Outcome {
-        let mut outcome = Outcome::default();
-        for one in self.0.iter().filter(|one| one.conflict.is_none() && keys.contains(&one.moves[0].0.key)) {
-            match rename_together(&one.moves) {
-                Ok(()) => outcome.done += 1,
-                Err(why) => outcome.notes.push(why),
+    /// video's files when one of them can't be renamed. With a `log` the last
+    /// renames can be undone; without its record nothing is renamed. Blocks
+    /// until it ends.
+    pub fn apply(&self, keys: &[String], log: Option<&UndoLog>) -> Result<Outcome, String> {
+        let chosen = self.0.iter().filter(|one| one.conflict.is_none() && keys.contains(&one.moves[0].0.key));
+        let groups: Vec<Vec<Moved>> = chosen.map(|one| one.moves.iter().map(moved).collect()).collect();
+        match log {
+            Some(log) => log.record(groups),
+            None => Ok(run(groups).0),
+        }
+    }
+}
+
+fn moved((entry, name): &(Entry, String)) -> Moved {
+    Moved { from: entry.path.clone(), to: entry.path.with_file_name(name), size: entry.size, mtime: entry.mtime }
+}
+
+/// Renames each group, all of it or none. Returns the groups done as well, and
+/// those that failed for a reason that may pass.
+fn run(groups: Vec<Vec<Moved>>) -> (Outcome, Vec<Vec<Moved>>, Vec<Vec<Moved>>) {
+    let (mut outcome, mut done, mut later) = (Outcome::default(), Vec::new(), Vec::new());
+    for group in groups {
+        match rename_together(&group) {
+            Ok(()) => {
+                outcome.done += 1;
+                outcome.moved.extend(group.iter().cloned());
+                done.push(group);
+            }
+            Err(failure) => {
+                outcome.notes.push(failure.why);
+                if failure.may_pass {
+                    later.push(group);
+                }
             }
         }
-        outcome
+    }
+    (outcome, done, later)
+}
+
+/// How many applies can be undone, one after another.
+const KEPT: usize = 50;
+
+/// The renames applied, the last one at the end: each a list of files with
+/// those beside them.
+#[derive(Default, Serialize, Deserialize)]
+struct Applied(Vec<Vec<Vec<Moved>>>);
+
+/// What was renamed, kept in a file so that it can be undone.
+pub struct UndoLog {
+    store: Store<Applied>,
+    /// Held while files get other names: the record and the files change together.
+    turn: Mutex<()>,
+}
+
+impl UndoLog {
+    pub fn load(path: PathBuf) -> Self {
+        UndoLog { store: Store::load(path), turn: Mutex::default() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.store.read(|applied| applied.0.is_empty())
+    }
+
+    /// Runs the renames and keeps the ones done. They are written down before
+    /// the first one too, for a process that ends in the middle.
+    fn record(&self, groups: Vec<Vec<Moved>>) -> Result<Outcome, String> {
+        let _turn = self.turn.lock().unwrap();
+        self.store.update(|applied| applied.0.push(groups.clone()));
+        if let Err(e) = self.store.save() {
+            self.store.update(|applied| applied.0.pop());
+            return Err(format!("nothing was renamed: the record for undoing it can't be written: {e}"));
+        }
+        let (mut outcome, done, _) = run(groups);
+        self.settle(done, &mut outcome);
+        Ok(outcome)
+    }
+
+    /// Gives the files of the last apply their old names back. One that changed,
+    /// is gone or has its old name taken is left alone for good; one that is in
+    /// use or whose folder is away can be tried again. Blocks until it ends.
+    pub fn undo_last(&self) -> Result<Outcome, String> {
+        let _turn = self.turn.lock().unwrap();
+        let last = self.store.read(|applied| applied.0.last().cloned()).ok_or("there is nothing to undo")?;
+        let (mut outcome, _, later) = run(back(&last));
+        self.settle(back(&later), &mut outcome);
+        Ok(outcome)
+    }
+
+    /// Puts `left` in place of the last apply; with nothing left it goes.
+    fn settle(&self, left: Vec<Vec<Moved>>, outcome: &mut Outcome) {
+        self.store.update(|Applied(applied)| {
+            applied.pop();
+            if !left.is_empty() {
+                applied.push(left);
+            }
+            applied.drain(..applied.len().saturating_sub(KEPT));
+        });
+        if let Err(e) = self.store.save() {
+            outcome.notes.push(format!("the record for undoing can't be written: {e}"));
+        }
     }
 }
 
 /// A file there is no name for.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Skipped {
     pub name: String,
     pub why: String,
 }
 
 /// A plan as the window shows it before anything is written.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Preview {
     pub id: u64,
     pub changes: Vec<Change>,
@@ -164,17 +271,9 @@ impl LastPlan {
     /// Applies the plan of the preview `id` to the files with these keys; a
     /// plan is applied once. The folders are to be scanned again afterwards,
     /// also when it fails: some files may have their new names.
-    pub async fn apply(&self, id: u64, keys: Vec<String>) -> Result<Outcome, String> {
+    pub async fn apply(&self, id: u64, keys: Vec<String>, log: Option<Arc<UndoLog>>) -> Result<Outcome, String> {
         let plan = self.take(id)?;
-        let apply = spawn_blocking(move || {
-            let _write = Write::start();
-            plan.apply(&keys)
-        });
-        match timeout(TIMEOUT, apply).await {
-            Ok(Ok(outcome)) => Ok(outcome),
-            Ok(Err(_)) => Err("the rename crashed".into()),
-            Err(_) => Err("the rename takes long and goes on by itself".into()),
-        }
+        write(move || plan.apply(&keys, log.as_deref())).await
     }
 
     /// Counts a new preview, which makes the one before out of date.
@@ -197,6 +296,24 @@ impl LastPlan {
         let mut last = self.0.lock().unwrap();
         let plan = if last.asked == id { last.plan.take() } else { None };
         plan.ok_or_else(|| "the preview is out of date".into())
+    }
+}
+
+/// Undoes the last apply on a background thread.
+pub async fn undo_last(log: Arc<UndoLog>) -> Result<Outcome, String> {
+    write(move || log.undo_last()).await
+}
+
+/// Runs renames where they may block; the app stays open until they end.
+async fn write(work: impl FnOnce() -> Result<Outcome, String> + Send + 'static) -> Result<Outcome, String> {
+    let work = spawn_blocking(move || {
+        let _write = Write::start();
+        work()
+    });
+    match timeout(TIMEOUT, work).await {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(_)) => Err("the rename crashed".into()),
+        Err(_) => Err("the rename takes long and goes on by itself".into()),
     }
 }
 
@@ -236,27 +353,41 @@ fn is_taken(from: &Path, to: &Path) -> bool {
     lower(from) != lower(to) && to.symlink_metadata().is_ok()
 }
 
+struct Failure {
+    why: String,
+    /// The same rename may work later: the file is in use, or its folder is away.
+    may_pass: bool,
+}
+
 /// Renames a file and those beside it, all or none: a subtitle left behind
 /// would no longer be found by its name.
-fn rename_together(moves: &[(Entry, String)]) -> Result<(), String> {
-    for (entry, _) in moves {
-        let meta = entry.path.symlink_metadata().map_err(|e| format!("{}: {e}", entry.name))?;
-        if meta.len() != entry.size || modified(&meta) != entry.mtime {
-            return Err(format!("{}: left alone, it has changed since the preview", entry.name));
+fn rename_together(moves: &[Moved]) -> Result<(), Failure> {
+    let name = |path: &Path| path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let failure = |one: &Moved, e: &io::Error| Failure {
+        why: format!("{}: {e}", name(&one.from)),
+        // Windows says so of a file that is gone and of a share that is away.
+        may_pass: e.kind() != io::ErrorKind::NotFound || !one.from.parent().is_some_and(Path::exists),
+    };
+    for one in moves {
+        let meta = one.from.symlink_metadata().map_err(|e| failure(one, &e))?;
+        if meta.len() != one.size || modified(&meta) != one.mtime {
+            let why = format!("{}: left alone, it has changed in the meantime", name(&one.from));
+            return Err(Failure { why, may_pass: false });
         }
     }
-    for (done, (entry, name)) in moves.iter().enumerate() {
-        let Err(e) = move_file(&entry.path, &entry.path.with_file_name(name)) else { continue };
-        let mut why = match e.kind() {
-            io::ErrorKind::AlreadyExists => format!("{}: left alone, {name} is there already", entry.name),
-            _ => format!("{}: {e}", entry.name),
-        };
-        for (entry, name) in &moves[..done] {
-            if let Err(e) = move_file(&entry.path.with_file_name(name), &entry.path) {
-                why.push_str(&format!("; {name} could not get its old name back: {e}"));
+    for (done, one) in moves.iter().enumerate() {
+        let Err(e) = move_file(&one.from, &one.to) else { continue };
+        let mut failure = failure(one, &e);
+        if e.kind() == io::ErrorKind::AlreadyExists {
+            failure.why = format!("{}: left alone, {} is there already", name(&one.from), name(&one.to));
+            failure.may_pass = false;
+        }
+        for one in &moves[..done] {
+            if let Err(e) = move_file(&one.to, &one.from) {
+                failure.why.push_str(&format!("; {} could not get its old name back: {e}", name(&one.to)));
             }
         }
-        return Err(why);
+        return Err(failure);
     }
     Ok(())
 }
@@ -353,6 +484,12 @@ mod tests {
         Wanted { entry: entry.clone(), name: name.into(), beside: vec![] }
     }
 
+    /// Applies all of the plan; how many were done, and how many notes.
+    fn apply(plan: &Plan) -> (usize, usize) {
+        let outcome = plan.apply(&keys(plan), None).unwrap();
+        (outcome.done, outcome.notes.len())
+    }
+
     fn keys(plan: &Plan) -> Vec<String> {
         plan.changes().into_iter().map(|change| change.key).collect()
     }
@@ -363,8 +500,8 @@ mod tests {
         let found = files(dir.path(), &["a.mkv", "A.ukr.srt"]);
         let plan = Plan::new(vec![Wanted { entry: found[0].clone(), name: "B.(2010).mkv".into(), beside: vec![found[1].clone()] }]);
         assert_eq!(plan.changes()[0].beside, ["B.(2010).ukr.srt"]);
-        assert!(plan.apply(&[]).done == 0 && dir.path().join("a.mkv").exists());
-        assert_eq!(plan.apply(&keys(&plan)), Outcome { done: 1, notes: vec![] });
+        assert!(plan.apply(&[], None).unwrap().done == 0 && dir.path().join("a.mkv").exists());
+        assert_eq!(apply(&plan), (1, 0));
         assert_eq!(fs::read(dir.path().join("B.(2010).mkv")).unwrap(), b"a.mkv");
         assert_eq!(fs::read(dir.path().join("B.(2010).ukr.srt")).unwrap(), b"A.ukr.srt");
     }
@@ -375,13 +512,12 @@ mod tests {
         let found = files(dir.path(), &["a.mkv", "b.mkv", "c.mkv"]);
         let plan = Plan::new(vec![wanted(&found[0], "B.mkv"), wanted(&found[1], "new.mkv"), wanted(&found[2], "NEW.mkv")]);
         assert!(plan.changes().iter().all(|change| change.conflict.is_some()));
-        assert_eq!(plan.apply(&keys(&plan)), Outcome::default());
+        assert_eq!(apply(&plan), (0, 0));
 
         // Taken only after the plan was made.
         let plan = Plan::new(vec![wanted(&found[0], "late.mkv")]);
         fs::write(dir.path().join("late.mkv"), b"late").unwrap();
-        let outcome = plan.apply(&keys(&plan));
-        assert_eq!((outcome.done, outcome.notes.len()), (0, 1));
+        assert_eq!(apply(&plan), (0, 1));
         assert_eq!(fs::read(dir.path().join("late.mkv")).unwrap(), b"late");
         assert_eq!(fs::read(dir.path().join("a.mkv")).unwrap(), b"a.mkv");
     }
@@ -392,7 +528,7 @@ mod tests {
         let found = files(dir.path(), &["a.mkv", "a.srt"]);
         let plan = Plan::new(vec![Wanted { entry: found[0].clone(), name: "b.mkv".into(), beside: vec![found[1].clone()] }]);
         fs::write(dir.path().join("a.mkv"), b"longer than before").unwrap();
-        assert_eq!(plan.apply(&keys(&plan)).notes.len(), 1);
+        assert_eq!(apply(&plan), (0, 1));
         assert!(dir.path().join("a.mkv").exists() && dir.path().join("a.srt").exists());
     }
 
@@ -402,8 +538,7 @@ mod tests {
         let found = files(dir.path(), &["a.mkv", "a.en.srt", "a.uk.srt"]);
         let plan = Plan::new(vec![Wanted { entry: found[0].clone(), name: "b.mkv".into(), beside: found[1..].to_vec() }]);
         fs::write(dir.path().join("b.uk.srt"), b"late").unwrap();
-        let outcome = plan.apply(&keys(&plan));
-        assert_eq!((outcome.done, outcome.notes.len()), (0, 1));
+        assert_eq!(apply(&plan), (0, 1));
         assert!(["a.mkv", "a.en.srt", "a.uk.srt"].iter().all(|name| dir.path().join(name).exists()));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 4);
     }
@@ -416,7 +551,7 @@ mod tests {
         let again = Entry { key: "s2:a.mkv".into(), ..found[0].clone() };
         let plan = Plan::new(vec![wanted(&found[0], "b.mkv"), wanted(&again, "b.mkv")]);
         assert_eq!(plan.changes().len(), 1);
-        assert_eq!(plan.apply(&keys(&plan)), Outcome { done: 1, notes: vec![] });
+        assert_eq!(apply(&plan), (1, 0));
     }
 
     #[test]
@@ -425,7 +560,7 @@ mod tests {
         let found = files(dir.path(), &["film.mkv", "done.mkv"]);
         let plan = Plan::new(vec![wanted(&found[0], "Film.mkv"), wanted(&found[1], "done.mkv")]);
         assert_eq!(plan.changes().len(), 1);
-        assert_eq!(plan.apply(&keys(&plan)).done, 1);
+        assert_eq!(apply(&plan), (1, 0));
         assert!(fs::read_dir(dir.path()).unwrap().any(|f| f.unwrap().file_name() == "Film.mkv"));
     }
 
@@ -456,8 +591,71 @@ mod tests {
         let found = files(&deep, &["a.mkv"]);
         let name = format!("{}.mkv", "b".repeat(100));
         let plan = Plan::new(vec![wanted(&found[0], &name)]);
-        assert_eq!(plan.apply(&keys(&plan)), Outcome { done: 1, notes: vec![] });
+        assert_eq!(apply(&plan), (1, 0));
         assert!(deep.join(name).exists());
+    }
+
+    #[test]
+    fn undoes_the_last_apply_also_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let log = || UndoLog::load(state.path().join("undo.json"));
+        let found = files(dir.path(), &["a.mkv", "a.srt", "b.mkv", "c.mkv"]);
+        let beside = Wanted { entry: found[0].clone(), name: "A1.mkv".into(), beside: vec![found[1].clone()] };
+        let plan = Plan::new(vec![beside, wanted(&found[2], "B1.mkv")]);
+        assert_eq!(plan.apply(&keys(&plan), Some(&log())).unwrap().moved.len(), 3);
+        let plan = Plan::new(vec![wanted(&found[3], "C1.mkv")]);
+        plan.apply(&keys(&plan), Some(&log())).unwrap();
+
+        let log = log();
+        assert_eq!(log.undo_last().unwrap().done, 1);
+        assert!(dir.path().join("c.mkv").exists() && dir.path().join("A1.mkv").exists());
+        // Changed since: it keeps its new name, and the rest go back.
+        fs::write(dir.path().join("B1.mkv"), b"changed since").unwrap();
+        let outcome = log.undo_last().unwrap();
+        assert_eq!((outcome.done, outcome.notes.len()), (1, 1));
+        assert!(["a.mkv", "a.srt", "B1.mkv"].iter().all(|name| dir.path().join(name).exists()));
+        assert!(log.is_empty() && log.undo_last().is_err());
+    }
+
+    #[test]
+    fn undo_never_writes_over_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = UndoLog::load(dir.path().join("undo.json"));
+        let found = files(dir.path(), &["a.mkv"]);
+        let plan = Plan::new(vec![wanted(&found[0], "b.mkv")]);
+        plan.apply(&keys(&plan), Some(&log)).unwrap();
+        fs::write(dir.path().join("a.mkv"), b"another").unwrap();
+        assert_eq!(log.undo_last().unwrap().done, 0);
+        assert_eq!(fs::read(dir.path().join("a.mkv")).unwrap(), b"another");
+        // It doesn't stand in the way of the applies before it.
+        assert!(log.is_empty());
+    }
+
+    #[test]
+    fn undo_waits_for_a_folder_that_is_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let (folder, away) = (dir.path().join("share"), dir.path().join("away"));
+        fs::create_dir(&folder).unwrap();
+        let log = UndoLog::load(dir.path().join("undo.json"));
+        let plan = Plan::new(vec![wanted(&files(&folder, &["a.mkv"])[0], "b.mkv")]);
+        plan.apply(&keys(&plan), Some(&log)).unwrap();
+        fs::rename(&folder, &away).unwrap();
+        assert_eq!(log.undo_last().unwrap().done, 0);
+        fs::rename(&away, &folder).unwrap();
+        assert_eq!(log.undo_last().unwrap().done, 1);
+        assert!(folder.join("a.mkv").exists());
+    }
+
+    #[test]
+    fn renames_nothing_it_could_not_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let found = files(dir.path(), &["a.mkv", "x.srt"]);
+        // A folder can't be made where a file is.
+        let log = UndoLog::load(dir.path().join("x.srt").join("undo.json"));
+        let plan = Plan::new(vec![wanted(&found[0], "b.mkv")]);
+        assert!(plan.apply(&keys(&plan), Some(&log)).is_err());
+        assert!(dir.path().join("a.mkv").exists() && log.is_empty());
     }
 
     #[test]

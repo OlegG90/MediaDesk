@@ -30,19 +30,6 @@
   display: none;
 }
 
-.changes {
+.rename-dialog .changes {
   max-height: 50vh;
-  overflow: auto;
-}
-
-.changes li {
-  padding: 8px 4px;
-  border-bottom: 1px solid var(--stroke);
-  overflow-wrap: anywhere;
-}
-
-.changes label {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  gap: 12px;
 }

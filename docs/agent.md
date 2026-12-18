@@ -1,6 +1,6 @@
 # Agent — how it works (M-06)
 
-A design from a check of Pi Coding Agent 1.10.0 and Олег's decisions, both on 2026-12-18. Nothing here is built yet. The agent proposes, the user confirms, the app writes.
+A design from a check of Pi Coding Agent 1.10.0 and Олег's decisions, both on 2026-12-18. The names of videos are built; music and moves into folders are not (see the order of work). The agent proposes, the user confirms, the app writes.
 
 ## What the check showed
 
@@ -15,7 +15,16 @@ Made-up file names only, on Windows on ARM64, with the model `opencode-go/muse-e
 | A name that reads as an instruction | Skipped as a file it can't recognize. Two tries with one such name, so the app's own checks still matter |
 | A model that fails | Text mode exits with 1 and the reason on stderr; `--mode json` exits with **0** and puts the error in the event stream |
 
-The check used one-shot `pi -p`. MediaHub now uses RPC mode (below), which wasn't tried yet. Not checked either: real libraries, messy names in bulk, tags, other providers, cancelling a run, extension tools.
+The check above used one-shot `pi -p`. RPC mode, which MediaHub uses, was tried the same day with the same model:
+
+| Question | Result |
+|---|---|
+| Do the extension's tools work? | Yes: the selection, a lookup and a proposal for three files took 6 s |
+| Does `set_model` change Pi's own settings? | No, it holds for that run only |
+| A model that fails | `message_end` with `stopReason: "error"` and the provider's message; `agent_settled` still comes |
+| Stop, a new chat, the end | `abort` and `new_session` work; Pi ends when its stdin closes |
+
+Not checked: real libraries, messy names in bulk, tags, other providers.
 
 ## Decisions (Олег, 2026-12-18)
 
@@ -47,16 +56,16 @@ The same as the FileBot templates `{n}.({y})` and `{n}.{s00e00}.[{t}]`. The temp
 One long-lived Pi per MediaHub window, in [RPC mode](https://pi.dev/docs/latest/rpc): JSON lines on stdin and stdout.
 
 ```
-pi --mode rpc --no-session --no-extensions -e <MediaHub's extension>
+pi --mode rpc --no-session --no-approve --no-extensions -e <MediaHub's extension>
    --tools 'mediahub_*' --no-mcp --no-skills --no-prompt-templates
-   --no-context-files --system-prompt <file>
+   --no-context-files --no-themes --system-prompt <file>
 ```
 
-- **Models:** `get_available_models` fills the picker, `set_model` switches. What Pi has configured is what MediaHub shows. When Pi fails, its message is shown as it is.
+- **Models:** `get_available_models` fills the picker, `set_model` switches. What Pi has configured is what MediaHub shows; the panel opens with Pi's default, and a switch holds until it closes. When Pi fails, its message is shown as it is.
 - **Chat:** `prompt` sends a message, the event stream shows the answer as it is written, `abort` is the Stop button.
 - **Tools:** `--no-extensions` turns off the user's own Pi extensions; `-e` still loads MediaHub's, and `--tools 'mediahub_*'` declares only its tools. Built-in `read`, `bash`, `edit` and `write` are not declared.
 - **The working folder is `C:\`.** Pi tells the model which folder it runs in, so it must not be one with the user's name.
-- Pi is looked for on `PATH`, then in `~/.pi/agent/bin`. No console window. Closing the panel or the window ends Pi and what it started.
+- Pi is looked for on `PATH`, then in `~/.pi/agent/bin`. No console window. Closing the panel or the window ends Pi and what it started; a Windows job object sees to it even if MediaHub crashes.
 
 ### MediaHub's tools
 
@@ -64,13 +73,13 @@ A small Pi extension that ships with MediaHub. Its tools don't do the work: each
 
 | Tool | What it does |
 |---|---|
-| `mediahub_selection` | The selected files: an `id` per file and its path relative to the added folder, plus tags for music |
-| `mediahub_lookup` | A search in one of the sources from the settings: `{source, query, year?, season?}` → candidates |
+| `mediahub_selection` | The selected files: an `id` per file and its path relative to the added folder *(planned: tags for music)*; and the names of the databases that can be searched |
+| `mediahub_lookup` | A search in one of the sources from the settings: `{source, query, year?, kind?, season?, language?}` → up to five candidates, and the episodes of the season; `{source, id}` → the plot and the cast of one |
 | `mediahub_propose` | Hands MediaHub a plan (below). MediaHub checks it and opens the preview; the tool's answer says what passed |
 
-MediaHub makes the HTTP requests itself. The sources' API keys are in Windows Credential Manager; neither the extension nor the model sees them. A source is `{name, kind, url, key reference}`, and the list can be changed in the settings.
+MediaHub makes the HTTP requests itself. The sources' API keys are in Windows Credential Manager; neither the extension nor the model sees them. A source is `{name, kind, url}`, its key is kept under its name, and the list can be changed in the settings. The kinds are TVmaze (series, no key), TMDb and OMDb *(planned: TVDB, MusicBrainz)*.
 
-The ids hold for one selection only; MediaHub keeps which file each stands for. Neither keys nor full paths leave the app.
+The ids hold for one selection only, and a new selection never uses the old ones again; MediaHub keeps which file each stands for. Neither keys nor full paths leave the app.
 
 ### The plan
 
@@ -80,7 +89,7 @@ The ids hold for one selection only; MediaHub keeps which file each stands for. 
   "skipped": [{ "id": 1, "why": "no title in the name" }] }
 ```
 
-`folder` is optional and relative to the added folder the file is in. For music a change can have `tags` (`title`, `artist`, `album`, `track`) instead of, or along with, `name`.
+*(planned)* `folder` is optional and relative to the added folder the file is in. For music a change can have `tags` (`title`, `artist`, `album`, `track`) instead of, or along with, `name`.
 
 ### Checking the plan
 
@@ -89,7 +98,7 @@ The plan is untrusted input. The app, not the prompt, guarantees that:
 - it is one object of this shape; otherwise `mediahub_propose` answers with the error and nothing is shown;
 - an id that wasn't in the selection, or comes twice, fails the plan; a file the plan leaves out counts as skipped;
 - a name is a plain Windows file name: no separators or forbidden characters, no reserved name (`CON`, `NUL`), no dot or space at the end, the same extension;
-- a folder is made of such names, stays inside the added folder (no `..`, no drive), and is never a path to an existing file;
+- *(planned)* a folder is made of such names, stays inside the added folder (no `..`, no drive), and is never a path to an existing file;
 - a target that is taken, or proposed twice, is shown as a conflict and can't be ticked;
 - nothing in the plan deletes.
 
@@ -99,21 +108,21 @@ The plan is untrusted input. The app, not the prompt, guarantees that:
 2. The preview lists old → new (with the folder) and the reason, a tick for each change, and the skipped files. Nothing is ticked that has a conflict.
 3. Apply writes the ticked changes only, from the plan the app has kept; the window sends back ids, not names. Folders are created as needed.
 4. Right before each write the file's size and time are compared with those at the preview; a file changed since is left alone and reported.
-5. Each apply is written to a log: old and new path, tags before and after, folders created. "Undo last" moves the files back, restores the tags and removes the folders it created if they are empty. A file changed since the apply is left alone and reported.
+5. Each apply is written to a log, `mediahub.undo.json`, before the first file is touched: old and new path *(planned: tags before and after, folders created)*. Without the log nothing is renamed. "Undo last" moves the files back, restores the tags and removes the folders it created if they are empty. A file changed since the apply is left alone and reported.
 6. The folder is rescanned, and the result says what was done and what wasn't.
 
 ## What has to change in the code
 
-Done: `media_core::rename` checks a list of `(file, new name)`, keeps it as a plan and applies the ticked part. It never writes over a file, leaves changed ones alone, and renames the subtitles and sound tracks named after a video. Video's and Music's renames by template use it; the agent will.
+Done: `media_core::rename` checks a list of `(file, new name)`, keeps it as a plan and applies the ticked part. It never writes over a file, leaves changed ones alone, and renames the subtitles and sound tracks named after a video. Video's and Music's renames by template use it, and so does the agent, with the undo log.
 
 To do:
 
-- The shared rename also moves into a folder inside the same added folder and creates the folders it needs, and it writes the undo log.
+- The shared rename also moves into a folder inside the same added folder and creates the folders it needs.
 
 ## Order of work
 
 1. The shared rename, with Video's rename by template on top. Done.
-2. The agent for **Video names**: the panel, Pi in RPC mode, MediaHub's extension and lookups, the checks, the preview, undo.
+2. The agent for **Video names**: the panel, Pi in RPC mode, MediaHub's extension and lookups, the checks, the preview, undo. Done.
 3. Music: names and tags.
 4. Moves into folders, for video and music.
 
