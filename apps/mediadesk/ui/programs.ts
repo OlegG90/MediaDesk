@@ -35,7 +35,7 @@ export class Programs {
   ) {
     this.error.hidden = this.settings.hidden = this.notice.hidden = true
     this.notice.setAttribute('role', 'status')
-    this.settings.append(el('h2', '', 'Programs'), this.error, this.rows)
+    this.settings.append(this.error, this.rows)
   }
 
   /** Looks for the programs again. */
@@ -88,6 +88,6 @@ export class Programs {
       this.notice.hidden = true
     })
     close.setAttribute('aria-label', 'Close')
-    this.notice.replaceChildren(icon('warning'), text, button('', ['Settings'], this.openSettings), close)
+    this.notice.replaceChildren(icon('warning'), text, button('', ['Open Programs'], this.openSettings), close)
   }
 }

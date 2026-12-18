@@ -254,6 +254,12 @@ input[type="checkbox"] {
   opacity: 0.4;
 }
 
+.nav-items {
+  display: grid;
+  gap: 2px;
+  margin-left: 16px;
+}
+
 .nav-item {
   position: relative;
   flex: none;
@@ -288,6 +294,18 @@ input[type="checkbox"] {
   width: 3px;
   border-radius: 2px;
   background: var(--accent);
+}
+
+.nav-head {
+  font-weight: 600;
+}
+
+.nav-head .icon-down {
+  transition: transform 0.15s;
+}
+
+.nav-head[aria-expanded="false"] .icon-down {
+  transform: rotate(-90deg);
 }
 
 .content {

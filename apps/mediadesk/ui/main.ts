@@ -5,37 +5,35 @@ import './agent.css'
 import { ActionSettings } from './actions'
 import { AgentPanel } from './agent'
 import { AgentSettings } from './agent-settings'
+import { GeneralSettings } from './general'
 import { MediaPage } from './media/page'
 import { ModuleSettings } from './modules'
 import { NameSettings } from './names'
 import { Programs } from './programs'
-import { attempt } from './shared/dom'
-import { NavPane } from './shared/pane'
+import { el, find } from './shared/dom'
+import { NavPane, type NavItem } from './shared/pane'
 import type { AskedFile } from './shared/types'
 
-interface Settings {
-  tray: boolean
-  autostart: boolean
+/** One panel of the settings, a page of its own. */
+interface Panel extends NavItem {
+  element: HTMLElement
+  load: () => Promise<void>
 }
 
-type Page = 'media' | 'catalogs' | 'system'
 /** Opens and closes the panel beside the pages. */
 const AGENT = 'agent'
 
-const byId = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
-
-const systemView = byId('system')
-const setTrayEl = byId<HTMLInputElement>('set-tray')
-const setAutostartEl = byId<HTMLInputElement>('set-autostart')
+const byId = (id: string): HTMLElement => find(document, `#${id}`)
 
 const agent = new AgentPanel(() => media.rescan())
 const media = new MediaPage((what, entries) => agent.ask(what, entries))
 byId('work').append(agent.element)
 
+const general = new GeneralSettings()
 const names = new NameSettings()
 const actions = new ActionSettings()
 const programs = new Programs(
-  () => show('system'),
+  () => show('programs'),
   (id) => {
     if (id === 'pi') agent.retry()
     // What couldn't be read without it can be now.
@@ -45,7 +43,24 @@ const programs = new Programs(
 const agentSettings = new AgentSettings(() => void agent.place().catch(console.error))
 const modules = new ModuleSettings()
 byId('content').prepend(programs.notice, media.element)
-systemView.append(names.element, actions.element, programs.settings, agentSettings.element, modules.element)
+
+const panels: Panel[] = [
+  { id: 'general', label: 'General', icon: 'monitor', element: general.element, load: () => general.load() },
+  { id: 'names', label: 'File names', icon: 'pencil', element: names.element, load: () => names.load() },
+  { id: 'actions', label: 'Actions', icon: 'bolt', element: actions.element, load: () => actions.load() },
+  { id: 'programs', label: 'Programs', icon: 'grid', element: programs.settings, load: () => programs.load() },
+  { id: 'agent-settings', label: 'Agent', icon: 'chat', element: agentSettings.element, load: () => agentSettings.load() },
+]
+const pages = new Map<string, HTMLElement>()
+panels.forEach(addPage)
+
+/** Puts the panel beside the other pages, under its name. */
+function addPage({ id, label, element }: Panel): void {
+  const page = el('section', 'page', el('h1', '', label), element)
+  page.hidden = true
+  pages.set(id, page)
+  byId('content').append(page)
+}
 
 const pane = new NavPane(
   byId('layout'),
@@ -53,36 +68,19 @@ const pane = new NavPane(
     { id: 'media', label: 'Media', icon: 'video' },
     { id: 'catalogs', label: 'Catalogs', icon: 'network' },
     { id: AGENT, label: 'Agent', icon: 'chat' },
-    { id: 'system', label: 'System', icon: 'settings' },
+    { id: 'system', label: 'System', icon: 'settings', items: panels },
   ],
-  (id) => (id === AGENT ? agent.toggle() : show(id as Page)),
+  (id) => (id === AGENT ? agent.toggle() : show(id)),
 )
 
-function show(page: Page): void {
+function show(page: string): void {
   pane.select(page)
   if (page === 'media') media.show()
   else media.hide()
   byId('catalogs').hidden = page !== 'catalogs'
-  systemView.hidden = page !== 'system'
-  if (page === 'system') void loadSettings().catch(console.error)
+  for (const [id, element] of pages) element.hidden = id !== page
+  void panels.find(({ id }) => id === page)?.load().catch(console.error)
 }
-
-async function loadSettings(): Promise<void> {
-  const toggles = attempt(byId('system-error'), async () => {
-    const settings = await invoke<Settings>('get_settings')
-    setTrayEl.checked = settings.tray
-    setAutostartEl.checked = settings.autostart
-  })
-  await Promise.all([toggles, names.load(), actions.load(), programs.load(), agentSettings.load(), modules.load()])
-}
-
-setTrayEl.addEventListener('change', () => {
-  invoke('set_tray', { enabled: setTrayEl.checked }).catch(console.error)
-})
-
-setAutostartEl.addEventListener('change', () => {
-  invoke('set_autostart', { enabled: setAutostartEl.checked }).catch(console.error)
-})
 
 let latest = 0
 /** Shows the file the app was started with, if there is one. */
@@ -97,6 +95,14 @@ async function showAsked(): Promise<void> {
 
 show('media')
 void programs.load()
+// No panel for the modules while there are none.
+modules.load().then(() => {
+  if (modules.element.hidden) return
+  const panel: Panel = { id: 'modules', label: 'Modules', icon: 'plug', element: modules.element, load: () => modules.load() }
+  panels.push(panel)
+  addPage(panel)
+  pane.render()
+}, console.error)
 // Listening first: a file asked for in between is then not missed.
 listen('file-asked', () => void showAsked().catch(console.error))
   .then(showAsked)

@@ -3,7 +3,7 @@ import { attempt, button, card, el, find } from './shared/dom'
 import type { Action } from './shared/types'
 
 const TEMPLATE = `
-  <h2>Actions in the file menu</h2>
+  <p class="muted">They are in the menu of a file, under its other items.</p>
   <p class="error" hidden></p>
   <ul class="actions cards"></ul>
   <form class="inline-form" autocomplete="off">

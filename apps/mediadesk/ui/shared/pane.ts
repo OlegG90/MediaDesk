@@ -1,10 +1,14 @@
 import { button, el, keep, kept, redraw } from './dom'
 import { icon, type IconName } from './icons'
 
-interface NavItem {
+export interface NavItem {
   id: string
   label: string
   icon: IconName
+}
+
+interface NavGroup extends NavItem {
+  items: NavItem[]
 }
 
 const WIDTH_KEY = 'pane-width'
@@ -15,25 +19,45 @@ const STEP = 10
 /** Room the content keeps beside the pane. */
 const CONTENT = 420
 
-/** The navigation pane: the pages, and an edge that changes its width. */
+/** The navigation pane: the pages, some in foldable groups, and an edge that changes its width. */
 export class NavPane {
   private readonly nav = el('nav', 'pane')
   private readonly onSelect: (id: string) => void
-  private readonly items: NavItem[]
+  private readonly entries: (NavItem | NavGroup)[]
+  private readonly open = new Set<string>()
   private current = ''
 
   /** Builds the pane at the start of `layout`, which puts the content beside it. */
-  constructor(layout: HTMLElement, items: NavItem[], onSelect: (id: string) => void) {
-    this.items = items
+  constructor(layout: HTMLElement, entries: (NavItem | NavGroup)[], onSelect: (id: string) => void) {
+    this.entries = entries
     this.onSelect = onSelect
     this.nav.setAttribute('aria-label', 'Navigation')
     layout.prepend(this.nav, paneEdge(layout))
   }
 
-  /** Marks the page shown. */
+  /** Marks the page shown; its group opens by itself. */
   select(id: string): void {
     this.current = id
-    redraw(this.nav, this.items.map((item) => this.item(item)), (element) => element.dataset.nav)
+    const group = this.entries.find((entry) => 'items' in entry && entry.items.some((item) => item.id === id))
+    if (group) this.open.add(group.id)
+    this.render()
+  }
+
+  /** Shows the entries as they are now. */
+  render(): void {
+    const content = this.entries.flatMap((entry) => ('items' in entry ? this.group(entry) : [this.item(entry)]))
+    redraw(this.nav, content, (element) => element.dataset.nav)
+  }
+
+  private group({ id, label, icon: name, items }: NavGroup): HTMLElement[] {
+    const open = this.open.has(id)
+    const head = button('nav-item nav-head', [icon(name), el('span', 'grow', label), icon('down')], () => {
+      if (!this.open.delete(id)) this.open.add(id)
+      this.render()
+    })
+    head.dataset.nav = id
+    head.setAttribute('aria-expanded', String(open))
+    return open ? [head, el('div', 'nav-items', ...items.map((item) => this.item(item)))] : [head]
   }
 
   private item({ id, label, icon: name }: NavItem): HTMLElement {

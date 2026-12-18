@@ -41,7 +41,7 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 ## The window
 
-The look is WinUI 3. The navigation pane, whose width is changed by dragging its edge, has four items: **Media**, **Catalogs**, **Agent**, which opens and closes the agent's panel, and **System**, with all the settings.
+The look is WinUI 3. The navigation pane, whose width is changed by dragging its edge, has four items: **Media**, **Catalogs**, **Agent**, which opens and closes the agent's panel, and **System**, which unfolds into the panels of settings: General (tray, startup), File names, Actions, Programs, Agent (the place of its panel, the databases), and Modules once there are any.
 
 ## Media
 
@@ -57,7 +57,7 @@ The look is WinUI 3. The navigation pane, whose width is changed by dragging its
 
 ### Rename
 
-By template, of a file or of all the videos and sound files in a folder, from their menus. System has a template for each group:
+By template, of a file or of all the videos and sound files in a folder, from their menus. System > File names has a template for each group:
 
 | Group | Usual template | Fields |
 |---|---|---|
@@ -80,7 +80,7 @@ By template, of a file or of all the videos and sound files in a folder, from th
 
 ## Custom actions
 
-Kept in System: `{id, name, command, args}`, where `args` is one string with placeholders — `%f` the full path, `%d` its folder, `%p` the folder's name, `%n` the name without the extension, `%e` the extension, `%b` the file name — split into arguments at double quotes. An action runs over one file, from the file's menu, as a separate process that the app doesn't wait for. Covers "call FileBot", "open in player X", arbitrary scripts.
+Kept in System > Actions: `{id, name, command, args}`, where `args` is one string with placeholders — `%f` the full path, `%d` its folder, `%p` the folder's name, `%n` the name without the extension, `%e` the extension, `%b` the file name — split into arguments at double quotes. An action runs over one file, from the file's menu, as a separate process that the app doesn't wait for. Covers "call FileBot", "open in player X", arbitrary scripts.
 
 *(planned)* Several files at once, a confirmation before running, and the agent as one such backend.
 
@@ -98,11 +98,11 @@ Two programs aren't a part of the app: ffprobe (the details and codecs of videos
 
 - Each is looked for at the start: at the path chosen in the settings, on `PATH`, beside the app, then in the folders it is usually in. A chosen file's name must start with the program's, as in `ffprobe-arm64.exe`.
 - A notice at the top of the window names what is missing and what is off without it. Once closed, it returns only when something else is missing too.
-- **Programs** in System shows where each was found, and has a button to choose its file.
+- System > **Programs** shows where each was found, and has a button to choose its file.
 
 ## Tray / autostart
 
-`tauri-plugin-autostart` + tray (as in Book Reader: close hides to the tray, Quit in the menu). Toggles in System.
+`tauri-plugin-autostart` + tray (as in Book Reader: close hides to the tray, Quit in the menu). Toggles in System > General.
 
 The app runs once: a second start brings the first one's window to the front, and a start with `--quit` closes it.
 

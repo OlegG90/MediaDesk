@@ -14,7 +14,6 @@ interface Source {
 const KINDS: Record<Kind, string> = { tvmaze: 'TVmaze', tmdb: 'TMDb', omdb: 'OMDb' }
 
 const TEMPLATE = `
-  <h2>Agent</h2>
   <p class="muted">The agent runs on Pi Coding Agent; models and their keys are set up in Pi. The names of the files you
     select, with their folders inside the added ones, go to the provider of the chosen model.</p>
   <p class="error" hidden></p>
@@ -25,7 +24,7 @@ const TEMPLATE = `
       <option value="bottom">Bottom</option>
     </select>
   </label>
-  <h2>Databases for the agent</h2>
+  <h2>Databases</h2>
   <p class="muted">Titles and episode names are looked up here. Keys are kept in Windows Credential Manager; the model doesn't see them.</p>
   <ul class="sources cards"></ul>
   <form class="inline-form" autocomplete="off">

@@ -36,7 +36,7 @@ export class NameSettings {
       void attempt(this.error, async () => this.fill(await invoke<NameTemplates>('set_name_templates', { templates })))
     })
     const note = 'Rename uses the template for the kind of file. An empty field goes back to the usual one.'
-    this.element.append(el('h2', '', 'File names'), el('p', 'muted', note), this.error, form)
+    this.element.append(el('p', 'muted', note), this.error, form)
   }
 
   /** Reads the templates in use. */

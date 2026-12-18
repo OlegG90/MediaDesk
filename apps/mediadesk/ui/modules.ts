@@ -18,7 +18,7 @@ export class ModuleSettings {
     const modules = await invoke<Module[]>('modules')
     this.element.hidden = !modules.length
     const note = el('p', 'muted', 'A module that is off disappears from the menus.')
-    this.element.replaceChildren(el('h2', '', 'Modules'), note, ...modules.map((module) => this.row(module)))
+    this.element.replaceChildren(note, ...modules.map((module) => this.row(module)))
   }
 
   private row({ id, label, what, on, problem }: Module): HTMLElement {
