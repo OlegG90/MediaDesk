@@ -15,7 +15,7 @@ const STEP = 10
 /** Room the content keeps beside the pane. */
 const CONTENT = 420
 
-/** The navigation pane: the pages, and an edge that changes its width. After Book Reader's. */
+/** The navigation pane: the pages, and an edge that changes its width. */
 export class NavPane {
   private readonly nav = el('nav', 'pane')
   private readonly onSelect: (id: string) => void

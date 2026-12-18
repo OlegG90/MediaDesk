@@ -9,6 +9,7 @@ import { MediaPage } from './media/page'
 import { ModuleSettings } from './modules'
 import { NameSettings } from './names'
 import { Programs } from './programs'
+import { attempt } from './shared/dom'
 import { NavPane } from './shared/pane'
 import type { AskedFile } from './shared/types'
 
@@ -67,10 +68,12 @@ function show(page: Page): void {
 }
 
 async function loadSettings(): Promise<void> {
-  const settings = await invoke<Settings>('get_settings')
-  setTrayEl.checked = settings.tray
-  setAutostartEl.checked = settings.autostart
-  await Promise.all([names.load(), actions.load(), programs.load(), agentSettings.load(), modules.load()])
+  const toggles = attempt(byId('system-error'), async () => {
+    const settings = await invoke<Settings>('get_settings')
+    setTrayEl.checked = settings.tray
+    setAutostartEl.checked = settings.autostart
+  })
+  await Promise.all([toggles, names.load(), actions.load(), programs.load(), agentSettings.load(), modules.load()])
 }
 
 setTrayEl.addEventListener('change', () => {

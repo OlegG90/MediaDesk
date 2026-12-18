@@ -13,7 +13,7 @@ const TRAY_ID: &str = "main";
 /// How often a closing app looks whether its writes are done.
 const WRITES_CHECK: Duration = Duration::from_millis(100);
 
-/// Set by Quit, the tray's or another app's: from then on the window closes like any other.
+/// Set by Quit, the tray's or `--quit` of a second start: from then on the window closes like any other.
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
 /// Hides the window in the tray when it is asked to close and the tray setting

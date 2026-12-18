@@ -32,7 +32,7 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
   - **Codecs** — a background task reads each file's codec once and keeps it in the index cache until the file's size or time changes. Files in an unavailable source wait until it is back.
   - **Copies** — a file with the same name and size in another source is marked as being there too. The link is only shown: sources are never synced or merged.
 - **State** — everything is in `mediadesk.json`: the folders, custom actions, name templates, the apps last used, the tray, the programs' paths and the agent's settings. The index cache is beside it in `mediadesk-cache`, and the log for undoing the agent's renames in `mediadesk.undo.json`. They are next to the exe when that folder is writable, otherwise in `%APPDATA%\mediadesk`.
-  - The first start takes over what MediaHub, VDesk and MDesk kept (`mediahub.json`, `vdesk.json`, `mdesk.json`), when their files are in the place where its own go. The old files stay as they are. If that fails, the app says why and doesn't start, and the next start tries again.
+  - The first start takes over what MediaHub, VDesk and MDesk kept (`mediahub.json`, `vdesk.json`, `mdesk.json`), when their files are beside the exe or in their folders in `%APPDATA%`. Those files stay as they are, so the old apps can still be used; only a `mediahub.json` from the time before VDesk and MDesk is split first, with a copy kept as `mediahub.before-split.json`. If that fails, the app says why and doesn't start, and the next start tries again.
 - *(planned)* A network policy.
 
 ### Layer 1 — optional modules
@@ -114,7 +114,7 @@ The app runs once: a second start brings the first one's window to the front, an
 - `--print-library [--json]` — prints the library as last scanned, also while the app runs. As text it is the path of every video and sound file, one per line. As JSON it is `{folders: [{path, state, reason}], files: [{path, kind, codec, size, modified, available}]}`; `kind` is `video`, `audio`, `subtitles` or `other`, `modified` is in ms since the Unix epoch, and `available` is false for the files of a folder that was offline at the last scan.
 - `--quit`, `--help` and `--version`.
 
-The release exe has no console of its own: it prints into the console it was started from, or into a pipe or a file. Started from Explorer or a shortcut, it shows the text in a message box instead. Bad arguments end with code 2, and a missing file or library with code 1; PowerShell and cmd wait for the exit code only when the output is redirected.
+The release exe has no console of its own: it prints into the console it was started from, or into a pipe or a file. Started from Explorer or a shortcut, it shows the text in a message box instead. Bad arguments end with code 2, and a missing file, or settings that can't be read, with code 1; PowerShell and cmd wait for the exit code only when the output is redirected.
 
 An app that is closed while it writes tags or renames files finishes that first, out of sight.
 

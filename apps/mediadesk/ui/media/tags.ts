@@ -17,18 +17,39 @@ const LABELS: Record<Key, string> = { title: 'Title', artist: 'Artist', album: '
 /** Lyrics have a place of their own below. */
 const SHOWN: Key[] = ['title', 'artist', 'album', 'track']
 
+export interface TagsOptions {
+  onSaved: () => void
+  /** Hears why the tags weren't saved, when the form is gone by then. */
+  onFailed: (why: string) => void
+}
+
 /** The tags in the details: as facts, or as fields while they are edited. */
 export class TagsView {
   readonly element = el('section', 'tags')
+  /** Runs when the editing ends. */
+  onClosed = (): unknown => undefined
+  private form: HTMLFormElement | null = null
   private readonly entry: Entry
   private readonly tags: Tags
-  private readonly onSaved: () => void
+  private readonly options: TagsOptions
 
-  constructor(entry: Entry, tags: Tags, onSaved: () => void) {
+  constructor(entry: Entry, tags: Tags, options: TagsOptions) {
     this.entry = entry
     this.tags = tags
-    this.onSaved = onSaved
+    this.options = options
     this.read()
+  }
+
+  get editing(): boolean {
+    return !!this.form
+  }
+
+  /** Shows the facts again after the fields. */
+  private close(): void {
+    this.form = null
+    this.read()
+    this.element.querySelector('button')?.focus()
+    this.onClosed()
   }
 
   private read(): void {
@@ -40,19 +61,21 @@ export class TagsView {
 
   /** Puts fields in place of the facts. */
   edit(): void {
+    if (this.form) return
     const fields = (Object.keys(LABELS) as Key[]).map((key) => {
       const field = key === 'lyrics' ? el('textarea') : el('input')
       if (field instanceof HTMLTextAreaElement) field.rows = 4
       else field.type = key === 'track' ? 'number' : 'text'
-      if (key === 'track') field.setAttribute('min', '1')
-      const before = String(this.tags[key] ?? '')
+      if (key === 'track') field.setAttribute('min', '0')
+      const before = String(this.tags[key] || '')
       field.value = before
       return { key, field, before: field.value }
     })
+    const changed = () => fields.filter(({ field, before }) => field.value.trim() !== before.trim())
     const error = el('p', 'error')
     error.hidden = true
     const save = el('button', 'primary', 'Save to the file')
-    const cancel = button('', ['Cancel'], () => this.read())
+    const cancel = button('', ['Cancel'], () => this.close())
     const form = el(
       'form',
       'tag-form',
@@ -63,18 +86,29 @@ export class TagsView {
     form.autocomplete = 'off'
     form.addEventListener('submit', (event) => {
       event.preventDefault()
-      const changed = fields.filter(({ field, before }) => field.value.trim() !== before.trim())
-      if (!changed.length) return this.read()
+      if (!changed().length) return this.close()
       // An empty one is taken out of the file; a track has the number 0 then.
       const edit = Object.fromEntries(
-        changed.map(({ key, field }) => [key, key === 'track' ? Number(field.value) : field.value.trim()]),
+        changed().map(({ key, field }) => [key, key === 'track' ? Number(field.value) : field.value.trim()]),
       )
       save.disabled = cancel.disabled = true
       void attempt(error, async () => {
         await invoke('set_tags', { key: this.entry.key, edit })
-        this.onSaved()
-      }).finally(() => (save.disabled = cancel.disabled = false))
+        for (const [key, value] of Object.entries(edit)) Object.assign(this.tags, { [key]: value || undefined })
+        this.close()
+        this.options.onSaved()
+      }).finally(() => {
+        save.disabled = cancel.disabled = false
+        if (!error.hidden && !form.isConnected) this.options.onFailed(`${this.entry.name}: ${error.textContent}`)
+      })
     })
+    // Escape would close the whole pane, with what was typed.
+    form.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      if (!changed().length) this.close()
+    })
+    this.form = form
     this.element.replaceChildren(el('h3', '', 'Tags'), form)
     fields[0].field.focus()
   }

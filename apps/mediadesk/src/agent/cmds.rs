@@ -119,22 +119,23 @@ pub(crate) async fn agent_undo(agent: State<'_, Agent>) -> CmdResult<Outcome> {
     Ok(outcome)
 }
 
+/// What the panel needs to know before the agent runs.
 #[tauri::command]
 pub(crate) fn agent_settings(agent: State<Agent>, desk: State<Desk>) -> AgentSettings {
     let (dock, accepted) = desk.store.read(|s| (s.agent_dock, s.agent_accepted));
     AgentSettings { dock, accepted, can_undo: !agent.log.is_empty() }
 }
 
+/// Puts the panel on the right or at the bottom.
 #[tauri::command]
 pub(crate) fn set_agent_dock(desk: State<Desk>, dock: Dock) -> CmdResult<()> {
-    desk.store.update(|s| s.agent_dock = dock);
-    desk.store.save()
+    desk.store.change(|s| s.agent_dock = dock)
 }
 
+/// The user has read where the names go.
 #[tauri::command]
 pub(crate) fn accept_agent(desk: State<Desk>) -> CmdResult<()> {
-    desk.store.update(|s| s.agent_accepted = true);
-    desk.store.save()
+    desk.store.change(|s| s.agent_accepted = true)
 }
 
 #[tauri::command(async)]

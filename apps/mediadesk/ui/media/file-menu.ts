@@ -15,7 +15,7 @@ interface Offer {
 }
 
 /** What can be done to a file besides the usual: its tools, then the custom actions. */
-export async function toolMenu({ entry, source }: Item, runners: ToolRunners = {}): Promise<FlyoutEntry[]> {
+export async function toolMenu({ entry, source }: Item, runners: ToolRunners): Promise<FlyoutEntry[]> {
   const away = isOffline(source)
   const [offers, actions] = await Promise.all([
     invoke<Offer[]>('file_tools', { key: entry.key }).catch((): Offer[] => []),

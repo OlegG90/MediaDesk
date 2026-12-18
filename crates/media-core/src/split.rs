@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 const MOVED: [&str; 3] = ["sources", "actions", "lastApps"];
 
 /// Moves the part of each section, `video` and `music`, from `shared` to the
-/// file given for it, with what its cache knows of their folders. Does nothing when there is none. A copy of the old
-/// file stays beside it.
+/// file given for it, with what its cache knows of their folders. Does nothing
+/// when there is none. A copy of the old file stays beside it.
 ///
 /// The old part goes last, and what a section has already is left alone, so a
 /// move cut short can run again. Until it succeeds the sections must not be
@@ -51,6 +51,7 @@ pub fn split(shared: &Path, sections: &[(&str, PathBuf)]) -> Result<(), String> 
     Ok(())
 }
 
+/// Puts one section's part into its own file.
 fn move_section(
     all: &Map<String, Value>,
     shared_cache: &Cache,

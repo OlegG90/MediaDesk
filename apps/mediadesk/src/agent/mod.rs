@@ -106,8 +106,7 @@ impl Agent {
         if let Some(running) = &*running {
             return Ok(Some(running.pi.clone()));
         }
-        let chosen = app.state::<Desk>().store.read(|s| s.programs.get(PI.id).cloned());
-        let Some(path) = PI.find(chosen.as_deref()) else { return Ok(None) };
+        let Some(path) = app.state::<Desk>().find(&PI) else { return Ok(None) };
         let (extension, prompt) = write_files(app).map_err(|e| format!("the agent's files can't be written: {e}"))?;
         let pipe = Pipe::open().map_err(|e| format!("the agent can't be reached: {e}"))?;
         let run = self.runs.fetch_add(1, Ordering::SeqCst) + 1;

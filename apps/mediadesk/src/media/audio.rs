@@ -37,7 +37,8 @@ pub fn probe(path: &Path) -> Result<AudioInfo, String> {
     use lofty::tag::ItemKey;
 
     let tagged = lofty::read_from_path(path).map_err(|e| e.to_string())?;
-    let tag = tagged.primary_tag();
+    // A file may have only tags of an older kind.
+    let tag = tagged.primary_tag().or(tagged.first_tag());
     let properties = tagged.properties();
     Ok(AudioInfo {
         title: tag.and_then(|t| t.title().map(|s| s.into_owned())),
@@ -79,16 +80,36 @@ fn codec_of(path: &Path, file_type: lofty::file::FileType) -> Option<String> {
     }
 }
 
-/// Writes the given fields to the file's primary tag.
+/// Writes the given fields to every tag the file has, so that no player shows
+/// the old ones. A file without the usual tag gets it, with what the others say.
 pub fn set_tags(path: &Path, edit: &TagEdit) -> Result<(), String> {
     use lofty::prelude::*;
-    use lofty::tag::{ItemKey, Tag};
+    use lofty::tag::Tag;
 
     let mut tagged = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+    let usual = tagged.primary_tag_type();
     if tagged.primary_tag().is_none() {
-        tagged.insert_tag(Tag::new(tagged.primary_tag_type()));
+        let mut tag = tagged.first_tag().cloned().unwrap_or_else(|| Tag::new(usual));
+        tag.re_map(usual);
+        tagged.insert_tag(tag);
     }
-    let tag = tagged.primary_tag_mut().ok_or("a file of this type has no tags")?;
+    if tagged.primary_tag().is_none() {
+        return Err("a file of this type has no tags".into());
+    }
+    let kinds: Vec<_> = tagged.tags().iter().map(Tag::tag_type).collect();
+    for kind in kinds {
+        if let Some(tag) = tagged.tag_mut(kind) {
+            change(tag, edit);
+        }
+    }
+    tagged.save_to_path(path, lofty::config::WriteOptions::default()).map_err(|e| e.to_string())
+}
+
+/// Changes the given fields of one tag.
+fn change(tag: &mut lofty::tag::Tag, edit: &TagEdit) {
+    use lofty::prelude::*;
+    use lofty::tag::ItemKey;
+
     let texts = [
         (ItemKey::TrackTitle, &edit.title),
         (ItemKey::TrackArtist, &edit.artist),
@@ -107,7 +128,6 @@ pub fn set_tags(path: &Path, edit: &TagEdit) -> Result<(), String> {
         Some(track) => tag.set_track(track),
         None => {}
     }
-    tagged.save_to_path(path, lofty::config::WriteOptions::default()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -156,5 +176,27 @@ mod tests {
         let info = probe(&path).unwrap();
         assert_eq!((info.title, info.artist, info.track), (text("Ріка"), None, None));
         assert_eq!(info.sample_rate, Some(8_000));
+    }
+
+    #[test]
+    fn an_edit_reaches_every_tag_in_the_file() {
+        use lofty::prelude::*;
+        use lofty::tag::{Tag, TagType};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.wav");
+        silence(&path);
+        let mut old = Tag::new(TagType::RiffInfo);
+        old.set_title("Old".into());
+        old.set_artist("Band".into());
+        old.save_to_path(&path, lofty::config::WriteOptions::default()).unwrap();
+
+        set_tags(&path, &TagEdit { title: Some("New".into()), ..TagEdit::default() }).unwrap();
+
+        let tagged = lofty::read_from_path(&path).unwrap();
+        assert_eq!(tagged.tags().len(), 2);
+        for tag in tagged.tags() {
+            assert_eq!((tag.title().as_deref(), tag.artist().as_deref()), (Some("New"), Some("Band")));
+        }
     }
 }

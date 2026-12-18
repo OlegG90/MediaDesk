@@ -22,12 +22,13 @@ pub(crate) fn get_settings(app: AppHandle, desk: State<Desk>) -> CmdResult<Setti
     })
 }
 
+/// Whether closing the window hides the app in the tray.
 #[tauri::command]
 pub(crate) fn set_tray(desk: State<Desk>, enabled: bool) -> CmdResult<()> {
-    desk.store.update(|s| s.tray = enabled);
-    desk.store.save()
+    desk.store.change(|s| s.tray = enabled)
 }
 
+/// Whether the app starts with Windows.
 #[tauri::command]
 pub(crate) fn set_autostart(app: AppHandle, enabled: bool) -> CmdResult<()> {
     let manager = app.autolaunch();

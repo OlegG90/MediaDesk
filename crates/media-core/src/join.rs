@@ -3,11 +3,10 @@
 //! old files stay as they are, so the old apps can still be used.
 
 use crate::library::Cache;
-use crate::media::FileKind;
+use crate::media::{has_tags, FileKind};
 use crate::programs::PI;
 use crate::settings::Settings;
 use crate::store;
-use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -28,9 +27,9 @@ pub fn join(old: &Old, new: &Path) -> Result<(), String> {
     if new.exists() {
         return Ok(());
     }
-    let mut app: Option<Map<String, Value>> = read(&old.app)?;
-    let video: Option<Settings> = read(&old.video)?;
-    let music: Option<Settings> = read(&old.music)?;
+    let mut app: Option<Map<String, Value>> = store::read_json(&old.app)?;
+    let video: Option<Settings> = store::read_json(&old.video)?;
+    let music: Option<Settings> = store::read_json(&old.music)?;
     if app.is_none() && video.is_none() && music.is_none() {
         return Ok(());
     }
@@ -38,19 +37,20 @@ pub fn join(old: &Old, new: &Path) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| store::failed(dir, e))?;
     }
 
-    let mut cache = Cache::load(&store::cache_file(&old.video));
-    let mut settings = video.unwrap_or_default();
-    let music_cache = Cache::load(&store::cache_file(&old.music));
-    add_music(&mut settings, &mut cache, music.unwrap_or_default(), &music_cache);
+    let mut cache = cache_of(&old.video)?;
+    let music_cache = cache_of(&old.music)?;
+    let music = music.unwrap_or_default();
+    let mut settings = video.unwrap_or_else(|| Settings { tray: music.tray, ..Settings::default() });
+    add_music(&mut settings, &mut cache, music, &music_cache);
     if let Some(Value::String(pi)) = app.as_mut().and_then(|app| app.remove("piPath")) {
         settings.programs.insert(PI.id.into(), pi);
     }
     let cache_file = store::cache_file(new);
     cache.save(&cache_file).map_err(|e| store::failed(&cache_file, e))?;
 
-    let undo = undo_file(&old.app);
+    let undo = store::undo_file(&old.app);
     if let Some(bytes) = store::read_if_there(&undo)? {
-        let undo = undo_file(new);
+        let undo = store::undo_file(new);
         store::write_atomically(&undo, &bytes).map_err(|e| store::failed(&undo, e))?;
     }
 
@@ -60,19 +60,16 @@ pub fn join(old: &Old, new: &Path) -> Result<(), String> {
     // The app's own part, the tray among it, says more than a section's.
     all.extend(app.unwrap_or_default());
     let bytes = serde_json::to_vec_pretty(&all).map_err(|e| store::failed(new, e))?;
+    // What the app can't read it would take for nothing set up, and write over.
+    serde_json::from_slice::<Settings>(&bytes).map_err(|e| store::failed(&old.app, e))?;
     store::write_atomically(new, &bytes).map_err(|e| store::failed(new, e))
 }
 
-/// Where the renames that can be undone are kept, beside the settings file.
-pub fn undo_file(state: &Path) -> PathBuf {
-    state.with_extension("undo.json")
-}
-
-/// The file's content, `None` when there is no such file. One that can't be
-/// read is an error: what it holds must not be left behind unsaid.
-fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
-    let Some(bytes) = store::read_if_there(path)? else { return Ok(None) };
-    serde_json::from_slice(&bytes).map(Some).map_err(|e| store::failed(path, e))
+/// The library cache of an old app; one that can't be read now is an error.
+fn cache_of(state: &Path) -> Result<Cache, String> {
+    let file = store::cache_file(state);
+    store::read_if_there(&file)?;
+    Ok(Cache::load(&file))
 }
 
 /// Adds what Music had to what Video had. Both numbered their folders and
@@ -86,9 +83,11 @@ fn add_music(settings: &mut Settings, cache: &mut Cache, music: Settings, music_
         let id = store::next_id(settings.sources.iter().map(|s| s.id.as_str()), "source");
         cache.adopt(music_cache, &source.id, &id);
         for entry in cache.entries.get_mut(&id).into_iter().flatten() {
-            // Music called its own files media, as Video did.
-            if entry.kind == FileKind::Video {
-                entry.kind = FileKind::Audio;
+            // Music called its own files media, and videos just other files.
+            entry.kind = FileKind::of(&entry.name);
+            // What it found no codec in, ffprobe may know.
+            if !has_tags(&entry.name) {
+                cache.codecs.remove(&entry.key);
             }
         }
         source.id = id;
@@ -178,7 +177,7 @@ mod tests {
 
         let all: Value = serde_json::from_slice(&std::fs::read(&new).unwrap()).unwrap();
         assert_eq!((&all["tray"], &all["agentDock"], &all["agentAccepted"]), (&true.into(), &"bottom".into(), &true.into()));
-        assert_eq!(std::fs::read_to_string(undo_file(&new)).unwrap(), "[[]]");
+        assert_eq!(std::fs::read_to_string(store::undo_file(&new)).unwrap(), "[[]]");
         assert_eq!(std::fs::read_to_string(&old.video).unwrap(), VIDEO);
         assert_eq!(std::fs::read_to_string(&old.music).unwrap(), MUSIC);
     }
@@ -194,6 +193,17 @@ mod tests {
         std::fs::write(&old.video, VIDEO).unwrap();
         join(&old, &new).unwrap();
         assert_eq!(std::fs::read_to_string(&new).unwrap(), "{}");
+    }
+
+    #[test]
+    fn a_setting_that_makes_no_sense_stops_the_move() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = files(dir.path());
+        std::fs::write(&old.video, VIDEO).unwrap();
+        std::fs::write(&old.app, r#"{"agentDock": "left"}"#).unwrap();
+
+        assert!(join(&old, &new).unwrap_err().contains("mediahub.json"));
+        assert!(!new.exists());
     }
 
     #[test]

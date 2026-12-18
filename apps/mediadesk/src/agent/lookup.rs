@@ -62,8 +62,7 @@ pub(crate) fn add(store: &Store<Settings>, name: &str, kind: Kind, url: &str) ->
         return Err(format!("there is a database {name} already"));
     }
     sources.push(Database { name: name.into(), kind, url: url.into() });
-    store.update(|s| s.lookups = Some(sources));
-    store.save()
+    store.change(|s| s.lookups = Some(sources))
 }
 
 /// Whether a key sent there can't be read on the way: by HTTPS, or within this computer.
@@ -80,8 +79,7 @@ pub(crate) fn remove(store: &Store<Settings>, name: &str) -> Result<(), String> 
     set_key(name, "")?;
     let mut sources = store.read(Settings::databases);
     sources.retain(|source| source.name != name);
-    store.update(|s| s.lookups = Some(sources));
-    store.save()
+    store.change(|s| s.lookups = Some(sources))
 }
 
 fn key(name: &str) -> Option<String> {

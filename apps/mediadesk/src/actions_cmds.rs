@@ -12,6 +12,7 @@ pub(crate) fn actions(desk: State<Desk>) -> CmdResult<Vec<Action>> {
     Ok(desk.store.read(|s| s.actions.clone()))
 }
 
+/// Adds an action at the end.
 #[tauri::command]
 pub(crate) fn add_action(
     desk: State<Desk>,
@@ -19,18 +20,16 @@ pub(crate) fn add_action(
     command: String,
     args: String,
 ) -> CmdResult<()> {
-    desk.store.update(|s| {
+    desk.store.change(|s| {
         let id = store::next_id(s.actions.iter().map(|a| a.id.as_str()), "action");
         s.actions.push(Action { id, name, command, args });
-    });
-    desk.store.save()
+    })
 }
 
 /// Removes an action by id.
 #[tauri::command]
 pub(crate) fn remove_action(desk: State<Desk>, id: String) -> CmdResult<()> {
-    desk.store.update(|s| s.actions.retain(|a| a.id != id));
-    desk.store.save()
+    desk.store.change(|s| s.actions.retain(|a| a.id != id))
 }
 
 /// Runs the action over one file, resolved by key.

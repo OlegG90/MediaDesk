@@ -120,7 +120,7 @@ pub struct Entry {
     pub size: u64,
     pub mtime: u64,
     pub source_id: String,
-    /// A cache from before kinds lists only what its app was about.
+    /// A cache from before kinds lists only videos; Music's get theirs when it is moved.
     #[serde(default)]
     pub kind: FileKind,
 }
@@ -291,7 +291,7 @@ pub struct Cache {
     pub entries: BTreeMap<String, Vec<Entry>>,
     /// Codecs by entry key.
     #[serde(default)]
-    codecs: BTreeMap<String, CodecRecord>,
+    pub(crate) codecs: BTreeMap<String, CodecRecord>,
 }
 
 const CACHE_VERSION: u32 = 2;

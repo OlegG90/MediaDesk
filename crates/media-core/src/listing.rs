@@ -6,7 +6,6 @@ use crate::media::FileKind;
 use crate::settings::Settings;
 use crate::store;
 use serde::Serialize;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// The library as it was last scanned.
@@ -42,12 +41,7 @@ struct ListedFile {
 impl Listing {
     /// Reads the library whose settings are in `state`.
     pub fn read(state: &Path) -> Result<Self, String> {
-        let failed = |e: &dyn std::fmt::Display| format!("{}: {e}", state.display());
-        let settings: Settings = match std::fs::read(state) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| failed(&e))?,
-            Err(e) if e.kind() == ErrorKind::NotFound => Settings::default(),
-            Err(e) => return Err(failed(&e)),
-        };
+        let settings: Settings = store::read_json(state)?.unwrap_or_default();
         let cache = Cache::load(&store::cache_file(state));
         let files = settings.sources.iter().flat_map(|source| {
             let entries = cache.entries.get(&source.id).into_iter().flatten();

@@ -35,12 +35,13 @@ export function factList(rows: [string, string][]): HTMLElement {
   return el('dl', 'facts', ...rows.flatMap(([label, value]) => [el('dt', '', label), el('dd', '', value)]))
 }
 
-/** Replaces a container's content; the button that had the focus gets it back, found again by `idOf`. */
+/** Replaces a container's content; what had the focus gets it back: itself, or the new button found by `idOf`. */
 export function redraw(container: HTMLElement, content: Node[], idOf: (element: HTMLElement) => string | undefined): void {
   const active = document.activeElement
   const id = active instanceof HTMLElement && container.contains(active) ? idOf(active) : undefined
   container.replaceChildren(...content)
-  if (id === undefined) return
+  if (active instanceof HTMLElement && container.contains(active)) active.focus({ preventScroll: true })
+  if (!id || container.contains(active)) return
   const again = [...container.querySelectorAll('button')].find((b) => idOf(b) === id)
   again?.focus({ preventScroll: true })
 }

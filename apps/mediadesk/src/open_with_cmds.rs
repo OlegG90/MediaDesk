@@ -38,8 +38,7 @@ pub(crate) async fn open_with(
     let path = desk.library.resolve(&key)?;
     let extension = open_with::extension(&path);
     let opened = run(move || open_with::open(&path, app)).await?;
-    desk.store.update(|s| s.last_apps.insert(extension, opened.name));
-    desk.store.save()
+    desk.store.change(|s| s.last_apps.insert(extension, opened.name))
 }
 
 /// Shows Windows' dialog to choose another app for the file. Windows doesn't
@@ -54,10 +53,10 @@ pub(crate) async fn choose_app(
     if !run(move || open_with::choose(&path)).await? {
         return Ok(());
     }
-    desk.store.update(|s| s.last_apps.remove(&extension));
-    desk.store.save()
+    desk.store.change(|s| s.last_apps.remove(&extension))
 }
 
+/// Runs what waits for Windows on a thread of its own.
 async fn run<T: Send + 'static>(f: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
     spawn_blocking(f).await.map_err(|e| e.to_string())?
 }

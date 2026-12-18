@@ -1,5 +1,6 @@
 //! Gets the library ready, and keeps it up to date beside the window.
 
+use crate::agent::Agent;
 use crate::{dialogs, media, APP, QUIT};
 use media_core::desk::Desk;
 use media_core::join::{self, Old};
@@ -30,6 +31,7 @@ pub(crate) fn init() -> TauriPlugin<Wry> {
                 std::process::exit(1);
             }
             app.manage(Desk::load(&state));
+            app.manage(Agent::new(store::undo_file(&state)));
             spawn(notify(app.clone()));
             let poller = app.clone();
             spawn(async move { scanner::poll(&poller.state::<Desk>()).await });

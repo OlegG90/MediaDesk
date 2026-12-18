@@ -13,9 +13,7 @@ use std::path::{Path, PathBuf};
 
 /// Where ffprobe is, as chosen in the settings or found.
 fn ffprobe(desk: &Desk) -> CmdResult<PathBuf> {
-    let chosen = desk.store.read(|s| s.programs.get(FFPROBE.id).cloned());
-    let found = FFPROBE.find(chosen.as_deref());
-    found.ok_or_else(|| "ffprobe, a part of FFmpeg, wasn't found: it can be chosen in System, under Programs".into())
+    desk.find(&FFPROBE).ok_or_else(|| "ffprobe, a part of FFmpeg, wasn't found: it can be chosen in System, under Programs".into())
 }
 
 /// The codec of a video or a sound file. Those with tags say it themselves;

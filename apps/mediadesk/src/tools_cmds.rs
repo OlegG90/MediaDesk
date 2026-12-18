@@ -23,11 +23,10 @@ pub(crate) fn modules(desk: State<Desk>) -> CmdResult<Vec<Module>> {
 /// Turns a tool on or off.
 #[tauri::command]
 pub(crate) fn set_module(desk: State<Desk>, id: String, on: bool) -> CmdResult<()> {
-    desk.store.update(|s| {
+    desk.store.change(|s| {
         s.disabled_modules.retain(|off| *off != id);
         if !on {
             s.disabled_modules.push(id);
         }
-    });
-    desk.store.save()
+    })
 }

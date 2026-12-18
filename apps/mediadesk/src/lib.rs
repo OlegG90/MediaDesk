@@ -19,10 +19,9 @@ mod tray;
 mod upkeep;
 mod window;
 
-use agent::Agent;
 use asked::Asked;
 use media_core::desk::Desk;
-use media_core::{join, store};
+use media_core::rename::LastPlan;
 use tauri::{Builder, Manager, Window, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use window::LABEL;
@@ -55,16 +54,13 @@ pub fn run() {
             }
         }))
         .plugin(upkeep::init())
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .manage(Asked::new(file))
         .manage(media::cmds::InfoCache::default())
-        .manage(media::cmds::ShownPlan::default())
+        .manage(LastPlan::default())
         .on_window_event(on_window_event)
         .setup(|app| {
-            // Only now: the first start moves the record for undoing here.
-            app.manage(Agent::new(join::undo_file(&store::state_file(APP))));
             window::open(app.handle())?;
             Ok(())
         })
@@ -139,7 +135,7 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
         }
         WindowEvent::Destroyed => {
             let app = app.clone();
-            tauri::async_runtime::spawn(async move { app.state::<Agent>().stop().await });
+            tauri::async_runtime::spawn(async move { app.state::<agent::Agent>().stop().await });
         }
         _ => {}
     }

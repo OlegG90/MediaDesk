@@ -31,6 +31,12 @@ impl<T: Default + Serialize + DeserializeOwned> Store<T> {
         f(&mut self.inner.lock().unwrap())
     }
 
+    /// Changes the value and saves it.
+    pub fn change<R>(&self, f: impl FnOnce(&mut T) -> R) -> Result<(), String> {
+        self.update(f);
+        self.save()
+    }
+
     /// Saves to the file it was loaded from, mapping the I/O error to a sentence.
     pub fn save(&self) -> Result<(), String> {
         self.write().map_err(|e| e.to_string())
@@ -86,6 +92,11 @@ pub(crate) fn cache_file(state: &Path) -> PathBuf {
     state.with_file_name(format!("{app}-cache")).join("library.json")
 }
 
+/// Where the renames that can be undone are kept, beside the settings file.
+pub fn undo_file(state: &Path) -> PathBuf {
+    state.with_extension("undo.json")
+}
+
 /// Writes `bytes` to `path` through a temp file, so a crash never leaves a
 /// half-written file.
 pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -102,6 +113,13 @@ pub(crate) fn read_if_there(path: &Path) -> Result<Option<Vec<u8>>, String> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(failed(path, error)),
     }
+}
+
+/// The file's content, `None` when there is no such file. One that makes no
+/// sense is an error too.
+pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+    let Some(bytes) = read_if_there(path)? else { return Ok(None) };
+    serde_json::from_slice(&bytes).map(Some).map_err(|e| failed(path, e))
 }
 
 /// An error with the file it is about.

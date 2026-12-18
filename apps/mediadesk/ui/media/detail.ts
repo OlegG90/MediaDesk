@@ -3,7 +3,7 @@ import { formatBitRate, formatDuration, formatSampleRate } from '../shared/forma
 import type { Entry } from '../shared/types'
 import type { Details, Group } from './details'
 import { pictureRows, trackLine, type StreamInfo } from './stream'
-import { TagsView, type Tags } from './tags'
+import { TagsView, type Tags, type TagsOptions } from './tags'
 
 /** What ffprobe tells of a file. */
 interface TrackInfo {
@@ -38,14 +38,14 @@ const CONTAINERS: Record<string, string> = {
 
 const CHANNELS: Record<number, string> = { 1: 'Mono', 2: 'Stereo', 6: '5.1', 8: '7.1' }
 
-/** What the file holds; `onTagsSaved` runs once the user changed its tags. */
-export async function fileDetails(entry: Entry, onTagsSaved: () => void): Promise<Details> {
+/** What the file holds; `tags` hears how saving its tags went. */
+export async function fileDetails(entry: Entry, tags: TagsOptions): Promise<Details> {
   const info = await invoke<Info>('file_details', { key: entry.key })
-  return info.type === 'tagged' ? soundDetails(entry, info, onTagsSaved) : trackDetails(entry, info)
+  return info.type === 'tagged' ? soundDetails(entry, info, tags) : trackDetails(entry, info)
 }
 
 /** A sound file's tags, sound and lyrics. */
-function soundDetails(entry: Entry, info: AudioInfo, onTagsSaved: () => void): Details {
+function soundDetails(entry: Entry, info: AudioInfo, tags: TagsOptions): Details {
   const { codec, durationSecs, sampleRate, channels, bitRate, lyrics } = info
   const sound: [string, string][] = []
   if (codec) sound.push(['Codec', codec])
@@ -54,7 +54,7 @@ function soundDetails(entry: Entry, info: AudioInfo, onTagsSaved: () => void): D
   if (bitRate != null) sound.push(['Bitrate', formatBitRate(bitRate * 1000)])
   return {
     summary: durationSecs == null ? undefined : formatDuration(durationSecs),
-    tags: new TagsView(entry, info, onTagsSaved),
+    tags: new TagsView(entry, info, tags),
     groups: [
       ...(sound.length ? [{ title: 'Sound', rows: sound }] : []),
       { title: 'Lyrics', text: lyrics ?? '' },

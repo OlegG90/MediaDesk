@@ -6,7 +6,7 @@ import type { AskedFile, Entry, Source, Target } from '../shared/types'
 import { fileDetails } from './detail'
 import { DetailsPane } from './details'
 import { openFileMenu, openWithMenu, type ToolRunners } from './file-menu'
-import { buildItems, isInside, isOffline, sourceNames, type Item } from './library'
+import { buildItems, isInside, isOffline, isPlayable, sourceNames, type Item } from './library'
 import { FileList } from './list'
 import { RenameDialog } from './rename'
 import './style.css'
@@ -41,7 +41,11 @@ export class MediaPage {
     this.ask = ask
     this.details = new DetailsPane({
       open: (entry) => this.open(entry),
-      load: (entry) => fileDetails(entry, () => this.tagsSaved(entry)),
+      load: (entry) =>
+        fileDetails(entry, {
+          onSaved: () => this.tagsSaved(entry),
+          onFailed: (why) => void this.list.run(() => Promise.reject(why)),
+        }),
       tools: TOOLS,
       onClose: () => this.list.select(null),
     })
@@ -139,7 +143,7 @@ export class MediaPage {
     const away = isOffline(source)
     const within = this.items.filter((item) => item.source.id === source.id && isInside(item, folder))
     const entries = within.map(({ entry }) => entry)
-    const named = entries.filter(({ kind }) => kind === 'video' || kind === 'audio')
+    const named = within.filter(isPlayable).map(({ entry }) => entry)
     const videos = entries.filter(isVideo)
     const name = folder[folder.length - 1]
     return [

@@ -18,11 +18,10 @@ pub(crate) fn programs(desk: State<Desk>) -> CmdResult<Vec<Found>> {
 pub(crate) fn set_program(desk: State<Desk>, id: String, path: Option<String>) -> CmdResult<()> {
     let program = programs::by_id(&id)?;
     path.as_deref().map_or(Ok(()), |path| program.check(path))?;
-    desk.store.update(|s| match path {
+    desk.store.change(|s| match path {
         Some(path) => s.programs.insert(id, path),
         None => s.programs.remove(&id),
-    });
-    desk.store.save()
+    })
 }
 
 /// Asks the user for a program's file; `None` when they cancel.

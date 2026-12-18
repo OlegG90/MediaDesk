@@ -47,8 +47,7 @@ pub async fn add_source(desk: &Desk, path: PathBuf) -> Result<Source, String> {
 
 /// Removes a source and its cached entries.
 pub fn remove_source(Desk { store, library }: &Desk, id: &str) -> Result<(), String> {
-    store.update(|s| s.sources.retain(|src| src.id != id));
-    store.save()?;
+    store.change(|s| s.sources.retain(|src| src.id != id))?;
     library.remove(id);
     library.save();
     Ok(())
@@ -175,6 +174,9 @@ pub async fn poll(desk: &Desk) {
             .collect();
         failures.retain(|id, _| unavailable.contains(id));
         next.retain(|id, _| unavailable.contains(id));
+        if due.is_empty() {
+            continue;
+        }
         for source in due {
             let id = source.id.clone();
             let (status, entries) = scan_with_timeout(source.clone()).await;

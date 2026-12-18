@@ -1,10 +1,10 @@
 import { button, el, factList, redraw, whenReleased } from '../shared/dom'
-import { toolMenu, type ToolRunners } from './file-menu'
 import { openFlyout, type FlyoutEntry } from '../shared/flyout'
 import { formatDate, formatSize } from '../shared/format'
 import { icon } from '../shared/icons'
-import { isOffline, isPlayable, kindOf, type Item } from './library'
 import type { Entry } from '../shared/types'
+import { toolMenu, type ToolRunners } from './file-menu'
+import { isOffline, isPlayable, kindOf, type Item } from './library'
 import type { TagsView } from './tags'
 
 /** What is read from a file for its details. */
@@ -36,7 +36,7 @@ const looks = (item: Item): string =>
   JSON.stringify([item.codec, ...[item, ...item.copies].map(({ place, source }) => [place, kindOf(source), isOffline(source)])])
 
 interface DetailsOptions {
-  tools?: ToolRunners
+  tools: ToolRunners
   open: (entry: Entry) => void
   load: (entry: Entry) => Promise<Details>
   onClose: () => void
@@ -51,6 +51,10 @@ export class DetailsPane {
   private details: Details | null = null
   private error = ''
   private tools: FlyoutEntry[] = []
+  /** The file as it is now, kept until the tags being edited are done with. */
+  private later: Item | null = null
+  /** The file whose tags are to be edited once it was read. */
+  private toEdit: string | null = null
   /** Stays the same: its menu gives the focus back to it. */
   private readonly toolsButton = button('tools', ['Tools', icon('down')], () => openFlyout(this.toolsButton, this.tools))
 
@@ -70,10 +74,20 @@ export class DetailsPane {
   }
 
   async show(item: Item): Promise<void> {
+    const again = this.key === item.entry.key
+    if (again && this.editing) {
+      this.later = item
+      return
+    }
     this.item = item
-    this.details = null
+    this.later = null
+    // What is known of the file stays until it is read again.
+    if (!again || isOffline(item.source)) this.details = null
+    if (!again) {
+      this.tools = []
+      this.toEdit = null
+    }
     this.error = ''
-    this.tools = []
     this.render()
     void this.loadTools(item)
     // An offline folder would only keep the reader waiting.
@@ -88,14 +102,27 @@ export class DetailsPane {
     await whenReleased()
     // Closed, or opened for another file, in the meantime.
     if (this.item?.entry !== item.entry) return
+    if (this.editing) {
+      this.later = item
+      return
+    }
     this.details = details
     this.error = error
+    if (details?.tags) details.tags.onClosed = () => this.later && void this.show(this.later)
     this.render()
+    if (this.toEdit) details?.tags?.edit()
+    this.toEdit = null
   }
 
-  /** Opens the tags for editing, once the file was read. */
+  private get editing(): boolean {
+    return !!this.details?.tags?.editing
+  }
+
+  /** Opens the tags for editing, now or once the file was read. */
   editTags({ key }: Entry): void {
-    if (this.key === key) this.details?.tags?.edit()
+    if (this.key !== key) return
+    if (this.details?.tags) this.details.tags.edit()
+    else if (!this.error) this.toEdit = key
   }
 
   private async loadTools(item: Item): Promise<void> {
@@ -121,7 +148,7 @@ export class DetailsPane {
       isOffline(now.source) === isOffline(before.source)
     if (!same) {
       void this.show(now)
-      return
+      if (!this.editing) return
     }
     // The entry stays the same object: a read in progress is still about it.
     this.item = { ...now, entry: before.entry }
