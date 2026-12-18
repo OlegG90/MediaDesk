@@ -277,6 +277,10 @@ input[type="checkbox"] {
   text-overflow: ellipsis;
 }
 
+.nav-item.away {
+  color: var(--text2);
+}
+
 .nav-item:hover:not(:disabled) {
   background: var(--hover);
 }

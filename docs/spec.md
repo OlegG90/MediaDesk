@@ -41,7 +41,7 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 ## The window
 
-The look is WinUI 3. The navigation pane, whose width is changed by dragging its edge, has four items: **Media**, **Catalogs**, **Agent**, which opens and closes the agent's panel, and **System**, which unfolds into the panels of settings: General (tray, startup), File names, Actions, Programs, Agent (the place of its panel, the databases), and Modules once there are any.
+The look is WinUI 3. The navigation pane, whose width is changed by dragging its edge, has four items: **Media**, which unfolds into the added folders, **Catalogs**, **Agent**, which opens and closes the agent's panel, and **System**, which unfolds into the panels of settings: General (tray, startup), File names, Actions, Programs, Agent (the place of its panel, the databases), and Modules once there are any.
 
 ## Media
 

@@ -64,6 +64,8 @@ interface ListOptions {
   onContextMenu: (item: Item, at: Point) => void
   /** A folder's menu; `folder` is its way down from the source. */
   onFolderMenu: (source: Source, folder: string[], at: Point) => void
+  /** Another added folder is open now, or the list of them. */
+  onPlace: (source?: Source) => void
 }
 
 /** The added folders, and the files of the one that is open, with search, filter, order and layout. */
@@ -152,7 +154,9 @@ export class FileList {
     this.items = this.sorted(items)
     this.sources = sources
     this.names = sourceNames(sources)
-    this.source = sources.find(({ id }) => id === this.source?.id)
+    const before = this.source
+    this.source = sources.find(({ id }) => id === before?.id)
+    if (before && !this.source) this.options.onPlace()
     this.loaded = true
     // Out of sight it waits: every page is drawn when it opens.
     if (this.element.checkVisibility()) this.render()
@@ -168,6 +172,7 @@ export class FileList {
     this.offer.replaceChildren()
     this.render()
     this.element.scrollTop = 0
+    this.options.onPlace(source)
   }
 
   /** Goes to the folder the file is in, and scrolls to the file. */

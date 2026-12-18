@@ -6,13 +6,14 @@ import { ActionSettings } from './actions'
 import { AgentPanel } from './agent'
 import { AgentSettings } from './agent-settings'
 import { GeneralSettings } from './general'
+import { isOffline, kindOf, sourceNames } from './media/library'
 import { MediaPage } from './media/page'
 import { ModuleSettings } from './modules'
 import { NameSettings } from './names'
 import { Programs } from './programs'
 import { el, find } from './shared/dom'
-import { NavPane, type NavItem } from './shared/pane'
-import type { AskedFile } from './shared/types'
+import { NavPane, type NavGroup, type NavItem } from './shared/pane'
+import type { AskedFile, Source } from './shared/types'
 
 /** One panel of the settings, a page of its own. */
 interface Panel extends NavItem {
@@ -26,7 +27,26 @@ const AGENT = 'agent'
 const byId = (id: string): HTMLElement => find(document, `#${id}`)
 
 const agent = new AgentPanel(() => media.rescan())
-const media = new MediaPage((what, entries) => agent.ask(what, entries))
+/** Each added folder is an item under Media. */
+const mediaGroup: NavGroup = { id: 'media', label: 'Media', icon: 'video', items: [], isPage: true }
+const folderItem = (source: Source): string => `media:${source.id}`
+const media = new MediaPage({
+  ask: (what, entries) => agent.ask(what, entries),
+  onPlace: (source) => {
+    if (!media.element.hidden) pane.select(source ? folderItem(source) : 'media')
+  },
+  onFolders: (sources) => {
+    const names = sourceNames(sources)
+    mediaGroup.items = sources.map((source) => ({
+      id: folderItem(source),
+      label: names.get(source.id) ?? source.path,
+      icon: kindOf(source).icon,
+      title: isOffline(source) ? `${source.path} (offline)` : source.path,
+      away: isOffline(source),
+    }))
+    pane.render()
+  },
+})
 byId('work').append(agent.element)
 
 const general = new GeneralSettings()
@@ -65,7 +85,7 @@ function addPage({ id, label, element }: Panel): void {
 const pane = new NavPane(
   byId('layout'),
   [
-    { id: 'media', label: 'Media', icon: 'video' },
+    mediaGroup,
     { id: 'catalogs', label: 'Catalogs', icon: 'network' },
     { id: AGENT, label: 'Agent', icon: 'chat' },
     { id: 'system', label: 'System', icon: 'settings', items: panels },
@@ -75,7 +95,8 @@ const pane = new NavPane(
 
 function show(page: string): void {
   pane.select(page)
-  if (page === 'media') media.show()
+  const [place, sourceId] = page.split(':')
+  if (place === 'media') media.show(sourceId)
   else media.hide()
   byId('catalogs').hidden = page !== 'catalogs'
   for (const [id, element] of pages) element.hidden = id !== page

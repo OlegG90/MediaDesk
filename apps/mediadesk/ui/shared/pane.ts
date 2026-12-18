@@ -5,10 +5,16 @@ export interface NavItem {
   id: string
   label: string
   icon: IconName
+  /** Said when the pointer rests on it. */
+  title?: string
+  /** Shown faintly: it is out of reach. */
+  away?: boolean
 }
 
-interface NavGroup extends NavItem {
+export interface NavGroup extends NavItem {
   items: NavItem[]
+  /** The group is a page too: a click shows it, and folds it when it is shown. */
+  isPage?: boolean
 }
 
 const WIDTH_KEY = 'pane-width'
@@ -38,7 +44,7 @@ export class NavPane {
   /** Marks the page shown; its group opens by itself. */
   select(id: string): void {
     this.current = id
-    const group = this.entries.find((entry) => 'items' in entry && entry.items.some((item) => item.id === id))
+    const group = this.entries.find((entry) => 'items' in entry && [entry, ...entry.items].some((item) => item.id === id))
     if (group) this.open.add(group.id)
     this.render()
   }
@@ -49,20 +55,26 @@ export class NavPane {
     redraw(this.nav, content, (element) => element.dataset.nav)
   }
 
-  private group({ id, label, icon: name, items }: NavGroup): HTMLElement[] {
+  private group(group: NavGroup): HTMLElement[] {
+    const { id, label, icon: name, items, isPage } = group
+    if (isPage && !items.length) return [this.item(group)]
     const open = this.open.has(id)
     const head = button('nav-item nav-head', [icon(name), el('span', 'grow', label), icon('down')], () => {
+      if (isPage && id !== this.current) return this.onSelect(id)
       if (!this.open.delete(id)) this.open.add(id)
       this.render()
     })
     head.dataset.nav = id
+    if (id === this.current) head.setAttribute('aria-current', 'page')
     head.setAttribute('aria-expanded', String(open))
     return open ? [head, el('div', 'nav-items', ...items.map((item) => this.item(item)))] : [head]
   }
 
-  private item({ id, label, icon: name }: NavItem): HTMLElement {
+  private item({ id, label, icon: name, title, away }: NavItem): HTMLElement {
     const item = button('nav-item', [icon(name), el('span', 'grow', label)], () => this.onSelect(id))
     item.dataset.nav = id
+    item.classList.toggle('away', !!away)
+    if (title) item.title = title
     if (id === this.current) item.setAttribute('aria-current', 'page')
     return item
   }

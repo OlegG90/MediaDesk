@@ -20,13 +20,22 @@ const RESCAN_AFTER = 60_000
 const isVideo = ({ kind }: Entry): boolean => kind === 'video'
 const hasName = (entry: Entry): boolean => isVideo(entry) || entry.tags
 
+interface PageOptions {
+  /** Opens the agent for the files; `what` says which they are. */
+  ask: (what: string, entries: Entry[]) => void
+  /** Hears which added folder is open, if one is. */
+  onPlace: (source?: Source) => void
+  /** Hears of the added folders when they change. */
+  onFolders: (sources: Source[]) => void
+}
+
 /** The page with the media files: the list, and the details of one beside it. */
 export class MediaPage {
   readonly element = el('div', 'library-view')
   private readonly list: FileList
   private readonly details: DetailsPane
   private readonly rename = new RenameDialog(() => this.rescan())
-  private readonly ask: (what: string, entries: Entry[]) => void
+  private readonly options: PageOptions
   private items: Item[] = []
   /** The folders as last shown. */
   private folders: Source[] = []
@@ -36,9 +45,8 @@ export class MediaPage {
   private latest = 0
   private scanned = -Infinity
 
-  /** `ask` opens the agent for the files; `what` says which they are. */
-  constructor(ask: (what: string, entries: Entry[]) => void) {
-    this.ask = ask
+  constructor(options: PageOptions) {
+    this.options = options
     this.details = new DetailsPane({
       open: (entry) => this.open(entry),
       load: (entry) =>
@@ -53,6 +61,7 @@ export class MediaPage {
       onSelect: (item) => void this.showDetails(item),
       onContextMenu: (item, at) => void openFileMenu(item, at, this.fileMenu(item), TOOLS),
       onFolderMenu: (source, folder, at) => openFlyout(at, this.folderMenu(source, folder)),
+      onPlace: options.onPlace,
     })
     this.element.append(this.list.element, this.details.element, this.rename.element)
     // Listening first: a change during the first read is then not missed.
@@ -63,13 +72,13 @@ export class MediaPage {
     })
   }
 
-  /** Shows the page from its start: the list of folders. */
-  show(): void {
+  /** Shows the list of the added folders, or what is in the one with this id. */
+  show(sourceId?: string): void {
     this.wanted = null
     this.element.hidden = false
     this.details.hide()
     this.rename.hide()
-    this.list.open()
+    this.list.open(this.folders.find(({ id }) => id === sourceId))
   }
 
   hide(): void {
@@ -131,7 +140,7 @@ export class MediaPage {
       'separator',
       ...(entry.tags ? [{ label: 'Edit tags', run: () => void this.editTags(item), disabled: away }] : []),
       ...(hasName(entry) ? [{ label: 'Rename…', run: () => this.rename.show(name, [entry]), disabled: away }] : []),
-      ...(isVideo(entry) ? [{ label: 'Ask the agent…', run: () => this.ask(name, [entry]), disabled: away }] : []),
+      ...(isVideo(entry) ? [{ label: 'Ask the agent…', run: () => this.options.ask(name, [entry]), disabled: away }] : []),
       ...(hasName(entry) ? ['separator' as const] : []),
       { label: 'Copy to', run: () => {}, items: async () => this.copyMenu(targets, sourceId), disabled: away },
       { label: 'Delete', run: () => this.remove(targets), disabled: away },
@@ -148,7 +157,7 @@ export class MediaPage {
     const name = folder[folder.length - 1]
     return [
       { label: 'Rename files…', run: () => this.rename.show(`the files in ${name}`, named), disabled: away || !named.length },
-      { label: 'Ask the agent…', run: () => this.ask(name, videos), disabled: away || !videos.length },
+      { label: 'Ask the agent…', run: () => this.options.ask(name, videos), disabled: away || !videos.length },
       { label: 'Copy to', run: () => {}, items: async () => this.copyMenu(targets, source.id), disabled: away },
       { label: 'Delete', run: () => this.remove(targets), disabled: away },
     ]
@@ -186,6 +195,7 @@ export class MediaPage {
       this.folders = sources
       this.items = buildItems(entries, sources)
       this.list.update(this.items, sources)
+      this.options.onFolders(sources)
       this.details.update(this.items)
     }
     const item = this.items.find(({ entry }) => entry.key === this.wanted)
