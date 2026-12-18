@@ -1,6 +1,6 @@
 [package]
 name = "media-core"
-description = "The media library shared by MediaHub's apps: sources, scanning, settings, actions"
+description = "Media Desk's library without its window: sources, scanning, settings, renames"
 version.workspace = true
 authors.workspace = true
 license.workspace = true

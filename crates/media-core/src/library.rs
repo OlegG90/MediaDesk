@@ -2,7 +2,7 @@
 //! scan finds in them. The cache keeps the last good list, so a source that is
 //! off the network still shows what it had.
 
-use crate::media::{FileKind, MediaType};
+use crate::media::{self, FileKind};
 use crate::rename::stem;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -120,7 +120,7 @@ pub struct Entry {
     pub size: u64,
     pub mtime: u64,
     pub source_id: String,
-    /// A cache from before kinds lists media only.
+    /// A cache from before kinds lists only videos; Music's get theirs when it is moved.
     #[serde(default)]
     pub kind: FileKind,
 }
@@ -151,6 +151,8 @@ pub struct EntryInfo {
     pub mtime: u64,
     pub source_id: String,
     pub kind: FileKind,
+    /// Its tags can be read and written.
+    pub tags: bool,
     /// `None` until the file has been read, or when it has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub codec: Option<String>,
@@ -166,6 +168,7 @@ impl Entry {
             mtime: self.mtime,
             source_id: self.source_id.clone(),
             kind: self.kind,
+            tags: media::has_tags(&self.name),
             codec,
         }
     }
@@ -175,8 +178,8 @@ impl Entry {
 /// dead network share can block in `read_dir` for a long time, which is fine
 /// there but must never touch the UI thread. An error marks the source
 /// unavailable with a reason; the last good entries stay in the cache.
-pub fn scan_source(source: &Source, media_type: MediaType) -> (Status, Vec<Entry>) {
-    match scan_dir(source, media_type) {
+pub fn scan_source(source: &Source) -> (Status, Vec<Entry>) {
+    match scan_dir(source) {
         Ok(mut entries) => {
             entries.sort_by_key(|e| e.name.to_lowercase());
             (Status::available(), entries)
@@ -185,7 +188,7 @@ pub fn scan_source(source: &Source, media_type: MediaType) -> (Status, Vec<Entry
     }
 }
 
-fn scan_dir(source: &Source, media_type: MediaType) -> Result<Vec<Entry>, String> {
+fn scan_dir(source: &Source) -> Result<Vec<Entry>, String> {
     let root = &source.path;
     if !root.exists() {
         return Err("the folder does not exist".into());
@@ -194,11 +197,11 @@ fn scan_dir(source: &Source, media_type: MediaType) -> Result<Vec<Entry>, String
         return Err("the path is not a folder".into());
     }
     let mut entries = Vec::new();
-    walk(root, source, media_type, &mut entries)?;
+    walk(root, source, &mut entries)?;
     Ok(entries)
 }
 
-fn walk(dir: &Path, source: &Source, media_type: MediaType, out: &mut Vec<Entry>) -> Result<(), String> {
+fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String> {
     let read = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for item in read {
         let item = item.map_err(|e| e.to_string())?;
@@ -212,10 +215,10 @@ fn walk(dir: &Path, source: &Source, media_type: MediaType, out: &mut Vec<Entry>
         if file_type.is_dir() {
             // The recycle bin and the like: not the user's, and often closed to them.
             if !item.metadata().is_ok_and(|meta| is_system(&meta)) {
-                walk(&path, source, media_type, out)?;
+                walk(&path, source, out)?;
             }
         } else {
-            let kind = media_type.kind_of(&name);
+            let kind = FileKind::of(&name);
             let meta = item.metadata().map_err(|e| e.to_string())?;
             if kind == FileKind::Other && (is_hidden(&meta) || name.starts_with('.')) {
                 continue;
@@ -288,7 +291,7 @@ pub struct Cache {
     pub entries: BTreeMap<String, Vec<Entry>>,
     /// Codecs by entry key.
     #[serde(default)]
-    codecs: BTreeMap<String, CodecRecord>,
+    pub(crate) codecs: BTreeMap<String, CodecRecord>,
 }
 
 const CACHE_VERSION: u32 = 2;
@@ -331,16 +334,19 @@ impl Cache {
         changed
     }
 
-    /// Takes over what another cache has about a source.
-    pub(crate) fn adopt(&mut self, other: &Cache, source_id: &str) {
-        if let Some(status) = other.statuses.get(source_id) {
-            self.statuses.insert(source_id.into(), status.clone());
+    /// Takes over what another cache has about the source `theirs`, which is `ours` here.
+    pub(crate) fn adopt(&mut self, other: &Cache, theirs: &str, ours: &str) {
+        let key_here = |key: &str| format!("{ours}{}", &key[theirs.len()..]);
+        if let Some(status) = other.statuses.get(theirs) {
+            self.statuses.insert(ours.into(), status.clone());
         }
-        if let Some(entries) = other.entries.get(source_id) {
-            self.entries.insert(source_id.into(), entries.clone());
+        if let Some(entries) = other.entries.get(theirs) {
+            let entries = entries.iter().filter(|entry| is_key_of(&entry.key, theirs)).cloned();
+            let entries = entries.map(|entry| Entry { key: key_here(&entry.key), source_id: ours.into(), ..entry });
+            self.entries.insert(ours.into(), entries.collect());
         }
-        let codecs = other.codecs.iter().filter(|(key, _)| is_key_of(key, source_id));
-        self.codecs.extend(codecs.map(|(key, record)| (key.clone(), record.clone())));
+        let codecs = other.codecs.iter().filter(|(key, _)| is_key_of(key, theirs));
+        self.codecs.extend(codecs.map(|(key, record)| (key_here(key), record.clone())));
     }
 
     pub fn remove(&mut self, source_id: &str) {
@@ -444,14 +450,6 @@ impl Library {
         self.entry(key).map(|e| e.path)
     }
 
-    /// The full entries of the section's media, without what lies beside it,
-    /// in the sources within reach.
-    pub fn media_within_reach(&self) -> Vec<Entry> {
-        self.collect(|cache, entry| {
-            (entry.kind == FileKind::Media && cache.is_within_reach(entry)).then(|| entry.clone())
-        })
-    }
-
     /// The entries with these keys that are in the sources within reach.
     pub fn within_reach(&self, keys: &[String]) -> Vec<Entry> {
         let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
@@ -461,17 +459,17 @@ impl Library {
     }
 
     /// For each of these files, the separate sound tracks and subtitles beside
-    /// it that carry its name: `Film.ukr.srt` for `Film.mkv`. One that fits
-    /// several files goes to the longest name.
+    /// it that carry its name, when it is a video: `Film.ukr.srt` for
+    /// `Film.mkv`. One that fits several videos goes to the longest name.
     pub fn beside(&self, files: &[Entry]) -> Vec<Vec<Entry>> {
         let all = self.collect(|_, entry| (entry.kind != FileKind::Other).then(|| entry.clone()));
-        let mut media: HashMap<(&str, &str), Vec<&Entry>> = HashMap::new();
-        for entry in all.iter().filter(|entry| entry.kind == FileKind::Media) {
-            media.entry((&entry.source_id, &entry.folder)).or_default().push(entry);
+        let mut videos: HashMap<(&str, &str), Vec<&Entry>> = HashMap::new();
+        for entry in all.iter().filter(|entry| entry.kind == FileKind::Video) {
+            videos.entry((&entry.source_id, &entry.folder)).or_default().push(entry);
         }
         let mut found: HashMap<&str, Vec<Entry>> = HashMap::new();
-        for entry in all.iter().filter(|entry| entry.kind != FileKind::Media) {
-            let near = media.get(&(entry.source_id.as_str(), entry.folder.as_str())).into_iter().flatten();
+        for entry in all.iter().filter(|entry| entry.kind != FileKind::Video) {
+            let near = videos.get(&(entry.source_id.as_str(), entry.folder.as_str())).into_iter().flatten();
             let owner = near.filter(|file| carries_name(&entry.name, stem(&file.name))).max_by_key(|file| stem(&file.name).len());
             if let Some(owner) = owner {
                 found.entry(&owner.key).or_default().push(entry.clone());
@@ -490,8 +488,7 @@ impl Library {
     /// The files whose codec is still to be read, in the sources within reach.
     pub(crate) fn without_codec(&self) -> Vec<Entry> {
         self.collect(|cache, entry| {
-            let has_codec = matches!(entry.kind, FileKind::Media | FileKind::Audio);
-            (has_codec && cache.is_within_reach(entry) && cache.codec_record(entry).is_none()).then(|| entry.clone())
+            (entry.kind.plays() && cache.is_within_reach(entry) && cache.codec_record(entry).is_none()).then(|| entry.clone())
         })
     }
 
@@ -542,10 +539,10 @@ mod tests {
         fs::write(dir.path().join("a.mp4"), b"a").unwrap();
         fs::write(dir.path().join("sub/b.mkv"), b"b").unwrap();
         fs::write(dir.path().join("c.txt"), b"c").unwrap();
-        let (status, entries) = scan_source(&source(dir.path()), MediaType::Video);
+        let (status, entries) = scan_source(&source(dir.path()));
         assert_eq!(status, Status::available());
         let kinds: Vec<_> = entries.iter().map(|e| (e.name.as_str(), e.kind)).collect();
-        assert_eq!(kinds, vec![("a.mp4", FileKind::Media), ("b.mkv", FileKind::Media), ("c.txt", FileKind::Other)]);
+        assert_eq!(kinds, vec![("a.mp4", FileKind::Video), ("b.mkv", FileKind::Video), ("c.txt", FileKind::Other)]);
     }
 
     #[test]
@@ -553,7 +550,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("sub")).unwrap();
         fs::write(dir.path().join("sub/b.mkv"), b"b").unwrap();
-        let (_, entries) = scan_source(&source(dir.path()), MediaType::Video);
+        let (_, entries) = scan_source(&source(dir.path()));
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].key, "s1:sub/b.mkv");
         assert_eq!(entries[0].folder, "sub");
@@ -564,7 +561,7 @@ mod tests {
     fn missing_folder_is_unavailable() {
         let dir = tempfile::tempdir().unwrap();
         let gone = dir.path().join("gone");
-        let (status, entries) = scan_source(&source(&gone), MediaType::Music);
+        let (status, entries) = scan_source(&source(&gone));
         assert!(matches!(status.state, State::Unavailable));
         assert!(entries.is_empty());
     }
@@ -619,7 +616,7 @@ mod tests {
             fs::write(dir.path().join(name), b"x").unwrap();
         }
         let library = Library::load(dir.path().join("cache/library.json"));
-        let (status, entries) = scan_source(&source(dir.path()), MediaType::Video);
+        let (status, entries) = scan_source(&source(dir.path()));
         library.apply("s1", status, entries);
         let films = [library.entry("s1:Film.mkv").unwrap(), library.entry("s1:Film.2.mkv").unwrap()];
         let names = |beside: &Vec<Entry>| beside.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
@@ -652,7 +649,7 @@ mod tests {
             size: 1,
             mtime: 0,
             source_id: source_id.into(),
-            kind: FileKind::Media,
+            kind: FileKind::Video,
         }
     }
 }

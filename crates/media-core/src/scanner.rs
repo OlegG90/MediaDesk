@@ -2,8 +2,7 @@
 //! up sources that come back online.
 
 use crate::library::{self, Entry, Source, State, Status};
-use crate::media::MediaType;
-use crate::section::Section;
+use crate::desk::Desk;
 use crate::store;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -24,8 +23,8 @@ const POLL_BASE: Duration = Duration::from_secs(30);
 const POLL_MAX: Duration = Duration::from_secs(600);
 
 /// Adds a folder as a source and scans it once, right away.
-pub async fn add_source(section: &Section, path: PathBuf) -> Result<Source, String> {
-    let Section { store, library, media_type } = section;
+pub async fn add_source(desk: &Desk, path: PathBuf) -> Result<Source, String> {
+    let Desk { store, library } = desk;
     let mut source = store.update(|s| {
         if s.sources.iter().any(|src| src.is_at(&path)) {
             return Err("the folder is already in the list".to_string());
@@ -38,18 +37,17 @@ pub async fn add_source(section: &Section, path: PathBuf) -> Result<Source, Stri
     store.save()?;
     library.notify();
 
-    let (status, entries) = scan_with_timeout(source.clone(), *media_type).await;
+    let (status, entries) = scan_with_timeout(source.clone()).await;
     source.status = status.clone();
-    record(section, &source, status, entries);
+    record(desk, &source, status, entries);
     store.save()?;
     library.save();
     Ok(source)
 }
 
 /// Removes a source and its cached entries.
-pub fn remove_source(Section { store, library, .. }: &Section, id: &str) -> Result<(), String> {
-    store.update(|s| s.sources.retain(|src| src.id != id));
-    store.save()?;
+pub fn remove_source(Desk { store, library }: &Desk, id: &str) -> Result<(), String> {
+    store.change(|s| s.sources.retain(|src| src.id != id))?;
     library.remove(id);
     library.save();
     Ok(())
@@ -57,39 +55,38 @@ pub fn remove_source(Section { store, library, .. }: &Section, id: &str) -> Resu
 
 /// Rescans every source in parallel, each with its own timeout: one source
 /// hanging never blocks the others.
-pub async fn rescan(section: &Section) -> Result<(), String> {
-    let Section { store, library, media_type } = section;
-    let media_type = *media_type;
+pub async fn rescan(desk: &Desk) -> Result<(), String> {
+    let Desk { store, library } = desk;
     let mut scans = JoinSet::new();
     for source in store.read(|s| s.sources.clone()) {
-        scans.spawn(async move { (scan_with_timeout(source.clone(), media_type).await, source) });
+        scans.spawn(async move { (scan_with_timeout(source.clone()).await, source) });
     }
     while let Some(scan) = scans.join_next().await {
         let ((status, entries), source) = scan.map_err(|e| e.to_string())?;
-        record(section, &source, status, entries);
+        record(desk, &source, status, entries);
     }
     store.save()?;
     library.save();
     Ok(())
 }
 
-/// Where a file is as the section sees it.
+/// Where a file is as the library sees it.
 #[derive(Debug, PartialEq)]
 pub enum Found {
     /// In the library, under this key.
     Listed(String),
-    /// In one of the section's folders, but not among the files it lists: hidden ones are left out.
+    /// In one of the added folders, but not among the files it lists: hidden ones are left out.
     Unlisted,
-    /// In none of the section's folders.
+    /// In none of the added folders.
     Elsewhere,
     /// Can't be told: a folder it may be in didn't answer.
     Unknown,
 }
 
-/// Looks for the file at `path` in the section. A file newer than the last scan
+/// Looks for the file at `path` in the library. A file newer than the last scan
 /// is found too: its folder is then scanned again.
-pub async fn find(section: &Section, path: &Path) -> Found {
-    let Section { store, library, media_type } = section;
+pub async fn find(desk: &Desk, path: &Path) -> Found {
+    let Desk { store, library } = desk;
     if let Some(key) = library.key_of(path) {
         return Found::Listed(key);
     }
@@ -120,9 +117,9 @@ pub async fn find(section: &Section, path: &Path) -> Found {
     // A file newer than the last scan.
     let mut found = None;
     for (source, path) in &places {
-        let (status, entries) = scan_with_timeout(source.clone(), *media_type).await;
+        let (status, entries) = scan_with_timeout(source.clone()).await;
         silent |= status.state == State::Unavailable;
-        record(section, source, status, entries);
+        record(desk, source, status, entries);
         found = library.key_of(path);
         if found.is_some() {
             break;
@@ -158,8 +155,8 @@ pub fn plain(path: &Path) -> PathBuf {
 
 /// Retries offline sources with backoff, forever, so a network share that comes
 /// back is picked up without a manual rescan. Run it as a background task.
-pub async fn poll(section: &Section) {
-    let Section { store, library, media_type } = section;
+pub async fn poll(desk: &Desk) {
+    let Desk { store, library } = desk;
     let mut failures: BTreeMap<String, u32> = BTreeMap::new();
     let mut next: BTreeMap<String, Instant> = BTreeMap::new();
     let mut tick = tokio::time::interval(POLL_INTERVAL);
@@ -177,11 +174,14 @@ pub async fn poll(section: &Section) {
             .collect();
         failures.retain(|id, _| unavailable.contains(id));
         next.retain(|id, _| unavailable.contains(id));
+        if due.is_empty() {
+            continue;
+        }
         for source in due {
             let id = source.id.clone();
-            let (status, entries) = scan_with_timeout(source.clone(), *media_type).await;
+            let (status, entries) = scan_with_timeout(source.clone()).await;
             let state = status.state;
-            record(section, &source, status, entries);
+            record(desk, &source, status, entries);
             match state {
                 State::Unavailable => {
                     let n = failures.entry(id.clone()).or_insert(0);
@@ -201,8 +201,8 @@ pub async fn poll(section: &Section) {
 
 /// Scans one source on a blocking thread, with a hard timeout. On timeout the
 /// blocking task is abandoned (the OS call may linger, but the scan is done).
-async fn scan_with_timeout(source: Source, media_type: MediaType) -> (Status, Vec<Entry>) {
-    let handle = tokio::task::spawn_blocking(move || library::scan_source(&source, media_type));
+async fn scan_with_timeout(source: Source) -> (Status, Vec<Entry>) {
+    let handle = tokio::task::spawn_blocking(move || library::scan_source(&source));
     match timeout(SCAN_TIMEOUT, handle).await {
         Ok(Ok((status, entries))) => (status, entries),
         Ok(Err(_)) => (Status::unavailable("the scan crashed"), Vec::new()),
@@ -213,7 +213,7 @@ async fn scan_with_timeout(source: Source, media_type: MediaType) -> (Status, Ve
 /// Records a scan's outcome on the source itself and in the library, unless
 /// the source was removed while it was being scanned. Its id may then already
 /// be another folder's.
-fn record(Section { store, library, .. }: &Section, scanned: &Source, status: Status, entries: Vec<Entry>) {
+fn record(Desk { store, library }: &Desk, scanned: &Source, status: Status, entries: Vec<Entry>) {
     let is_same = |src: &Source| src.id == scanned.id && src.path == scanned.path;
     let before = store.update(|s| {
         let source = s.sources.iter_mut().find(|src| is_same(src))?;
@@ -274,14 +274,14 @@ mod tests {
     async fn a_late_scan_leaves_a_folder_with_the_same_id_alone() {
         let dir = tempfile::tempdir().unwrap();
         let app = tempfile::tempdir().unwrap();
-        let section = Section::load(MediaType::Video, &app.path().join("vdesk.json"));
-        let old = add_source(&section, dir.path().join("old")).await.unwrap();
-        remove_source(&section, &old.id).unwrap();
-        let new = add_source(&section, dir.path().into()).await.unwrap();
+        let desk = Desk::load(&app.path().join("mediadesk.json"));
+        let old = add_source(&desk, dir.path().join("old")).await.unwrap();
+        remove_source(&desk, &old.id).unwrap();
+        let new = add_source(&desk, dir.path().into()).await.unwrap();
         assert_eq!(new.id, old.id);
 
-        record(&section, &old, Status::unavailable("gone"), Vec::new());
-        assert_eq!(section.store.read(|s| s.sources[0].status.clone()), Status::available());
+        record(&desk, &old, Status::unavailable("gone"), Vec::new());
+        assert_eq!(desk.store.read(|s| s.sources[0].status.clone()), Status::available());
     }
 
     #[test]
@@ -297,20 +297,20 @@ mod tests {
         let films = dir.path().join("Films");
         std::fs::create_dir_all(films.join("new")).unwrap();
         std::fs::write(films.join("a.mkv"), b"a").unwrap();
-        let section = Section::load(MediaType::Video, &dir.path().join("vdesk.json"));
-        add_source(&section, films.clone()).await.unwrap();
+        let desk = Desk::load(&dir.path().join("mediadesk.json"));
+        add_source(&desk, films.clone()).await.unwrap();
         let listed = |key: &str| Found::Listed(key.into());
 
-        assert_eq!(find(&section, &films.join("a.mkv")).await, listed("source-1:a.mkv"));
-        assert_eq!(find(&section, &films.join("new").join("..").join("a.mkv")).await, listed("source-1:a.mkv"));
+        assert_eq!(find(&desk, &films.join("a.mkv")).await, listed("source-1:a.mkv"));
+        assert_eq!(find(&desk, &films.join("new").join("..").join("a.mkv")).await, listed("source-1:a.mkv"));
         // Newer than the scan.
         std::fs::write(films.join("new").join("b.mkv"), b"b").unwrap();
-        assert_eq!(find(&section, &films.join("new").join("b.mkv")).await, listed("source-1:new/b.mkv"));
+        assert_eq!(find(&desk, &films.join("new").join("b.mkv")).await, listed("source-1:new/b.mkv"));
 
         std::fs::write(films.join(".hidden"), b"").unwrap();
-        assert_eq!(find(&section, &films.join(".hidden")).await, Found::Unlisted);
+        assert_eq!(find(&desk, &films.join(".hidden")).await, Found::Unlisted);
         std::fs::write(dir.path().join("c.mkv"), b"c").unwrap();
-        assert_eq!(find(&section, &dir.path().join("c.mkv")).await, Found::Elsewhere);
+        assert_eq!(find(&desk, &dir.path().join("c.mkv")).await, Found::Elsewhere);
     }
 
     /// The library and settings survive a reload after a source is added,
@@ -320,22 +320,22 @@ mod tests {
         let media = tempfile::tempdir().unwrap();
         std::fs::write(media.path().join("a.mp4"), b"a").unwrap();
         let app = tempfile::tempdir().unwrap();
-        let state = app.path().join("vdesk.json");
-        let load = || Section::load(MediaType::Video, &state);
-        let section = load();
+        let state = app.path().join("mediadesk.json");
+        let load = || Desk::load(&state);
+        let desk = load();
 
-        let source = add_source(&section, media.path().into()).await.unwrap();
+        let source = add_source(&desk, media.path().into()).await.unwrap();
         assert_eq!(source.id, "source-1");
-        assert!(add_source(&section, media.path().into()).await.is_err());
+        assert!(add_source(&desk, media.path().into()).await.is_err());
         assert_eq!(source.status, Status::available());
         assert_eq!(load().library.entries().len(), 1);
         assert_eq!(load().store.read(|s| s.sources.clone()), vec![source]);
 
         std::fs::write(media.path().join("b.mp4"), b"b").unwrap();
-        rescan(&section).await.unwrap();
-        assert_eq!(section.library.entries().len(), 2);
+        rescan(&desk).await.unwrap();
+        assert_eq!(desk.library.entries().len(), 2);
 
-        remove_source(&section, "source-1").unwrap();
+        remove_source(&desk, "source-1").unwrap();
         assert!(load().library.entries().is_empty());
         assert!(load().store.read(|s| s.sources.is_empty()));
     }

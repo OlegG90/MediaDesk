@@ -1,17 +1,12 @@
 {
-  "name": "mediahub",
+  "name": "mediadesk",
   "private": true,
   "type": "module",
-  "workspaces": [
-    "ui/*"
-  ],
   "scripts": {
-    "dev": "cd apps/mediahub && tauri dev",
-    "dev:video": "cd apps/video && tauri dev",
-    "dev:music": "cd apps/music && tauri dev",
+    "dev": "cd apps/mediadesk && tauri dev",
     "vite": "vite -c vite.config.ts",
-    "build:web": "tsc --noEmit && vite build apps/mediahub/ui -c vite.config.ts && vite build apps/video/ui -c vite.config.ts && vite build apps/music/ui -c vite.config.ts",
-    "build": "npm run build:web && cargo build --release -p mediahub -p vdesk -p mdesk --features tauri/custom-protocol",
+    "build:web": "tsc --noEmit && vite build apps/mediadesk/ui -c vite.config.ts",
+    "build": "npm run build:web && cargo build --release -p mediadesk --features tauri/custom-protocol",
     "test": "vitest run && cargo test --workspace"
   },
   "devDependencies": {
@@ -21,9 +16,6 @@
     "vitest": "^5.0.1"
   },
   "dependencies": {
-    "@mediahub/ui-music": "*",
-    "@mediahub/ui-shared": "*",
-    "@mediahub/ui-video": "*",
     "@tauri-apps/api": "^2.11.1"
   },
   "engines": {
