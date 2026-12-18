@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { attempt, el } from './dom'
 import { ModuleSettings } from './modules'
 import { NavPane } from './pane'
+import { Programs, sectionPrograms } from './programs'
 import { rescanOnFocus } from './rescan'
 import type { Page, SectionView } from './section'
 import type { AskedFile } from './types'
@@ -10,16 +11,22 @@ import type { AskedFile } from './types'
 /** Runs a section as an app of its own: its pages fill the window, and its settings have the window's too. */
 export function runStandalone(mount: (container: HTMLElement) => SectionView): void {
   const container = el('div')
-  const layout = el('div', 'layout', el('main', 'content', container))
+  const content = el('main', 'content', container)
+  const layout = el('div', 'layout', content)
   document.body.append(layout)
   const section = mount(container)
   const modules = new ModuleSettings(section.media)
-  section.addSettings(...traySetting(section), modules.element)
+  const programs = new Programs(() => show('settings'), sectionPrograms(section.media))
+  content.prepend(programs.notice)
+  section.addSettings(programs.settings, ...traySetting(section), modules.element)
+  void section.opened.then(() => programs.load())
   const pane = new NavPane(layout, section.pages, (id) => show(id as Page))
   const show = (page: Page): void => {
     pane.select(page)
     section.show(page)
-    if (page === 'settings') void modules.load()
+    if (page !== 'settings') return
+    void modules.load()
+    void programs.load()
   }
   show('library')
   rescanOnFocus([section])

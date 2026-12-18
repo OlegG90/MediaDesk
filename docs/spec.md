@@ -40,7 +40,7 @@ The shared core lives in this repository for now; after the Video/Music vision i
   - **File identity** — each file gets an opaque `key` (`sourceId:relativePath`); the backend resolves keys back to paths, which never leave the core. Content identity (a fingerprint that survives rename/move) arrives with sync.
   - **Codecs** — a background task per section reads each file's codec once and keeps it in the index cache until the file's size or time changes. Files in an unavailable source wait until it is back.
   - **Copies** — a file with the same name and size in another source is marked as being there too. The link is only shown: sources are never synced or merged.
-- **State** — each section keeps its own: folders, custom actions and the apps last used in `vdesk.json` (Video) and `mdesk.json` (Music), with the index cache beside it in `vdesk-cache` / `mdesk-cache`. `mediahub.json` holds only the umbrella's settings: the tray and the path to Book Reader. Each file is next to the exe when that folder is writable, otherwise in `%APPDATA%\<name>`. So MediaHub and a standalone app share a library when their executables are in one folder, or both in folders that aren't writable.
+- **State** — each section keeps its own: folders, custom actions and the apps last used in `vdesk.json` (Video) and `mdesk.json` (Music), with the index cache beside it in `vdesk-cache` / `mdesk-cache`. `mediahub.json` holds only the umbrella's settings, such as the tray and the paths to Pi and Book Reader. Each file is next to the exe when that folder is writable, otherwise in `%APPDATA%\<name>`. So MediaHub and a standalone app share a library when their executables are in one folder, or both in folders that aren't writable.
   - An older `mediahub.json`, which held everything, is split by whichever app starts first. A copy stays as `mediahub.before-split.json`; the folders and actions of books are not carried over. If the split fails, the app says why and doesn't start.
 - *(planned)* Settings merged across windows; a network policy.
 
@@ -110,6 +110,14 @@ The Catalogs page of each section is there, empty.
 
 - By default configured for **online access** (browse/stream without downloading locally).
 - **Jellyfin** (video) and **Navidrome** (music) — dedicated clients: browse libraries/catalogs, play; **cache the current media for offline** (not a full library sync).
+
+## Programs
+
+The apps run programs that aren't a part of them: ffprobe (Video), Pi Coding Agent (the agent) and `breader.exe` (the library in Books). Music needs none, and none of them needs bash.
+
+- Each is looked for at the start: at the path chosen in the settings, on `PATH`, beside the app, then in the folders it is usually in. A chosen file's name must start with the program's, as in `ffprobe-arm64.exe`.
+- A notice at the top of the window names what is missing and what is off without it. Once closed, it returns only when something else is missing too. Without Book Reader nothing is off, so there is no notice.
+- **Programs** in the settings (System in MediaHub, Settings in VDesk) shows where each was found, and has a button to choose its file. ffprobe's path is in `vdesk.json`, so VDesk and MediaHub share it.
 
 ## Tray / autostart
 

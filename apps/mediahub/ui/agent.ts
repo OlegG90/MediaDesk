@@ -185,6 +185,11 @@ export class AgentPanel {
     if (this.hasFiles) this.text.focus()
   }
 
+  /** Starts Pi if the panel is open without it, such as when it wasn't found. */
+  retry(): void {
+    if (!this.element.hidden) void this.open()
+  }
+
   private async open(): Promise<void> {
     this.element.hidden = false
     if (this.ready) return
@@ -195,7 +200,7 @@ export class AgentPanel {
       if (turn !== this.turn) return
       const { installed, models, model } = await invoke<Opened>('agent_open')
       if (turn !== this.turn) return
-      if (!installed) throw `Pi Coding Agent wasn't found. Install it and choose a model in it first: ${INSTALL}`
+      if (!installed) throw `Pi Coding Agent wasn't found. Choose it in System, under Programs, or install it and choose a model in it first: ${INSTALL}`
       this.showModels(models, model)
       this.ready = true
     })

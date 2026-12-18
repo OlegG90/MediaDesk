@@ -2,7 +2,7 @@
 
 use crate::names::{self, Given};
 use crate::video::VideoInfo;
-use crate::{section, CmdResult};
+use crate::{ffprobe, section, CmdResult};
 use media_core::library::Entry;
 use media_core::rename::{LastPlan, Outcome, Preview, Skipped, Wanted};
 use media_core::section::Sections;
@@ -32,10 +32,10 @@ pub(crate) async fn video_info(
     if let Some((_, info)) = cache.0.lock().unwrap().get(&key).filter(|(read, _)| *read == entry) {
         return Ok(info.clone());
     }
-    let path = entry.path.clone();
+    let (path, ffprobe) = (entry.path.clone(), ffprobe(&sections)?);
     let handle = tauri::async_runtime::spawn_blocking(move || {
         let path = path.to_string_lossy().into_owned();
-        crate::video::probe(&path)
+        crate::video::probe(&ffprobe, &path)
     });
     let info = match timeout(PROBE_TIMEOUT, handle).await {
         Ok(Ok(Ok(info))) => info,

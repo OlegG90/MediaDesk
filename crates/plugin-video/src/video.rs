@@ -141,8 +141,8 @@ struct FfFormat {
 }
 
 /// Reads a media file's container, codecs and tracks with ffprobe.
-pub fn probe(path: &str) -> Result<VideoInfo, String> {
-    let output = ffprobe()
+pub fn probe(ffprobe: &Path, path: &str) -> Result<VideoInfo, String> {
+    let output = run(ffprobe)
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(path)
         .output()
@@ -156,22 +156,26 @@ pub fn probe(path: &str) -> Result<VideoInfo, String> {
 
 /// The codec of a file's picture, or of its sound when it has no picture, as
 /// ffprobe names it.
-pub fn read_codec(path: &Path) -> Result<Option<String>, String> {
+pub fn read_codec(ffprobe: &Path, path: &Path) -> Result<Option<String>, String> {
     // `V` leaves out cover art, which counts as a video stream too.
-    match first_codec(path, "V:0")? {
-        None => first_codec(path, "a:0"),
+    match first_codec(ffprobe, path, "V:0")? {
+        None => first_codec(ffprobe, path, "a:0"),
         codec => Ok(codec),
     }
 }
 
-fn first_codec(path: &Path, streams: &str) -> Result<Option<String>, String> {
-    let output = ffprobe()
+fn first_codec(ffprobe: &Path, path: &Path, streams: &str) -> Result<Option<String>, String> {
+    let output = run(ffprobe)
         .args(["-v", "error", "-select_streams", streams, "-show_entries", "stream=codec_name"])
         .args(["-of", "default=noprint_wrappers=1:nokey=1"])
         .arg(path)
         .output()
         .map_err(|e| format!("ffprobe is not available: {e}"))?;
     if !output.status.success() {
+        // ffprobe ends with 1 when it can't read a file; anything else is its own trouble.
+        if output.status.code() != Some(1) {
+            return Err(format!("ffprobe doesn't work: {}", output.status));
+        }
         // A file that opens but makes no sense to ffprobe won't until it changes.
         return std::fs::File::open(path).map(|_| None).map_err(|e| e.to_string());
     }
@@ -179,9 +183,9 @@ fn first_codec(path: &Path, streams: &str) -> Result<Option<String>, String> {
 }
 
 /// ffprobe without the console window Windows would flash for it.
-fn ffprobe() -> Command {
+fn run(ffprobe: &Path) -> Command {
     #[allow(unused_mut)]
-    let mut command = Command::new("ffprobe");
+    let mut command = Command::new(ffprobe);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -35,7 +35,7 @@ Not checked: real libraries, messy names in bulk, tags, other providers.
 - **Lookups:** Pi gets only MediaHub's lookup tools (TMDb, TVDB, OMDb, MusicBrainz…). No file tools, no shell, no free web. The list of sources is editable in the settings.
 - **Undo:** every apply is logged, and "Undo last" reverses it.
 - **The cloud warning** (names and relative paths go to the model's provider) is shown once and stays in the settings.
-- **Without Pi** the panel says how to install it; MediaHub doesn't install it.
+- **Without Pi** a notice at the start says the agent is off, and the panel says how to install it; MediaHub doesn't install it.
 - **Only in MediaHub.** VDesk and MDesk don't have the agent.
 - **Books** are read only, for now.
 
@@ -65,7 +65,7 @@ pi --mode rpc --no-session --no-approve --no-extensions -e <MediaHub's extension
 - **Chat:** `prompt` sends a message, the event stream shows the answer as it is written, `abort` is the Stop button.
 - **Tools:** `--no-extensions` turns off the user's own Pi extensions; `-e` still loads MediaHub's, and `--tools 'mediahub_*'` declares only its tools. Built-in `read`, `bash`, `edit` and `write` are not declared.
 - **The working folder is `C:\`.** Pi tells the model which folder it runs in, so it must not be one with the user's name.
-- Pi is looked for on `PATH`, then in `~/.pi/agent/bin`. No console window. Closing the panel or the window ends Pi and what it started; a Windows job object sees to it even if MediaHub crashes.
+- Pi is looked for at the path chosen in System > Programs, on `PATH`, then in `~/.pi/agent/bin`. No console window. Closing the panel or the window ends Pi and what it started; a Windows job object sees to it even if MediaHub crashes.
 
 ### MediaHub's tools
 

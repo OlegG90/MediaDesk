@@ -316,10 +316,18 @@ input[type="checkbox"] {
   border-radius: var(--radius-large) 0 0 0;
   background: var(--layer);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .content > * {
-  height: 100%;
+  flex: 1;
+  min-height: 0;
+}
+
+.content > .notice {
+  flex: none;
+  margin: 12px 32px 0;
 }
 
 .books-frame {

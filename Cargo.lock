@@ -2380,7 +2380,6 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-opener",
- "tempfile",
  "tokio",
  "ureq",
  "windows",

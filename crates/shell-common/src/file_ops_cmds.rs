@@ -2,7 +2,7 @@
 //! delete them. The window names them by key and by folder, never by path.
 
 use crate::file_ops::{self, Operation};
-use crate::{window, CmdResult};
+use crate::{dialogs, window, CmdResult};
 use media_core::busy::Write;
 use media_core::media::MediaType;
 use media_core::scanner;
@@ -10,7 +10,6 @@ use media_core::section::{Section, Sections};
 use serde::Deserialize;
 use std::path::{Component, Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_dialog::DialogExt;
 
 /// A file or a folder of the section.
 #[derive(Deserialize)]
@@ -95,17 +94,10 @@ fn source_path(section: &Section, id: &str) -> CmdResult<PathBuf> {
 
 /// Asks for the folder to copy to, starting in `start`; `None` when the user cancels.
 async fn pick_folder(app: &AppHandle, start: Option<PathBuf>) -> CmdResult<Option<PathBuf>> {
-    let window = app.get_webview_window(window::LABEL);
-    let app = app.clone();
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        let mut dialog = app.dialog().file().set_title("Copy to");
-        if let Some(window) = &window {
-            dialog = dialog.set_parent(window);
-        }
-        if let Some(start) = start {
-            dialog = dialog.set_directory(start);
-        }
-        dialog.blocking_pick_folder().and_then(|folder| folder.into_path().ok())
+    let picked = dialogs::ask(app, move |dialog| {
+        let dialog = dialog.set_title("Copy to");
+        let dialog = if let Some(start) = start { dialog.set_directory(start) } else { dialog };
+        dialog.blocking_pick_folder()
     });
-    picked.await.map_err(|e| e.to_string())
+    picked.await
 }
