@@ -106,15 +106,22 @@ struct FfSideData {
     dv_profile: Option<u32>,
 }
 
+/// The tags where mkvmerge leaves a track's size and bitrate.
+const BYTES: &str = "NUMBER_OF_BYTES";
+const BITS: &str = "BPS";
+
+/// Whether a tag has this name. mkvmerge once added the language to some, as in `BPS-eng`.
+fn is_tag(key: &str, name: &str) -> bool {
+    key.split('-').next().is_some_and(|key| key.eq_ignore_ascii_case(name))
+}
+
 impl FfStream {
     fn is(&self, mark: &str) -> bool {
         self.disposition.get(mark).is_some_and(|set| *set != 0)
     }
 
-    /// A tag by its name. mkvmerge once added the language to some, as in `BPS-eng`.
     fn tag(&self, name: &str) -> Option<&str> {
-        let named = |key: &str| key.split('-').next().is_some_and(|key| key.eq_ignore_ascii_case(name));
-        let (_, value) = self.tags.iter().find(|(key, _)| named(key))?;
+        let (_, value) = self.tags.iter().find(|(key, _)| is_tag(key, name))?;
         Some(value.trim()).filter(|value| !value.is_empty())
     }
 
@@ -186,6 +193,9 @@ fn ffprobe() -> Command {
 
 fn into_info(parsed: FfprobeOutput) -> VideoInfo {
     let format = parsed.format;
+    let size_bytes = format.as_ref().and_then(|f| f.size.as_deref()).and_then(|s| s.parse().ok());
+    let mut streams = parsed.streams.unwrap_or_default();
+    forget_old_sizes(&mut streams, size_bytes);
     VideoInfo {
         // "matroska,webm" → the first name.
         container: format
@@ -193,16 +203,21 @@ fn into_info(parsed: FfprobeOutput) -> VideoInfo {
             .and_then(|f| f.format_name.clone())
             .map(|n| n.split(',').next().unwrap_or("").trim().to_string()),
         duration_secs: format.as_ref().and_then(|f| f.duration.as_deref()).and_then(|s| s.parse().ok()),
-        size_bytes: format.as_ref().and_then(|f| f.size.as_deref()).and_then(|s| s.parse().ok()),
+        size_bytes,
         bit_rate: format.as_ref().and_then(|f| f.bit_rate.as_deref()).and_then(|s| s.parse().ok()),
         // Cover art counts as a video stream, but is no part of the film.
-        streams: parsed
-            .streams
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|stream| !stream.is("attached_pic"))
-            .map(into_stream)
-            .collect(),
+        streams: streams.into_iter().filter(|stream| !stream.is("attached_pic")).map(into_stream).collect(),
+    }
+}
+
+/// Forgets the sizes and bitrates in the tags when they can't be this file's:
+/// a film that was cut may keep those of the whole one.
+fn forget_old_sizes(streams: &mut [FfStream], file: Option<u64>) {
+    let stated = streams.iter().filter_map(|s| s.number(None, BYTES)).fold(0, u64::saturating_add);
+    if file.is_some_and(|file| stated > file) {
+        for stream in streams {
+            stream.tags.retain(|key, _| !is_tag(key, BYTES) && !is_tag(key, BITS));
+        }
     }
 }
 
@@ -219,8 +234,8 @@ fn into_stream(stream: FfStream) -> StreamInfo {
     StreamInfo {
         interlaced: matches!(stream.field_order.as_deref(), Some("tt" | "bb" | "tb" | "bt")),
         dolby_vision: stream.side_data_list.iter().find_map(|data| data.dv_profile),
-        bit_rate: stream.number(stream.bit_rate.as_deref(), "BPS"),
-        size_bytes: stream.number(None, "NUMBER_OF_BYTES"),
+        bit_rate: stream.number(stream.bit_rate.as_deref(), BITS),
+        size_bytes: stream.number(None, BYTES),
         language: stream.tag("language").map(String::from),
         title: stream.tag("title").map(String::from),
         marks: MARKS.iter().filter(|(name, _)| stream.is(name)).map(|(_, mark)| *mark).collect(),
@@ -283,6 +298,20 @@ mod tests {
         assert_eq!((streams[1].bit_rate, streams[1].size_bytes, &streams[1].title), (Some(448000), Some(5000), &None));
         assert_eq!((streams[2].bit_rate, streams[2].size_bytes), (Some(52), None));
         assert_eq!(streams[2].title.as_deref(), Some("Signs"));
+    }
+
+    #[test]
+    fn forgets_the_sizes_of_the_film_a_file_was_cut_from() {
+        let json = r#"{"format": {"size": "900"}, "streams": [
+            {"codec_type": "video", "tags": {"BPS": "40000", "NUMBER_OF_BYTES": "800"}},
+            {"codec_type": "audio", "bit_rate": "64", "tags": {"BPS": "70", "NUMBER_OF_BYTES": "200"}}
+        ]}"#;
+        let sizes = |json: &str| {
+            let streams = into_info(serde_json::from_str(json).unwrap()).streams;
+            streams.iter().map(|s| (s.bit_rate, s.size_bytes)).collect::<Vec<_>>()
+        };
+        assert_eq!(sizes(json), [(None, None), (Some(64), None)]);
+        assert_eq!(sizes(&json.replace("900", "1000")), [(Some(40000), Some(800)), (Some(64), Some(200))]);
     }
 
     #[test]

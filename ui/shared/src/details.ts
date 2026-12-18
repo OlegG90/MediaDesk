@@ -1,7 +1,7 @@
-import { button, el, redraw } from './dom'
+import { button, el, redraw, whenReleased } from './dom'
 import { toolMenu, type ToolRunners } from './file-menu'
 import { openFlyout, type FlyoutEntry } from './flyout'
-import { formatCodec, formatDate, formatSize } from './format'
+import { formatDate, formatSize } from './format'
 import { icon } from './icons'
 import { isOffline, isPlayable, kindOf, type Item } from './library'
 import type { Entry, MediaType } from './types'
@@ -51,9 +51,12 @@ export class DetailsPane {
   private details: Details | null = null
   private error = ''
   private tools: FlyoutEntry[] = []
+  /** Stays the same: its menu gives the focus back to it. */
+  private readonly toolsButton = button('tools', ['Tools', icon('down')], () => openFlyout(this.toolsButton, this.tools))
 
   constructor(options: DetailsOptions) {
     this.options = options
+    this.toolsButton.setAttribute('aria-haspopup', 'menu')
     this.element.hidden = true
     this.element.setAttribute('aria-label', 'Details')
     this.element.addEventListener('keydown', (event) => {
@@ -82,6 +85,7 @@ export class DetailsPane {
     } catch (e) {
       error = String(e)
     }
+    await whenReleased()
     // Closed, or opened for another file, in the meantime.
     if (this.item?.entry !== item.entry) return
     this.details = details
@@ -91,6 +95,7 @@ export class DetailsPane {
 
   private async loadTools(item: Item): Promise<void> {
     const tools = await toolMenu(this.options.media, item, this.options.tools)
+    await whenReleased()
     if (this.item?.entry !== item.entry || !tools.length) return
     this.tools = tools
     this.render()
@@ -137,7 +142,7 @@ export class DetailsPane {
     open.disabled = away
 
     const summary = [details?.summary, formatSize(entry.size), item.ext].filter(Boolean).join(' · ')
-    const codec: [string, string][] = !details && item.codec ? [['Codec', formatCodec(item.codec)]] : []
+    const codec: [string, string][] = !details && item.codec ? [['Codec', item.codec]] : []
     const file: [string, string][] = [...codec, ...(details?.file ?? []), ['Modified', formatDate(entry.mtime)]]
 
     const places = [item, ...item.copies].map((copy, i) => {
@@ -147,12 +152,9 @@ export class DetailsPane {
       return el('li', '', icon(kind.icon), el('div', '', copy.place, note))
     })
 
-    const tools = button('tools', ['Tools', icon('down')], () => openFlyout(tools, this.tools))
-    tools.setAttribute('aria-haspopup', 'menu')
-
     const content = [
       el('div', 'details-head', el('div', 'grow', el('h2', '', entry.name), el('p', 'muted', summary)), close),
-      el('div', 'details-run', open, ...(this.tools.length ? [tools] : [])),
+      el('div', 'details-run', open, ...(this.tools.length ? [this.toolsButton] : [])),
       ...(error ? [el('p', 'error', error)] : []),
       ...(details?.groups.map(group) ?? []),
       group({ title: 'File', rows: file }),

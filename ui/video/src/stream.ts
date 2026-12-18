@@ -1,5 +1,5 @@
 import type { Track } from '@mediahub/ui-shared'
-import { formatCodec, formatSize } from '@mediahub/ui-shared/format'
+import { formatBitRate, formatCodec, formatSampleRate, formatSize } from '@mediahub/ui-shared/format'
 
 /** A track of a video, as ffprobe describes it. */
 export interface StreamInfo {
@@ -28,11 +28,6 @@ export interface StreamInfo {
 
 type Row = [string, string]
 
-/** A bitrate, e.g. `448 kb/s` or `6.0 Mb/s`. */
-export function formatBitRate(bits: number): string {
-  return bits < 1_000_000 ? `${Math.round(bits / 1000)} kb/s` : `${(bits / 1_000_000).toFixed(1)} Mb/s`
-}
-
 /** What a track takes of the file: as stored, or by its bitrate. */
 function sizeOf({ sizeBytes, bitRate }: StreamInfo, secs?: number): number | undefined {
   return sizeBytes ?? (bitRate && secs ? (bitRate * secs) / 8 : undefined)
@@ -60,7 +55,7 @@ export function trackLine(stream: StreamInfo, secs?: number): Track {
   const more = [
     // Often the mark again.
     !marks.some((mark) => mark.toLowerCase() === title.toLowerCase()) && title,
-    sound ? sampleRate && `${sampleRate / 1000} kHz` : codecName && (PICTURES.has(codecName) ? 'Pictures' : 'Text'),
+    sound ? sampleRate && formatSampleRate(sampleRate) : codecName && (PICTURES.has(codecName) ? 'Pictures' : 'Text'),
     sound && bitRate && formatBitRate(bitRate),
   ]
   return {
@@ -106,7 +101,8 @@ function level({ codecName, level }: StreamInfo): string | undefined {
 function pixels({ width, height }: StreamInfo): string | undefined {
   if (!width || !height) return undefined
   // Films cut off at the sides or at the top are still called by the full frame.
-  const named = width > 5000 || height > 2880 ? ', 8K' : width > 3000 || height > 1600 ? ', 4K' : ''
+  const [long, short] = [Math.max(width, height), Math.min(width, height)]
+  const named = long > 5000 || short > 2880 ? ', 8K' : long > 3000 || short > 1600 ? ', 4K' : ''
   return `${width}×${height}${named}`
 }
 

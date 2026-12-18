@@ -682,7 +682,6 @@ input[type="checkbox"] {
 }
 
 .tracks .grow {
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 

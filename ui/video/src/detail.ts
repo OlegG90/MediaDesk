@@ -1,6 +1,6 @@
-import { formatDuration, type Details, type Entry } from '@mediahub/ui-shared'
+import { formatBitRate, formatDuration, type Details, type Entry } from '@mediahub/ui-shared'
 import { invoke } from '@tauri-apps/api/core'
-import { formatBitRate, pictureRows, trackLine, type StreamInfo } from './stream'
+import { pictureRows, trackLine, type StreamInfo } from './stream'
 
 interface VideoInfo {
   container?: string

@@ -5,11 +5,12 @@
 //! design is in `docs/tools.md`.
 
 use crate::busy::Write;
-use crate::library::{modified, Entry};
+use crate::library::{is_unchanged, Entry};
 use crate::media::MediaType;
 use crate::rename::{move_file, stem};
 use serde::Serialize;
 use serde_json::Value;
+use std::fs::File;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -36,8 +37,8 @@ pub trait Tool: Sync {
     fn ready(&self) -> Result<(), String>;
     /// What it would make of the file. Writes nothing.
     fn draft(&self, file: &Entry, options: &Value) -> Result<Draft, String>;
-    /// Writes the new file to `output`, which has another name until it is
-    /// whole. Says how far it is through `job`, and ends early once that is
+    /// Writes the new file to `output`, an empty file with another name until
+    /// it is whole. Says how far it is through `job`, and ends early once that is
     /// cancelled.
     fn run(&self, file: &Entry, options: &Value, output: &Path, job: &Job) -> Result<(), String>;
 }
@@ -162,7 +163,7 @@ impl<'a> Plan<'a> {
         let cancelled = || if job.is_cancelled() { Err("cancelled".to_string()) } else { Ok(()) };
         cancelled()?;
         unchanged(&self.file)?;
-        let part = Part(free(&self.file.path, &format!("{}.part", self.extension)));
+        let part = Part::claim(&self.file.path, &format!("{}.part", self.extension))?;
         let made = self.tool.run(&self.file, &self.options, &part.0, job);
         cancelled()?;
         made?;
@@ -183,6 +184,20 @@ impl<'a> Plan<'a> {
 /// A file being written; it goes unless it got its own name.
 struct Part(PathBuf);
 
+impl Part {
+    /// Creates the file, so that no one else's is taken for it.
+    fn claim(beside: &Path, extension: &str) -> Result<Self, String> {
+        loop {
+            let path = free(beside, extension);
+            match File::create_new(&path) {
+                Ok(_) => return Ok(Part(path)),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(format!("{}: {e}", file_name(&path))),
+            }
+        }
+    }
+}
+
 impl Drop for Part {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
@@ -190,11 +205,11 @@ impl Drop for Part {
 }
 
 fn unchanged(file: &Entry) -> Result<(), String> {
-    let meta = file.path.symlink_metadata().map_err(|e| format!("{}: {e}", file.name))?;
-    if meta.len() != file.size || modified(&meta) != file.mtime {
-        return Err(format!("{}: left alone, it has changed in the meantime", file.name));
+    match is_unchanged(&file.path, file.size, file.mtime) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(format!("{}: left alone, it has changed in the meantime", file.name)),
+        Err(e) => Err(format!("{}: {e}", file.name)),
     }
-    Ok(())
 }
 
 /// A name beside the file that nothing has: `Film (2).mkv`, as Explorer does.
@@ -212,6 +227,7 @@ fn file_name(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::modified;
     use crate::media::FileKind;
     use std::fs;
 

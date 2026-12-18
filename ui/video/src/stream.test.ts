@@ -38,6 +38,11 @@ it('leaves out what a file does not say', () => {
   expect(picture({ frameRate: '0/0', level: -99 })).toEqual({ Codec: 'Unknown codec' })
 })
 
+it('calls an upright clip by its frame too', () => {
+  expect(picture({ width: 1080, height: 1920 }).Resolution).toBe('1080×1920')
+  expect(picture({ width: 2160, height: 3840 }).Resolution).toBe('2160×3840, 4K')
+})
+
 it('tells the kinds of HDR and old video apart', () => {
   expect(picture({ transfer: 'arib-std-b67' }).HDR).toBe('HLG')
   expect(picture({ transfer: 'smpte2084', dolbyVision: 8 }).HDR).toBe('Dolby Vision 8, HDR10')

@@ -1,4 +1,4 @@
-import { formatDuration, type Details, type Entry } from '@mediahub/ui-shared'
+import { formatBitRate, formatDuration, formatSampleRate, type Details, type Entry } from '@mediahub/ui-shared'
 import { musicInfo } from './info'
 
 /** A track's tags, sound and lyrics. */
@@ -11,9 +11,9 @@ export async function musicDetails(entry: Entry): Promise<Details> {
   if (info.track != null) tags.push(['Track', String(info.track)])
   const sound: [string, string][] = []
   if (info.codec) sound.push(['Codec', info.codec])
-  if (info.sampleRate != null) sound.push(['Rate', `${info.sampleRate / 1000} kHz`])
+  if (info.sampleRate != null) sound.push(['Rate', formatSampleRate(info.sampleRate)])
   if (info.channels != null) sound.push(['Channels', String(info.channels)])
-  if (info.bitRate != null) sound.push(['Bitrate', `${info.bitRate} kb/s`])
+  if (info.bitRate != null) sound.push(['Bitrate', formatBitRate(info.bitRate * 1000)])
   return {
     summary: info.durationSecs == null ? undefined : formatDuration(info.durationSecs),
     groups: [

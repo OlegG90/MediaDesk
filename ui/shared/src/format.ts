@@ -23,6 +23,14 @@ export function formatDuration(secs: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
 }
 
+/** A bitrate, e.g. `448 kb/s` or `6.0 Mb/s`. */
+export function formatBitRate(bits: number): string {
+  return bits < 1_000_000 ? `${Math.round(bits / 1000)} kb/s` : `${(bits / 1_000_000).toFixed(1)} Mb/s`
+}
+
+/** A sample rate, e.g. `44.1 kHz`. */
+export const formatSampleRate = (hertz: number): string => `${hertz / 1000} kHz`
+
 /** A file time in seconds as a local date, e.g. `2026-12-17`. */
 export function formatDate(secs: number): string {
   // Sweden writes dates the ISO way.

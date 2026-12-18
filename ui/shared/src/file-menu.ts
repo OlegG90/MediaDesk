@@ -36,10 +36,11 @@ export async function toolMenu(
     invoke<Offer[]>('file_tools', { mediaType, key: entry.key }).catch((): Offer[] => []),
     invoke<Action[]>('actions', { mediaType }).catch((): Action[] => []),
   ])
-  const tools = offers.map(({ id, label, problem }) => ({
+  // A tool needs the dialog for its options.
+  const tools = offers.filter(({ id }) => runners[id]).map(({ id, label, problem }) => ({
     label: `${label}…`,
     note: problem,
-    run: () => runners[id]?.(entry),
+    run: () => runners[id](entry),
     disabled: away || !!problem,
   }))
   const own = actions.map(({ id, name }) => ({

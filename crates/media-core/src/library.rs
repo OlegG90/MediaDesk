@@ -244,6 +244,11 @@ pub(crate) fn modified(meta: &std::fs::Metadata) -> u64 {
     since.map_or(0, |d| d.as_secs())
 }
 
+/// Whether the file at `path` still has this size and time.
+pub(crate) fn is_unchanged(path: &Path, size: u64, mtime: u64) -> std::io::Result<bool> {
+    path.symlink_metadata().map(|meta| meta.len() == size && modified(&meta) == mtime)
+}
+
 #[cfg(windows)]
 fn has_attributes(meta: &std::fs::Metadata, all: u32) -> bool {
     use std::os::windows::fs::MetadataExt;

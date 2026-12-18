@@ -3,7 +3,7 @@
 //! name with the same extension, and nothing is ever written over.
 
 use crate::busy::Write;
-use crate::library::{lower, modified, Entry};
+use crate::library::{is_unchanged, lower, modified, Entry};
 use crate::store::Store;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -369,8 +369,7 @@ fn rename_together(moves: &[Moved]) -> Result<(), Failure> {
         may_pass: e.kind() != io::ErrorKind::NotFound || !one.from.parent().is_some_and(Path::exists),
     };
     for one in moves {
-        let meta = one.from.symlink_metadata().map_err(|e| failure(one, &e))?;
-        if meta.len() != one.size || modified(&meta) != one.mtime {
+        if !is_unchanged(&one.from, one.size, one.mtime).map_err(|e| failure(one, &e))? {
             let why = format!("{}: left alone, it has changed in the meantime", name(&one.from));
             return Err(Failure { why, may_pass: false });
         }
