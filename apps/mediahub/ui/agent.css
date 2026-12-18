@@ -1,0 +1,136 @@
+.work {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.work.agent-below {
+  flex-direction: column;
+}
+
+.work > .content {
+  min-height: 0;
+}
+
+.agent {
+  flex: none;
+  width: min(380px, 50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--stroke);
+  border-width: 1px 0 0 1px;
+  background: var(--layer);
+}
+
+.agent-below .agent {
+  width: auto;
+  height: 45%;
+}
+
+.agent-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.agent-head h2 {
+  flex: 1;
+}
+
+.agent-head .model {
+  order: 1;
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.agent-below .agent-head .model {
+  order: 0;
+  flex: 0 1 260px;
+}
+
+.agent-notice {
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+}
+
+.agent-notice p {
+  margin: 0 0 8px;
+}
+
+.agent-log {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+}
+
+.agent-log > * {
+  flex: none;
+}
+
+.agent-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-message.mine {
+  align-self: flex-end;
+  max-width: 90%;
+  padding: 6px 10px;
+  border-radius: var(--radius-large);
+  background: var(--selected);
+}
+
+.agent-names {
+  padding: 4px 12px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.agent-names p {
+  margin: 8px 0;
+}
+
+.agent-form p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.agent-form .about {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-form textarea {
+  width: 100%;
+  margin: 8px 0;
+  resize: vertical;
+}
+
+.agent-send {
+  justify-content: flex-end;
+}
+
+.card.wraps {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.card.wraps .card-text {
+  flex-basis: 220px;
+}
+
+.card.wraps input {
+  flex: 0 1 180px;
+  min-width: 120px;
+}

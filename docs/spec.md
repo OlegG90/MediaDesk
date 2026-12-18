@@ -89,11 +89,11 @@ Video and Music show their files the same way; the layout follows Book Reader's,
 - **Rename** by template from the tags, natively, with preview/confirm, under the same rules as Video.
 - Custom actions apply.
 
-## Agent *(planned)*
+## Agent
 
 - A chat panel in MediaHub (right or bottom, a setting) over the installed **Pi Coding Agent** in RPC mode. The model is Pi's own setting; MediaHub lists the models Pi has. Not in VDesk or MDesk.
-- Acts on the selected file or folder (up to 200 files): names, music tags, moves into folders. It never deletes; Books are read only.
-- Pi has only MediaHub's tools: the selection, lookups in the sources from the settings (TMDb, TVDB, OMDb, MusicBrainz…), and handing over a plan. No file tools, no shell.
+- Acts on the file or folder chosen with "Ask the agent…" in Video's menus (up to 200 files): names for now; music tags and moves into folders are *planned*. It never deletes; Books are read only.
+- Pi has only MediaHub's tools: the selection, lookups in the databases from the settings (TVmaze, TMDb, OMDb; *planned:* TVDB, MusicBrainz), and handing over a plan. No file tools, no shell.
 - **Safety contract**: the agent hands over a JSON plan and **never writes files itself** — the app checks it, shows a `preview` (old → new) → the user ticks → the app applies through the same code as ordinary operations, logs it, and can undo the last apply.
 - The call, the JSON and the checks are in [agent.md](agent.md).
 

@@ -1,4 +1,4 @@
-import { attempt, button, el, find, type Change, type Entry, type Outcome, type Preview } from '@mediahub/ui-shared'
+import { attempt, button, ChangeList, files, find, type Entry, type Outcome, type Preview } from '@mediahub/ui-shared'
 import { invoke } from '@tauri-apps/api/core'
 
 const TEMPLATE = `
@@ -10,15 +10,12 @@ const TEMPLATE = `
     </p>
     <p class="error" hidden></p>
     <p class="summary muted"></p>
-    <ul class="changes"></ul>
     <p class="dialog-buttons">
       <button type="submit" class="apply primary"></button>
       <button type="button" class="close"></button>
     </p>
   </form>
 `
-
-const files = (count: number): string => `${count} ${count === 1 ? 'file' : 'files'}`
 
 /** The dialog that names films and episodes by the section's templates: a preview, then the ticked ones. */
 export class RenameDialog {
@@ -28,14 +25,12 @@ export class RenameDialog {
   private readonly year: HTMLInputElement
   private readonly error: HTMLElement
   private readonly summary: HTMLElement
-  private readonly list: HTMLElement
+  private readonly list = new ChangeList(() => this.renderButton())
   private readonly applyButton: HTMLButtonElement
   private readonly closeButton: HTMLButtonElement
   private keys: string[] = []
   /** The preview on screen; null while there is none to apply. */
   private preview: Preview | null = null
-  /** Kept while the title and year are typed. */
-  private unticked = new Set<string>()
   /** The files are being renamed: the dialog stays until it can say how that went. */
   private applying = false
   /** Counts what the dialog was asked, so that a late answer to an earlier question is dropped. */
@@ -55,7 +50,7 @@ export class RenameDialog {
     this.year = find<HTMLInputElement>(this.element, '.year')
     this.error = find(this.element, '.error')
     this.summary = find(this.element, '.summary')
-    this.list = find(this.element, '.changes')
+    this.summary.after(this.list.element)
     this.applyButton = find<HTMLButtonElement>(this.element, '.apply')
     this.closeButton = find<HTMLButtonElement>(this.element, '.close')
     this.closeButton.addEventListener('click', () => this.hide())
@@ -78,7 +73,7 @@ export class RenameDialog {
   /** Opens the dialog over `entries`; `what` says which they are. */
   show(what: string, entries: Entry[]): void {
     if (this.applying) return
-    this.unticked.clear()
+    this.list.clear()
     this.applyButton.hidden = false
     this.summary.textContent = ''
     this.keys = entries.map(({ key }) => key)
@@ -87,7 +82,6 @@ export class RenameDialog {
       input.value = ''
       input.disabled = false
     }
-    this.list.replaceChildren()
     this.closeButton.textContent = 'Cancel'
     this.element.hidden = false
     this.title.focus()
@@ -117,7 +111,9 @@ export class RenameDialog {
         const preview = await invoke<Preview>('plugin:video|rename_preview', args)
         if (turn !== this.turn) return
         this.preview = preview
-        this.renderPreview(preview)
+        this.summary.textContent = preview.unchanged ? `${files(preview.unchanged)} named so already.` : ''
+        this.list.show(preview)
+        this.renderButton()
       } catch (error) {
         // An old question's trouble is of no interest.
         if (turn === this.turn) throw error
@@ -125,45 +121,14 @@ export class RenameDialog {
     })
   }
 
-  private renderPreview({ changes, skipped, unchanged }: Preview): void {
-    this.summary.textContent = unchanged ? `${files(unchanged)} named so already.` : ''
-    this.list.replaceChildren(
-      ...changes.map((change) => this.changeRow(change)),
-      ...skipped.map(({ name, why }) => el('li', '', el('div', '', name, el('div', 'note warn', why)))),
-    )
-    this.renderButton()
-  }
-
-  private changeRow({ key, folder, oldName, newName, beside, conflict }: Change): HTMLElement {
-    const tick = el('input')
-    tick.type = 'checkbox'
-    tick.checked = !conflict && !this.unticked.has(key)
-    tick.disabled = conflict !== undefined
-    tick.addEventListener('change', () => {
-      if (tick.checked) this.unticked.delete(key)
-      else this.unticked.add(key)
-      this.renderButton()
-    })
-    const text = el('div', '', el('div', 'muted', folder ? `${folder}/${oldName}` : oldName), el('div', '', newName))
-    if (beside.length) text.append(el('div', 'note muted', `With ${beside.join(', ')}`))
-    if (conflict) text.append(el('div', 'note warn', conflict))
-    return el('li', '', el('label', '', tick, text))
-  }
-
-  /** The files to rename. */
-  private ticked(): string[] {
-    const changes = this.preview?.changes ?? []
-    return changes.filter(({ key, conflict }) => !conflict && !this.unticked.has(key)).map(({ key }) => key)
-  }
-
   private renderButton(): void {
-    const { length } = this.ticked()
+    const length = this.preview ? this.list.ticked().length : 0
     this.applyButton.disabled = !length
     this.applyButton.textContent = this.preview ? `Rename ${files(length)}` : 'Rename'
   }
 
   private async apply(): Promise<void> {
-    const keys = this.ticked()
+    const keys = this.list.ticked()
     if (!this.preview || !keys.length) return
     const { id } = this.preview
     // A plan is applied once.
@@ -182,13 +147,13 @@ export class RenameDialog {
     this.closeButton.textContent = 'Close'
     if (!outcome) return
     this.summary.textContent = `${files(outcome.done)} renamed. Not done:`
-    this.list.replaceChildren(...outcome.notes.map((note) => el('li', '', note)))
+    this.list.showNotes(outcome)
   }
 
   private setApplying(applying: boolean): void {
     this.applying = applying
     for (const control of [this.title, this.year, this.closeButton]) control.disabled = applying
-    for (const tick of this.list.querySelectorAll('input')) tick.disabled = true
+    this.list.lock()
   }
 }
 

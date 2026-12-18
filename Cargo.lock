@@ -2368,17 +2368,22 @@ dependencies = [
 name = "mediahub"
 version = "0.1.0"
 dependencies = [
+ "keyring",
  "media-core",
  "plugin-books",
  "plugin-music",
  "plugin-video",
  "serde",
+ "serde_json",
  "shell-common",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-opener",
  "tempfile",
+ "tokio",
+ "ureq",
+ "windows",
 ]
 
 [[package]]
@@ -4607,6 +4612,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",

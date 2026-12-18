@@ -17,7 +17,7 @@ Each executable is portable: no installer, and the settings live next to it when
 - Copy to another folder and delete, done by Windows as in Explorer.
 - A command line for VDesk and MDesk: open a file, or print the library (`--print-library --json`).
 
-What is planned (renaming by template, the agent, online catalogs) is in [docs/roadmap.md](docs/roadmap.md). The whole product is described in [docs/spec.md](docs/spec.md).
+What is planned (more for the agent, online catalogs) is in [docs/roadmap.md](docs/roadmap.md). The whole product is described in [docs/spec.md](docs/spec.md).
 
 ## Building
 

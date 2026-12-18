@@ -1,8 +1,11 @@
+import './agent.css'
 import * as music from '@mediahub/ui-music'
 import { attempt, type NavItem, NavPane, rescanOnFocus, type Page, type SectionView } from '@mediahub/ui-shared'
 import * as video from '@mediahub/ui-video'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { AgentPanel } from './agent'
+import { AgentSettings } from './agent-settings'
 import { BooksSection } from './books'
 
 interface Settings {
@@ -18,6 +21,8 @@ interface BreaderStatus {
 /** The app's own pages; the sections' pages are `<section>:<page>`. */
 const APP = 'app'
 const BOOKS = 'books'
+/** Opens and closes the panel beside the pages. */
+const AGENT = 'agent'
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
 
@@ -31,8 +36,13 @@ const books = new BooksSection(byId(BOOKS), (pages, shown) => {
   if (!books.hidden) pane.select(`${BOOKS}:${shown}`)
 })
 
+const agent = new AgentPanel(() => sections.video.rescan())
+byId('work').append(agent.element)
+const agentSettings = new AgentSettings(() => void agent.place().catch(console.error))
+appView.append(agentSettings.element)
+
 const sections: Record<string, SectionView> = {
-  video: video.mount(byId('video')),
+  video: video.mount(byId('video'), (what, entries) => agent.ask(what, entries)),
   music: music.mount(byId('music')),
 }
 const groups = Object.entries(sections).map(([id, section]) => ({
@@ -46,12 +56,14 @@ const pane = new NavPane(
   [
     ...groups,
     { id: BOOKS, label: 'Books', icon: 'books', items: BooksSection.pages.map(inBooks) },
+    { id: AGENT, label: 'Agent', icon: 'chat' },
     { id: APP, label: 'System', icon: 'settings' },
   ],
   show,
 )
 
 function show(id: string): void {
+  if (id === AGENT) return agent.toggle()
   pane.select(id)
   const [shown, page] = id.split(':')
   for (const [name, section] of Object.entries(sections)) {
@@ -68,7 +80,7 @@ async function loadSettings(): Promise<void> {
   const settings = await invoke<Settings>('get_settings')
   setTrayEl.checked = settings.tray
   setAutostartEl.checked = settings.autostart
-  await showBreader()
+  await Promise.all([showBreader(), agentSettings.load()])
 }
 
 async function showBreader(): Promise<void> {
