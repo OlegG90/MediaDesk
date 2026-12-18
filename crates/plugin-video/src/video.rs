@@ -8,23 +8,65 @@ use std::process::Command;
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub container: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_secs: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub size_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub bit_rate: Option<u64>,
     pub streams: Vec<StreamInfo>,
 }
 
+/// A track, in ffprobe's own words; the window puts them in people's.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamInfo {
     pub codec_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub codec_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// The picture's shape as it is shown, e.g. `16:9`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aspect: Option<String>,
+    /// A fraction, e.g. `24000/1001`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame_rate: Option<String>,
+    pub interlaced: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pixel_format: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primaries: Option<String>,
+    /// The profile of Dolby Vision, when the track has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dolby_vision: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub channels: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel_layout: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sample_rate: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bit_rate: Option<u64>,
+    /// The track's size, when the file states it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// What the track is marked as, e.g. `Forced`.
+    pub marks: Vec<&'static str>,
 }
 
 #[derive(Deserialize)]
@@ -37,11 +79,50 @@ struct FfprobeOutput {
 struct FfStream {
     codec_type: String,
     codec_name: Option<String>,
+    profile: Option<String>,
+    level: Option<i32>,
     width: Option<u32>,
     height: Option<u32>,
+    display_aspect_ratio: Option<String>,
+    avg_frame_rate: Option<String>,
+    field_order: Option<String>,
+    pix_fmt: Option<String>,
+    color_transfer: Option<String>,
+    color_primaries: Option<String>,
     channels: Option<u32>,
+    channel_layout: Option<String>,
     sample_rate: Option<String>,
-    tags: Option<BTreeMap<String, String>>,
+    bit_rate: Option<String>,
+    #[serde(default)]
+    side_data_list: Vec<FfSideData>,
+    #[serde(default)]
+    disposition: BTreeMap<String, i32>,
+    #[serde(default)]
+    tags: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct FfSideData {
+    dv_profile: Option<u32>,
+}
+
+impl FfStream {
+    fn is(&self, mark: &str) -> bool {
+        self.disposition.get(mark).is_some_and(|set| *set != 0)
+    }
+
+    /// A tag by its name. mkvmerge once added the language to some, as in `BPS-eng`.
+    fn tag(&self, name: &str) -> Option<&str> {
+        let named = |key: &str| key.split('-').next().is_some_and(|key| key.eq_ignore_ascii_case(name));
+        let (_, value) = self.tags.iter().find(|(key, _)| named(key))?;
+        Some(value.trim()).filter(|value| !value.is_empty())
+    }
+
+    /// A number above zero, from ffprobe or from a tag.
+    fn number(&self, read: Option<&str>, tag: &str) -> Option<u64> {
+        let number = |text: &str| text.parse().ok().filter(|n| *n > 0);
+        read.and_then(number).or_else(|| self.tag(tag).and_then(number))
+    }
 }
 
 #[derive(Deserialize)]
@@ -114,19 +195,49 @@ fn into_info(parsed: FfprobeOutput) -> VideoInfo {
         duration_secs: format.as_ref().and_then(|f| f.duration.as_deref()).and_then(|s| s.parse().ok()),
         size_bytes: format.as_ref().and_then(|f| f.size.as_deref()).and_then(|s| s.parse().ok()),
         bit_rate: format.as_ref().and_then(|f| f.bit_rate.as_deref()).and_then(|s| s.parse().ok()),
-        streams: parsed.streams.unwrap_or_default().into_iter().map(into_stream).collect(),
+        // Cover art counts as a video stream, but is no part of the film.
+        streams: parsed
+            .streams
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|stream| !stream.is("attached_pic"))
+            .map(into_stream)
+            .collect(),
     }
 }
 
+/// The marks of a track the details show, by ffprobe's names for them.
+const MARKS: [(&str, &str); 5] = [
+    ("default", "Default"),
+    ("forced", "Forced"),
+    ("hearing_impaired", "SDH"),
+    ("visual_impaired", "Described"),
+    ("comment", "Commentary"),
+];
+
 fn into_stream(stream: FfStream) -> StreamInfo {
     StreamInfo {
+        interlaced: matches!(stream.field_order.as_deref(), Some("tt" | "bb" | "tb" | "bt")),
+        dolby_vision: stream.side_data_list.iter().find_map(|data| data.dv_profile),
+        bit_rate: stream.number(stream.bit_rate.as_deref(), "BPS"),
+        size_bytes: stream.number(None, "NUMBER_OF_BYTES"),
+        language: stream.tag("language").map(String::from),
+        title: stream.tag("title").map(String::from),
+        marks: MARKS.iter().filter(|(name, _)| stream.is(name)).map(|(_, mark)| *mark).collect(),
         codec_type: stream.codec_type,
         codec_name: stream.codec_name,
+        profile: stream.profile,
+        level: stream.level,
         width: stream.width,
         height: stream.height,
+        aspect: stream.display_aspect_ratio,
+        frame_rate: stream.avg_frame_rate,
+        pixel_format: stream.pix_fmt,
+        transfer: stream.color_transfer,
+        primaries: stream.color_primaries,
         channels: stream.channels,
+        channel_layout: stream.channel_layout,
         sample_rate: stream.sample_rate.and_then(|s| s.parse().ok()),
-        language: stream.tags.and_then(|t| t.get("language").cloned()),
     }
 }
 
@@ -154,6 +265,24 @@ mod tests {
         assert_eq!(info.streams[0].width, Some(1920));
         assert_eq!(info.streams[0].language.as_deref(), Some("eng"));
         assert_eq!(info.streams[1].sample_rate, Some(48000));
+    }
+
+    #[test]
+    fn reads_what_a_track_is_marked_as_and_takes() {
+        let json = r#"{"streams": [
+            {"codec_type": "video", "field_order": "tt", "side_data_list": [{"side_data_type": "x"}, {"dv_profile": 8}]},
+            {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}},
+            {"codec_type": "audio", "bit_rate": "448000", "disposition": {"default": 1, "forced": 0, "comment": 1},
+             "tags": {"title": " ", "BPS-eng": "1", "NUMBER_OF_BYTES-eng": "5000"}},
+            {"codec_type": "subtitle", "tags": {"BPS": "52", "NUMBER_OF_BYTES": "0", "Title": "Signs"}}
+        ]}"#;
+        let streams = into_info(serde_json::from_str(json).unwrap()).streams;
+        assert_eq!(streams.len(), 3);
+        assert_eq!((streams[0].interlaced, streams[0].dolby_vision), (true, Some(8)));
+        assert_eq!(streams[1].marks, ["Default", "Commentary"]);
+        assert_eq!((streams[1].bit_rate, streams[1].size_bytes, &streams[1].title), (Some(448000), Some(5000), &None));
+        assert_eq!((streams[2].bit_rate, streams[2].size_bytes), (Some(52), None));
+        assert_eq!(streams[2].title.as_deref(), Some("Signs"));
     }
 
     #[test]

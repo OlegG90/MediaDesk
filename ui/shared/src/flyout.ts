@@ -3,6 +3,8 @@ import { icon } from './icons'
 
 interface FlyoutItem {
   label: string
+  /** A smaller line under the label. */
+  note?: string
   run: () => void
   /** Shown as one of several choices, with a mark on the current one. */
   checked?: boolean
@@ -113,8 +115,8 @@ function buildMenu(entries: FlyoutEntry[], back: () => void, closeAll: () => voi
     if (entry === 'separator') menu.append(el('div', 'flyout-separator'))
     else if ('heading' in entry) menu.append(el('div', 'flyout-heading', entry.heading))
     else {
-      const { label, run, checked, toggle, count, disabled = false, items: load } = entry
-      const item = button('flyout-item', [el('span', 'grow', label)], () => {
+      const { label, note, run, checked, toggle, count, disabled = false, items: load } = entry
+      const item = button('flyout-item', [el('span', 'grow', label, ...(note ? [el('div', 'note', note)] : []))], () => {
         if (load) {
           void openSub(item, load)
           if (sub) focusFirst(sub.menu)

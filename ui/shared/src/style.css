@@ -616,11 +616,11 @@ input[type="checkbox"] {
 
 .details {
   flex: none;
-  width: 300px;
+  width: 360px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 24px 16px;
+  gap: 14px;
+  padding: 24px 20px;
   border-left: 1px solid var(--stroke);
   background: var(--layer);
   overflow: auto;
@@ -643,10 +643,73 @@ input[type="checkbox"] {
   overflow-wrap: anywhere;
 }
 
+.details-head p {
+  margin: 4px 0 0;
+}
+
+.details-run {
+  display: flex;
+  gap: 8px;
+}
+
+.details-run .primary {
+  flex: 1;
+}
+
+.details section {
+  padding-top: 12px;
+  border-top: 1px solid var(--stroke);
+}
+
+.details h3 {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.details h3 .muted {
+  font-weight: 400;
+}
+
+.tracks {
+  display: grid;
+  gap: 12px;
+}
+
+.tracks li {
+  display: flex;
+  gap: 10px;
+}
+
+.tracks .grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tracks b {
+  font-weight: 600;
+}
+
+.tracks li > .note {
+  flex: none;
+  line-height: 20px;
+}
+
+.mark {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--stroke);
+  border-radius: 3px;
+  color: var(--text2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .facts {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
-  gap: 8px 12px;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 6px 12px;
   margin: 0;
 }
 
@@ -804,6 +867,11 @@ input[type="checkbox"] {
 
 .flyout-item[aria-checked] {
   padding-left: 8px;
+}
+
+.flyout-item:has(.note) {
+  height: auto;
+  padding-block: 6px;
 }
 
 .flyout-item .grow {

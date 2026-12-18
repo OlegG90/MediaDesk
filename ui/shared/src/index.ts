@@ -1,11 +1,12 @@
 import './style.css'
 
 export { ChangeList, files } from './changes'
-export type { Details } from './details'
+export type { Details, Track } from './details'
 export { attempt, button, card, el, find } from './dom'
 export { formatDuration } from './format'
 export { openLibrary } from './held'
 export type { IconName } from './icons'
+export { ModuleSettings } from './modules'
 export { NavPane, type NavItem } from './pane'
 export { rescanOnFocus } from './rescan'
 export { mountSection, type Page, type SectionView } from './section'

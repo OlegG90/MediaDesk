@@ -64,7 +64,7 @@ Video and Music show their files the same way; the layout follows Book Reader's,
 - **An open folder** shows its subfolders and files: rows or icons with the extension and codec; search, a filter by format and codec, sort by name, folder, date or size, both ways.
 - **What lies beside the media** is listed too: in Video, separate sound tracks and subtitles, and any other file, as in Music. Files that aren't media can be hidden.
 - **Open with**, as in Windows: the apps registered for the file's extension, the one last chosen first, and Windows' own dialog for another.
-- **Details** beside the list, with every place the file is in. While a source is unavailable its files are dimmed and can't be opened.
+- **Details** beside the list, with every place the file is in, and a **Tools** button with what can be done to the file: the section's tools ([tools.md](tools.md), none yet) and its custom actions. While a source is unavailable its files are dimmed and can't be opened.
 - **Copy to** and **Delete**, in the menu of a file and of a folder, done by Windows as Explorer does: its progress, its questions about files that are there already, the Recycle Bin. Copy to offers the section's other folders, where a subfolder can be picked, and any folder at all, for a copy within the same one too. A delete asks only where Windows asks: on a network folder, which has no Recycle Bin, Windows warns that it is for good. The folders are rescanned after either. Neither is offered while the folder is offline.
 - **Books** shows Book Reader's library in MediaHub's window: its pages (Continue reading, Books, Series, Removed when there is a cloud, Catalogs, Settings) are in the navigation pane, and it takes MediaHub's colours and font. A book opens in a window of its own, and stays open when MediaHub's window is closed.
   - It is opened on the first visit. Its library, settings and reading positions are those of the `breader.exe` found beside MediaHub or at the path set in System; without one, those kept in `%APPDATA%\book-reader`.
@@ -74,7 +74,7 @@ Video and Music show their files the same way; the layout follows Book Reader's,
 ## Video Catalog/Player
 
 - Lists files from its sources (see Sections).
-- **Metadata** via `ffprobe` (JSON): container, video/audio codecs, resolution, bitrate, duration, tracks/subtitles.
+- **Metadata** via `ffprobe` (JSON), in the details: the picture (codec with profile and level, resolution, frame rate, bit depth, HDR, bitrate), a line for each sound track and each subtitles (language, codec, channels, bitrate, marks such as Default and Forced), and the container. A track's size is the one the file states, or its bitrate times the length; without either it isn't shown.
 - **Playback** through system apps: "Open with the default app" (`ShellExecute`) or another registered one (see Open with).
 - **Rename** by template, of a file or of all the videos in a folder, from their menus. One template is for films, `{n}.({y})`, and one for episodes, `{n}.{s00e00}.[{t}]`; both can be changed in Video's settings. The title, year, episode number and episode name come from the file's present name, and what it lacks from its folders; a title or year typed in the dialog goes to all the files. Nothing is looked up online.
   - A preview lists old → new with a tick for each, and what can't be named and why. Only the ticked ones are renamed.

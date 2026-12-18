@@ -1,6 +1,6 @@
 import './agent.css'
 import * as music from '@mediahub/ui-music'
-import { attempt, type NavItem, NavPane, rescanOnFocus, type Page, type SectionView } from '@mediahub/ui-shared'
+import { attempt, ModuleSettings, type NavItem, NavPane, rescanOnFocus, type Page, type SectionView } from '@mediahub/ui-shared'
 import * as video from '@mediahub/ui-video'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -39,7 +39,8 @@ const books = new BooksSection(byId(BOOKS), (pages, shown) => {
 const agent = new AgentPanel(() => sections.video.rescan())
 byId('work').append(agent.element)
 const agentSettings = new AgentSettings(() => void agent.place().catch(console.error))
-appView.append(agentSettings.element)
+const modules = new ModuleSettings('video', 'music')
+appView.append(agentSettings.element, modules.element)
 
 const sections: Record<string, SectionView> = {
   video: video.mount(byId('video'), (what, entries) => agent.ask(what, entries)),
@@ -80,7 +81,7 @@ async function loadSettings(): Promise<void> {
   const settings = await invoke<Settings>('get_settings')
   setTrayEl.checked = settings.tray
   setAutostartEl.checked = settings.autostart
-  await Promise.all([showBreader(), agentSettings.load()])
+  await Promise.all([showBreader(), agentSettings.load(), modules.load()])
 }
 
 async function showBreader(): Promise<void> {

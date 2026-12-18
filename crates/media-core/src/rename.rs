@@ -427,7 +427,7 @@ fn extension(name: &str) -> Option<&str> {
 /// Moves a file, and fails when there is something at `to`:
 /// `std::fs::rename` would replace it.
 #[cfg(windows)]
-fn move_file(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     extern "system" {
@@ -443,7 +443,7 @@ fn move_file(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn move_file(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     // A link fails when the name is taken, unlike a rename.
     std::fs::hard_link(from, to)?;
     std::fs::remove_file(from)

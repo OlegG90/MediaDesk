@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { DetailsPane, type Details } from './details'
 import { find, whenReleased } from './dom'
-import { openFileMenu, openWithMenu, type MenuItem } from './file-menu'
+import { openFileMenu, openWithMenu, type MenuItem, type ToolRunners } from './file-menu'
 import { openFlyout, type FlyoutEntry } from './flyout'
 import { openLibrary } from './held'
 import type { IconName } from './icons'
@@ -24,7 +24,9 @@ interface SectionOptions {
   details: (entry: Entry) => Promise<Details>
   /** The menu's own items, after the common ones and above the custom actions. */
   menu?: MenuItem[]
-  /** The same for a folder's menu; `run` gets the folder's name and all the section's media in it. */
+  /** What opens the section's tools, by their ids. */
+  tools?: ToolRunners
+  /** Like `menu`, for a folder; `run` gets the folder's name and all the section's media in it. */
   folderMenu?: { label: string; run: (folder: string, entries: Entry[]) => void }[]
   /** Markup below the actions in the settings. */
   settings?: HTMLElement
@@ -101,7 +103,13 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
   const remove = (targets: Target[]): void =>
     void list.run(() => invoke('delete_files', { mediaType: media, targets }))
 
-  const details = new DetailsPane({ open, load: options.details, onClose: () => list.select(null) })
+  const details = new DetailsPane({
+    media,
+    open,
+    load: options.details,
+    tools: options.tools,
+    onClose: () => list.select(null),
+  })
   const showDetails = (item: Item): void => {
     void details.show(item)
     list.select(item.entry.key)
@@ -119,7 +127,7 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
         ...(options.menu ?? []),
         { label: 'Copy to', items: async ({ key, sourceId }) => copyMenu([{ kind: 'file', key }], sourceId) },
         { label: 'Delete', run: ({ key }) => remove([{ kind: 'file', key }]) },
-      ]),
+      ], options.tools),
     onFolderMenu: (source, folder, at) => {
       const targets: Target[] = [{ kind: 'folder', sourceId: source.id, folder: folder.join('/') }]
       const away = isOffline(source)

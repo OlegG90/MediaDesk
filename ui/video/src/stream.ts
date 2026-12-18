@@ -1,26 +1,153 @@
-import { formatCodec } from '@mediahub/ui-shared/format'
+import type { Track } from '@mediahub/ui-shared'
+import { formatCodec, formatSize } from '@mediahub/ui-shared/format'
 
+/** A track of a video, as ffprobe describes it. */
 export interface StreamInfo {
   codecType: string
   codecName?: string
+  profile?: string
+  level?: number
   width?: number
   height?: number
+  aspect?: string
+  frameRate?: string
+  interlaced: boolean
+  pixelFormat?: string
+  transfer?: string
+  primaries?: string
+  dolbyVision?: number
   channels?: number
+  channelLayout?: string
   sampleRate?: number
+  bitRate?: number
+  sizeBytes?: number
   language?: string
+  title?: string
+  marks: string[]
 }
 
-const LABELS: Record<string, string> = { video: 'Video', audio: 'Audio', subtitle: 'Subtitles' }
+type Row = [string, string]
 
-/** A track as a row of the details, e.g. `Audio`, `AAC, 6 ch, 48 kHz, eng`. */
-export function streamRow(stream: StreamInfo): [string, string] {
-  const parts: string[] = []
-  if (stream.codecName) parts.push(formatCodec(stream.codecName))
-  if (stream.codecType === 'video' && stream.width && stream.height) parts.push(`${stream.width}×${stream.height}`)
-  if (stream.codecType === 'audio') {
-    if (stream.channels) parts.push(`${stream.channels} ch`)
-    if (stream.sampleRate) parts.push(`${stream.sampleRate / 1000} kHz`)
+/** A bitrate, e.g. `448 kb/s` or `6.0 Mb/s`. */
+export function formatBitRate(bits: number): string {
+  return bits < 1_000_000 ? `${Math.round(bits / 1000)} kb/s` : `${(bits / 1_000_000).toFixed(1)} Mb/s`
+}
+
+/** What a track takes of the file: as stored, or by its bitrate. */
+function sizeOf({ sizeBytes, bitRate }: StreamInfo, secs?: number): number | undefined {
+  return sizeBytes ?? (bitRate && secs ? (bitRate * secs) / 8 : undefined)
+}
+
+/** The picture's rows for the details. */
+export function pictureRows(stream: StreamInfo, secs?: number, fileSize?: number): Row[] {
+  const rows: [string, string | undefined][] = [
+    ['Codec', joined([codec(stream), stream.profile, level(stream)])],
+    ['Resolution', joined([pixels(stream), aspect(stream.aspect)])],
+    ['Frame rate', joined([frameRate(stream.frameRate), stream.interlaced && 'interlaced'])],
+    ['Colour', colour(stream.pixelFormat)],
+    ['HDR', hdr(stream)],
+    ['Bitrate', stream.bitRate ? formatBitRate(stream.bitRate) : undefined],
+    ['Size', share(sizeOf(stream, secs), fileSize)],
+  ]
+  return rows.filter((row): row is Row => !!row[1])
+}
+
+/** A sound track or subtitles as a line of the details. */
+export function trackLine(stream: StreamInfo, secs?: number): Track {
+  const { codecType, codecName = '', sampleRate, bitRate, title = '', marks } = stream
+  const sound = codecType === 'audio'
+  const size = sizeOf(stream, secs)
+  const more = [
+    // Often the mark again.
+    !marks.some((mark) => mark.toLowerCase() === title.toLowerCase()) && title,
+    sound ? sampleRate && `${sampleRate / 1000} kHz` : codecName && (PICTURES.has(codecName) ? 'Pictures' : 'Text'),
+    sound && bitRate && formatBitRate(bitRate),
+  ]
+  return {
+    name: language(stream.language),
+    kind: [sound ? soundCodec(stream) : codec(stream), sound && channels(stream)].filter(Boolean).join(' '),
+    marks,
+    more: more.filter(Boolean).join(' · '),
+    size: size === undefined ? undefined : formatSize(Math.round(size)),
   }
-  if (stream.language) parts.push(stream.language)
-  return [LABELS[stream.codecType] ?? stream.codecType, parts.join(', ') || 'Unknown']
+}
+
+/** Subtitles kept as pictures: they can't be edited or searched as text. */
+const PICTURES = new Set(['hdmv_pgs_subtitle', 'dvd_subtitle', 'dvb_subtitle', 'xsub'])
+
+const joined = (parts: (string | false | undefined)[]): string => parts.filter(Boolean).join(', ')
+
+const codec = ({ codecName }: StreamInfo): string => (codecName ? formatCodec(codecName) : 'Unknown codec')
+
+/** DTS and Dolby say in the profile which of their kinds it is. */
+function soundCodec(stream: StreamInfo): string {
+  const { codecName, profile = '' } = stream
+  if (codecName === 'dts' && profile.startsWith('DTS')) return profile
+  return profile.includes('Atmos') ? `${codec(stream)} Atmos` : codec(stream)
+}
+
+/** `5.1` for ffprobe's `5.1(side)`. */
+function channels({ channels, channelLayout }: StreamInfo): string {
+  const layout = channelLayout?.replace(/\(.*\)$/, '') ?? ''
+  if (/^\d+\.\d+/.test(layout)) return layout
+  if (channels === 1 || channels === 2) return `${channels}.0`
+  return channels ? `${channels} ch` : ''
+}
+
+/** The level as people write it; each codec counts it its own way. */
+function level({ codecName, level }: StreamInfo): string | undefined {
+  if (!level || level < 0) return undefined
+  if (codecName === 'h264') return `level ${(level / 10).toFixed(1)}`
+  if (codecName === 'hevc') return `level ${(level / 30).toFixed(1)}`
+  if (codecName === 'av1') return `level ${2 + (level >> 2)}.${level & 3}`
+  return undefined
+}
+
+function pixels({ width, height }: StreamInfo): string | undefined {
+  if (!width || !height) return undefined
+  // Films cut off at the sides or at the top are still called by the full frame.
+  const named = width > 5000 || height > 2880 ? ', 8K' : width > 3000 || height > 1600 ? ', 4K' : ''
+  return `${width}×${height}${named}`
+}
+
+/** Only a ratio people know: a cropped film has one like `1920:803`. */
+const aspect = (ratio?: string): string | undefined => (/^\d{1,2}:\d{1,2}$/.test(ratio ?? '') ? ratio : undefined)
+
+/** `23.976 fps` for ffprobe's `24000/1001`. */
+function frameRate(rate?: string): string | undefined {
+  const [frames, secs = 1] = (rate ?? '').split('/').map(Number)
+  return frames && secs ? `${Number((frames / secs).toFixed(3))} fps` : undefined
+}
+
+/** The bits and the sampling in ffprobe's pixel format, e.g. `yuv420p10le`. */
+function colour(format = ''): string | undefined {
+  const [, sampling, bits = '8'] = /^yuvj?(4\d\d)p(\d+)?/.exec(format) ?? []
+  return sampling && `${bits}-bit, ${[...sampling].join(':')}`
+}
+
+function hdr({ transfer, primaries, dolbyVision }: StreamInfo): string | undefined {
+  const curve = transfer === 'smpte2084' ? 'HDR10' : transfer === 'arib-std-b67' ? 'HLG' : undefined
+  const dolby = dolbyVision === undefined ? undefined : `Dolby Vision ${dolbyVision}`
+  if (!curve && !dolby) return undefined
+  // Profile 5 uses the same curve, but has no picture other players can show.
+  return joined([dolby, dolbyVision === 5 ? undefined : curve, primaries === 'bt2020' && 'BT.2020'])
+}
+
+function share(size?: number, fileSize?: number): string | undefined {
+  if (size === undefined) return undefined
+  const text = formatSize(Math.round(size))
+  return fileSize ? `${text}, ${Math.min(100, Math.round((size / fileSize) * 100))}% of the file` : text
+}
+
+const LANGUAGES = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' })
+
+/** A language by its code in the file, e.g. `Ukrainian` for `ukr`. */
+function language(code?: string): string {
+  if (!code || code === 'und') return 'Language not set'
+  try {
+    return LANGUAGES.of(code) ?? code
+  } catch {
+    // Not a code at all: some files have the name itself there.
+    return code
+  }
 }
