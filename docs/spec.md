@@ -92,6 +92,7 @@ Video and Music show their files the same way; the layout follows Book Reader's,
 - Context bound to the three apps: each app exposes its library through `--print-library --json` (see Command line), and Video/Music under MediaHub also through the shared core.
 - Tasks: enrich metadata, recognize "title → series/episode", clean tags, propose renames.
 - **Safety contract**: the agent returns a JSON plan and **never writes files itself** — the app shows a `preview` (diff of names/tags) → the user confirms → the app applies through the same code as ordinary operations.
+- The call, the JSON and the checks are in [agent.md](agent.md).
 
 ## Custom actions
 
