@@ -14,16 +14,18 @@ const MAX_FAILURES: u32 = 3;
 
 /// Reads one file's codec. `Ok(None)` is final: the file has no codec to show.
 /// An error means the file can't be read now and is worth another try.
-pub type ReadCodec = fn(&Path) -> Result<Option<String>, String>;
+pub trait ReadCodec: Fn(&Path) -> Result<Option<String>, String> + Clone + Send + 'static {}
+
+impl<F: Fn(&Path) -> Result<Option<String>, String> + Clone + Send + 'static> ReadCodec for F {}
 
 /// Reads the codecs the library lacks, now and after every scan, forever. Run
 /// it as a background task.
-pub async fn keep_read(library: &Library, read: ReadCodec) {
+pub async fn keep_read(library: &Library, read: impl ReadCodec) {
     let mut scans = library.scans();
     let mut unread = HashSet::new();
     loop {
         scans.mark_unchanged();
-        unread = read_missing(library, read, &unread).await;
+        unread = read_missing(library, &read, &unread).await;
         if scans.changed().await.is_err() {
             return;
         }
@@ -35,7 +37,7 @@ pub async fn keep_read(library: &Library, read: ReadCodec) {
 /// Returns the keys of the files that failed now.
 async fn read_missing(
     library: &Library,
-    read: ReadCodec,
+    read: &impl ReadCodec,
     unread: &HashSet<String>,
 ) -> HashSet<String> {
     let mut missing = library.without_codec();
@@ -65,8 +67,8 @@ async fn read_missing(
     still_unread
 }
 
-async fn read_with_timeout(entry: &Entry, read: ReadCodec) -> Option<Option<String>> {
-    let path = entry.path.clone();
+async fn read_with_timeout(entry: &Entry, read: &impl ReadCodec) -> Option<Option<String>> {
+    let (path, read) = (entry.path.clone(), read.clone());
     let handle = tokio::task::spawn_blocking(move || read(&path));
     timeout(READ_TIMEOUT, handle).await.ok()?.ok()?.ok()
 }
@@ -99,7 +101,7 @@ mod tests {
         scanner::add_source(&section, media.path().into()).await.unwrap();
         assert_eq!(library.without_codec().len(), 3);
 
-        let unread = read_missing(library, read, &HashSet::new()).await;
+        let unread = read_missing(library, &read, &HashSet::new()).await;
         assert_eq!(unread, HashSet::from(["source-1:c.mp4".to_string()]));
         let codecs: Vec<_> = library.entries().into_iter().map(|e| e.codec).collect();
         assert_eq!(codecs, vec![Some("h264".into()), None, None]);

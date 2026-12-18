@@ -9,7 +9,7 @@ mod pi;
 mod pipe;
 
 use crate::settings::AppSettings;
-use crate::CmdResult;
+use crate::{programs, CmdResult};
 use files::{Fitting, Proposal, Selection};
 use lookup::Ask;
 use media_core::media::MediaType;
@@ -107,7 +107,7 @@ impl Agent {
         if let Some(running) = &*running {
             return Ok(Some(running.pi.clone()));
         }
-        let Some(path) = pi::find() else { return Ok(None) };
+        let Some(path) = programs::pi(&app.state()) else { return Ok(None) };
         let (extension, prompt) = write_files(app).map_err(|e| format!("the agent's files can't be written: {e}"))?;
         let pipe = Pipe::open().map_err(|e| format!("the agent can't be reached: {e}"))?;
         let run = self.runs.fetch_add(1, Ordering::SeqCst) + 1;

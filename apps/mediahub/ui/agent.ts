@@ -195,7 +195,7 @@ export class AgentPanel {
       if (turn !== this.turn) return
       const { installed, models, model } = await invoke<Opened>('agent_open')
       if (turn !== this.turn) return
-      if (!installed) throw `Pi Coding Agent wasn't found. Install it and choose a model in it first: ${INSTALL}`
+      if (!installed) throw `Pi Coding Agent wasn't found. Choose it in System, under Programs, or install it and choose a model in it first: ${INSTALL}`
       this.showModels(models, model)
       this.ready = true
     })

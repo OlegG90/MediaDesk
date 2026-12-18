@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -41,14 +41,6 @@ pub(crate) struct Pi {
     next: AtomicU64,
     stopping: AtomicBool,
     job: Job,
-}
-
-/// Where Pi is: on `PATH`, or where its own installer puts it.
-pub(crate) fn find() -> Option<PathBuf> {
-    let on_path = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect::<Vec<_>>());
-    let own = std::env::var_os("USERPROFILE").map(|home| Path::new(&home).join(".pi/agent/bin"));
-    let folders = on_path.into_iter().flatten().filter(|folder| folder.is_absolute()).chain(own);
-    folders.flat_map(|folder| ["pi.exe", "pi.cmd"].map(|name| folder.join(name))).find(|path| path.is_file())
 }
 
 impl Pi {

@@ -12,6 +12,9 @@ pub(crate) struct AppSettings {
     pub(crate) breader_path: Option<String>,
     #[serde(default)]
     pub(crate) agent_dock: Dock,
+    /// Where Pi is, when the user chose it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pi_path: Option<String>,
     /// The user has read that the agent sends names to the model's provider.
     #[serde(default)]
     pub(crate) agent_accepted: bool,

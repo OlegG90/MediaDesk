@@ -21,6 +21,9 @@ pub struct SectionSettings {
     /// The ids of the modules turned off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled_modules: Vec<String>,
+    /// Where the programs are that the user chose, by their ids.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub programs: BTreeMap<String, String>,
     /// The name of the app last chosen in "Open with", by file extension.
     #[serde(default)]
     pub last_apps: BTreeMap<String, String>,

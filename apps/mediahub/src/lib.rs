@@ -1,6 +1,7 @@
 mod agent;
 mod books;
 mod books_cmds;
+mod programs;
 mod settings;
 mod system_cmds;
 
@@ -33,10 +34,10 @@ pub fn run() {
                     system_cmds::get_settings,
                     system_cmds::set_tray,
                     system_cmds::set_autostart,
-                    books_cmds::breader_status,
                     books_cmds::open_books,
                     books_cmds::take_over_books,
-                    books_cmds::set_breader_path,
+                    programs::app_programs,
+                    programs::set_app_program,
                     agent::cmds::agent_open,
                     agent::cmds::agent_close,
                     agent::cmds::agent_set_model,
