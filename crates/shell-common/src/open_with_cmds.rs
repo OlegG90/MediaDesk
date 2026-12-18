@@ -1,4 +1,5 @@
-//! Commands for "Open with": the apps for a file, the last chosen one first.
+//! Commands to open a file: in its default app, or with another ("Open with"),
+//! the last chosen one first.
 
 use crate::open_with::{self, App};
 use crate::CmdResult;
@@ -6,6 +7,13 @@ use media_core::media::MediaType;
 use media_core::section::Sections;
 use tauri::async_runtime::spawn_blocking;
 use tauri::State;
+
+/// Opens the file with its default system app.
+#[tauri::command(async)]
+pub async fn open_file(sections: State<'_, Sections>, media_type: MediaType, key: String) -> CmdResult<()> {
+    let path = sections.get(media_type)?.library.resolve(&key)?;
+    run(move || open_with::open_default(&path)).await
+}
 
 /// The apps registered for the file; the one last chosen for its extension leads.
 #[tauri::command(async)]

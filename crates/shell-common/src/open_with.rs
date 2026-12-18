@@ -1,4 +1,4 @@
-//! "Open with": the apps Windows knows for a kind of file.
+//! Opening files: in the default app, or in another that Windows knows for them.
 
 use serde::Serialize;
 use std::os::windows::ffi::OsStrExt;
@@ -9,8 +9,10 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Shell::{
     BHID_DataObject, IAssocHandler, IShellItem, SHAssocEnumHandlers, SHCreateItemFromParsingName,
-    SHOpenWithDialog, ASSOC_FILTER_RECOMMENDED, OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OPENASINFO,
+    SHOpenWithDialog, ShellExecuteExW, ASSOC_FILTER_RECOMMENDED, OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OPENASINFO,
+    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
 };
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 /// An app that is registered for a file's extension.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -23,6 +25,29 @@ pub struct App {
 /// The file's extension in small letters; empty when it has none.
 pub fn extension(path: &Path) -> String {
     path.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Opens the file in its default app. Blocks.
+///
+/// Never call the shell on the UI thread: while it starts an app it lets the
+/// thread's other messages through, and the window, busy with the one that led
+/// here, waits for itself.
+pub fn open_default(path: &Path) -> Result<(), String> {
+    // The shell would show an error of its own for a file that is gone.
+    path.metadata().map_err(|e| e.to_string())?;
+    let name = HSTRING::from(path.as_os_str());
+    on_com_thread(move || {
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            // The thread ends right after, so the call has to finish its work.
+            fMask: SEE_MASK_NOASYNC,
+            lpFile: PCWSTR(name.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        // SAFETY: `info` and the name it points to outlive the call.
+        unsafe { ShellExecuteExW(&mut info) }
+    })
 }
 
 /// The apps Windows recommends for the file. Blocks; call it off the UI thread.
@@ -143,5 +168,10 @@ mod tests {
         assert!(apps.iter().all(|app| !app.id.is_empty() && !app.name.is_empty()));
         assert!(!apps.is_empty());
         assert!(super::apps(Path::new("noext")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_file_that_is_gone_is_an_error_and_no_window() {
+        assert!(open_default(Path::new(r"C:\no such folder\film.mkv")).is_err());
     }
 }

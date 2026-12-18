@@ -20,7 +20,6 @@ interface SectionOptions {
   label: string
   icon: IconName
   nouns: Nouns
-  open: (entry: Entry) => void
   /** Reads a file for the details pane. */
   details: (entry: Entry) => Promise<Details>
   /** The menu's own items, after the common ones and above the custom actions. */
@@ -69,7 +68,7 @@ const TEMPLATE = `
 
 /** Builds a section's pages in `container`, hidden until one is shown. */
 export function mountSection(container: HTMLElement, options: SectionOptions): SectionView {
-  const { media, label, nouns, open } = options
+  const { media, label, nouns } = options
   container.innerHTML = TEMPLATE
   container.hidden = true
   const heldView = find(container, '.held-view')
@@ -84,12 +83,15 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
   /** The section's folders as last shown. */
   let folders: Source[] = []
 
-  /** Copies to a folder picked in one of the section's folders, or anywhere. */
-  const copyMenu = (targets: Target[]): FlyoutEntry[] => {
+  const open = ({ key }: Entry): void =>
+    void invoke('open_file', { mediaType: media, key }).catch(console.error)
+
+  /** Copies to a folder picked in one of the section's folders, but the one the targets are `from`, or anywhere. */
+  const copyMenu = (targets: Target[], from: string): FlyoutEntry[] => {
     const copy = (to: string | null) => () =>
       void list.run(() => invoke('copy_to', { mediaType: media, targets, to }))
     const names = sourceNames(folders)
-    const within = folders.filter((source) => !isOffline(source))
+    const within = folders.filter((source) => source.id !== from && !isOffline(source))
     return [
       ...within.map(({ id }) => ({ label: `${names.get(id)}…`, run: copy(id) })),
       ...(within.length ? ['separator' as const] : []),
@@ -115,7 +117,7 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
         { label: 'Open with', items: (entry) => openWithMenu(media, entry) },
         { label: 'Details', run: () => showDetails(item), offline: true },
         ...(options.menu ?? []),
-        { label: 'Copy to', items: async ({ key }) => copyMenu([{ kind: 'file', key }]) },
+        { label: 'Copy to', items: async ({ key, sourceId }) => copyMenu([{ kind: 'file', key }], sourceId) },
         { label: 'Delete', run: ({ key }) => remove([{ kind: 'file', key }]) },
       ]),
     onFolderMenu: (source, folder, at) => {
@@ -129,7 +131,7 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
           run: () => run(folder[folder.length - 1], entries),
           disabled: away || !entries.length,
         })),
-        { label: 'Copy to', run: () => {}, items: async () => copyMenu(targets), disabled: away },
+        { label: 'Copy to', run: () => {}, items: async () => copyMenu(targets, source.id), disabled: away },
         { label: 'Delete', run: () => remove(targets), disabled: away },
       ])
     },

@@ -5,5 +5,4 @@ permissions = [
   "allow-set-tags",
   "allow-rename-preview",
   "allow-rename-apply",
-  "allow-open-file",
 ]

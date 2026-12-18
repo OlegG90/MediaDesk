@@ -1,6 +1,6 @@
 //! The Music section as a Tauri plugin; the window calls its commands as
 //! `plugin:music|<command>`. The app it runs in manages the `Sections` the
-//! commands read from, and registers `tauri-plugin-opener`.
+//! commands read from.
 
 mod commands;
 mod music;
@@ -25,7 +25,6 @@ pub fn init() -> TauriPlugin<Wry> {
             commands::set_tags,
             commands::rename_preview,
             commands::rename_apply,
-            commands::open_file,
         ])
         .setup(|app, _| {
             app.manage(commands::MusicInfoCache::default());

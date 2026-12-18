@@ -3129,7 +3129,6 @@ dependencies = [
  "serde",
  "tauri",
  "tauri-plugin",
- "tauri-plugin-opener",
  "tempfile",
  "tokio",
 ]
@@ -3143,7 +3142,6 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-plugin",
- "tauri-plugin-opener",
  "tokio",
 ]
 

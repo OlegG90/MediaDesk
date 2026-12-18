@@ -1,4 +1,4 @@
-//! Video operations: metadata, renames by template and opening in a system app.
+//! Video operations: metadata and renames by template.
 
 use crate::names::{self, Given};
 use crate::video::VideoInfo;
@@ -10,8 +10,7 @@ use media_core::store::NameTemplates;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{AppHandle, State};
-use tauri_plugin_opener::OpenerExt;
+use tauri::State;
 use tokio::time::timeout;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -107,11 +106,4 @@ pub(crate) fn set_name_templates(sections: State<Sections>, film: String, episod
     section.store.update(|s| s.name_templates = Some(templates.clone()));
     section.store.save()?;
     Ok(templates)
-}
-
-/// Opens the file with its default system app.
-#[tauri::command]
-pub(crate) fn open_file(app: AppHandle, sections: State<Sections>, key: String) -> CmdResult<()> {
-    let path = section(&sections)?.library.resolve(&key)?;
-    app.opener().open_path(path.to_string_lossy().into_owned(), None::<&str>).map_err(|e| e.to_string())
 }

@@ -1,6 +1,5 @@
 import './style.css'
 import { mountSection, type Entry, type SectionView } from '@mediahub/ui-shared'
-import { invoke } from '@tauri-apps/api/core'
 import { videoDetails } from './detail'
 import { NameSettings, RenameDialog } from './rename'
 
@@ -16,7 +15,6 @@ export function mount(container: HTMLElement, ask?: (what: string, entries: Entr
     label: 'Video',
     icon: 'video',
     nouns: { all: 'All videos', one: 'video', many: 'videos' },
-    open: (entry) => void invoke('plugin:video|open_file', { key: entry.key }).catch(console.error),
     details: videoDetails,
     menu: [
       { label: 'Rename…', run: (entry) => rename.show(entry.name, [entry]), mediaOnly: true },
