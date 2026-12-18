@@ -20,7 +20,7 @@ pub mod tools_cmds;
 mod tray;
 mod window;
 
-pub use window::{show, LABEL};
+pub use window::LABEL;
 
 use media_core::media::MediaType;
 use tauri::{AppHandle, Builder, Context, Manager, Window, WindowEvent, Wry};
@@ -87,7 +87,7 @@ pub fn run(
                 tray::quit(app);
             } else {
                 asked::again(app, args, &cwd);
-                window::show(app, None);
+                window::show(app);
             }
         }))
         .plugin(sections::init(media_types))
@@ -104,7 +104,7 @@ pub fn run(
             on_window_event(window, event);
         })
         .setup(|app| {
-            window::open(app.handle(), None)?;
+            window::open(app.handle())?;
             Ok(())
         })
         .build(context)

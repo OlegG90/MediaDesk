@@ -37,7 +37,6 @@ Not checked: real libraries, messy names in bulk, tags, other providers.
 - **The cloud warning** (names and relative paths go to the model's provider) is shown once and stays in the settings.
 - **Without Pi** a notice at the start says the agent is off, and the panel says how to install it; MediaHub doesn't install it.
 - **Only in MediaHub.** VDesk and MDesk don't have the agent.
-- **Books** are read only, for now.
 
 ## Names
 
@@ -125,7 +124,5 @@ To do:
 2. The agent for **Video names**: the panel, Pi in RPC mode, MediaHub's extension and lookups, the checks, the preview, undo. Done.
 3. Music: names and tags.
 4. Moves into folders, for video and music.
-
-Books are left out of writing: their library is Book Reader's, so a change there needs a command of its own first.
 
 The agent is in MediaHub only; VDesk and MDesk don't have it.
