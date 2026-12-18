@@ -98,20 +98,21 @@ The plan is untrusted input. The app, not the prompt, guarantees that:
 1. The first time, the panel says that names and relative paths go to the model's provider.
 2. The preview lists old → new (with the folder) and the reason, a tick for each change, and the skipped files. Nothing is ticked that has a conflict.
 3. Apply writes the ticked changes only, from the plan the app has kept; the window sends back ids, not names. Folders are created as needed.
-4. Right before each write the file's size and time are compared with those at selection; a file changed since is left alone and reported.
+4. Right before each write the file's size and time are compared with those at the preview; a file changed since is left alone and reported.
 5. Each apply is written to a log: old and new path, tags before and after, folders created. "Undo last" moves the files back, restores the tags and removes the folders it created if they are empty. A file changed since the apply is left alone and reported.
 6. The folder is rescanned, and the result says what was done and what wasn't.
 
 ## What has to change in the code
 
-- Music's `rename_apply` works the names out again from the template, so it can't take a plan. Renaming a list of `(file, new name)` moves to `media-core`; the template rename, Video's rename and the agent all use it.
-- It must not overwrite. Today the code looks whether the name is free and then calls `std::fs::rename`, which replaces a file that appears in between. The shared one uses a move that fails when the name is taken.
-- Subtitles and sound tracks named after a video are renamed and moved with it.
+Done: `media_core::rename` checks a list of `(file, new name)`, keeps it as a plan and applies the ticked part. It never writes over a file, leaves changed ones alone, and renames the subtitles and sound tracks named after a video. Video's and Music's renames by template use it; the agent will.
+
+To do:
+
 - The shared rename also moves into a folder inside the same added folder and creates the folders it needs, and it writes the undo log.
 
 ## Order of work
 
-1. The shared rename, with Video's rename by template on top (the part of M-02 still to come).
+1. The shared rename, with Video's rename by template on top. Done.
 2. The agent for **Video names**: the panel, Pi in RPC mode, MediaHub's extension and lookups, the checks, the preview, undo.
 3. Music: names and tags.
 4. Moves into folders, for video and music.

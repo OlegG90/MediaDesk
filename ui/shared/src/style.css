@@ -854,3 +854,9 @@ input[type="checkbox"] {
   line-height: 22px;
   overflow-wrap: anywhere;
 }
+
+.dialog-buttons {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0 0;
+}

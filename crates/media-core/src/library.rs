@@ -3,8 +3,9 @@
 //! off the network still shows what it had.
 
 use crate::media::{FileKind, MediaType};
+use crate::rename::stem;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -43,7 +44,7 @@ impl Source {
 }
 
 /// The path in small letters, for Windows, which doesn't tell them apart.
-fn lower(path: &Path) -> String {
+pub(crate) fn lower(path: &Path) -> String {
     path.to_string_lossy().to_lowercase()
 }
 
@@ -228,18 +229,19 @@ fn walk(dir: &Path, source: &Source, media_type: MediaType, out: &mut Vec<Entry>
                 folder,
                 name,
                 size: meta.len(),
-                mtime: meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0),
+                mtime: modified(&meta),
                 source_id: source.id.clone(),
                 kind,
             });
         }
     }
     Ok(())
+}
+
+/// When the file was last written, in seconds since 1970.
+pub(crate) fn modified(meta: &std::fs::Metadata) -> u64 {
+    let since = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    since.map_or(0, |d| d.as_secs())
 }
 
 #[cfg(windows)]
@@ -371,6 +373,12 @@ impl Cache {
     }
 }
 
+/// Whether a file name is `stem` and, after a dot, something more.
+fn carries_name(name: &str, stem: &str) -> bool {
+    let (Some(start), Some(rest)) = (name.get(..stem.len()), name.get(stem.len()..)) else { return false };
+    rest.starts_with('.') && start.to_lowercase() == stem.to_lowercase()
+}
+
 /// Whether an entry key belongs to a source.
 fn is_key_of(key: &str, source_id: &str) -> bool {
     key.strip_prefix(source_id).is_some_and(|rest| rest.starts_with(':'))
@@ -437,6 +445,34 @@ impl Library {
         self.collect(|cache, entry| {
             (entry.kind == FileKind::Media && cache.is_within_reach(entry)).then(|| entry.clone())
         })
+    }
+
+    /// The entries with these keys that are in the sources within reach.
+    pub fn within_reach(&self, keys: &[String]) -> Vec<Entry> {
+        let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
+        self.collect(|cache, entry| {
+            (keys.contains(entry.key.as_str()) && cache.is_within_reach(entry)).then(|| entry.clone())
+        })
+    }
+
+    /// For each of these files, the separate sound tracks and subtitles beside
+    /// it that carry its name: `Film.ukr.srt` for `Film.mkv`. One that fits
+    /// several files goes to the longest name.
+    pub fn beside(&self, files: &[Entry]) -> Vec<Vec<Entry>> {
+        let all = self.collect(|_, entry| (entry.kind != FileKind::Other).then(|| entry.clone()));
+        let mut media: HashMap<(&str, &str), Vec<&Entry>> = HashMap::new();
+        for entry in all.iter().filter(|entry| entry.kind == FileKind::Media) {
+            media.entry((&entry.source_id, &entry.folder)).or_default().push(entry);
+        }
+        let mut found: HashMap<&str, Vec<Entry>> = HashMap::new();
+        for entry in all.iter().filter(|entry| entry.kind != FileKind::Media) {
+            let near = media.get(&(entry.source_id.as_str(), entry.folder.as_str())).into_iter().flatten();
+            let owner = near.filter(|file| carries_name(&entry.name, stem(&file.name))).max_by_key(|file| stem(&file.name).len());
+            if let Some(owner) = owner {
+                found.entry(&owner.key).or_default().push(entry.clone());
+            }
+        }
+        files.iter().map(|file| found.remove(file.key.as_str()).unwrap_or_default()).collect()
     }
 
     /// The files as the window sees them.
@@ -569,6 +605,22 @@ mod tests {
 
         cache.remove("s1");
         assert_eq!(cache.codecs.keys().collect::<Vec<_>>(), vec!["s10:b.mp4"]);
+    }
+
+    #[test]
+    fn finds_what_carries_a_files_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["Film.mkv", "Film.2.mkv", "film.srt", "Film.2.ukr.ac3", "Filmed.srt", "Film.txt"] {
+            fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        let library = Library::load(dir.path().join("cache/library.json"));
+        let (status, entries) = scan_source(&source(dir.path()), MediaType::Video);
+        library.apply("s1", status, entries);
+        let films = [library.entry("s1:Film.mkv").unwrap(), library.entry("s1:Film.2.mkv").unwrap()];
+        let names = |beside: &Vec<Entry>| beside.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+        let beside = library.beside(&films);
+        assert_eq!(names(&beside[0]), ["film.srt"]);
+        assert_eq!(names(&beside[1]), ["Film.2.ukr.ac3"]);
     }
 
     #[test]

@@ -1,6 +1,5 @@
 //! Music metadata through lofty: tags, tag editing, and template renames.
 
-use media_core::library::Entry;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -28,14 +27,6 @@ pub struct TagEdit {
     pub album: Option<String>,
     pub track: Option<u32>,
     pub lyrics: Option<String>,
-}
-
-/// One file's proposed rename, as the preview shows it.
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RenameItem {
-    pub old_name: String,
-    pub new_name: String,
 }
 
 /// Reads a file's tags and encoding properties with lofty.
@@ -145,42 +136,11 @@ pub fn rename_stem(path: &Path, template: &str) -> Result<String, String> {
     Ok(sanitize(&substitute(template, &artist, &album, &title, &track)))
 }
 
-/// The new file name for `path`, or `None` when it would be unchanged.
-pub fn rename_name(path: &Path, template: &str) -> Result<Option<String>, String> {
+/// The file name the template gives `path`.
+pub fn rename_name(path: &Path, template: &str) -> Result<String, String> {
     let stem = rename_stem(path, template)?;
     let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-    let new_name = if ext.is_empty() { stem } else { format!("{stem}.{ext}") };
-    let old_name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    Ok((new_name != old_name).then_some(new_name))
-}
-
-/// Renames files by the template, skipping collisions; returns a note per skip.
-pub fn apply_renames(entries: &[Entry], template: &str) -> Vec<String> {
-    let mut notes = Vec::new();
-    for entry in entries {
-        let new_name = match rename_name(&entry.path, template) {
-            Ok(Some(new_name)) => new_name,
-            Ok(None) => continue,
-            Err(e) => {
-                notes.push(format!("{}: {e}", entry.name));
-                continue;
-            }
-        };
-        let new_path = entry.path.with_file_name(&new_name);
-        if new_path == entry.path {
-            continue;
-        }
-        // Windows takes a name in other capitals for the same file.
-        let is_itself = new_name.to_lowercase() == entry.name.to_lowercase();
-        if !is_itself && new_path.exists() {
-            notes.push(format!("{}: skipped, the name is taken", entry.name));
-            continue;
-        }
-        if let Err(e) = std::fs::rename(&entry.path, &new_path) {
-            notes.push(format!("{}: {e}", entry.name));
-        }
-    }
-    notes
+    Ok(if ext.is_empty() { stem } else { format!("{stem}.{ext}") })
 }
 
 #[cfg(test)]

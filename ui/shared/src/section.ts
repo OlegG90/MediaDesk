@@ -6,7 +6,7 @@ import { openFileMenu, openWithMenu, type MenuItem } from './file-menu'
 import { openFlyout, type FlyoutEntry } from './flyout'
 import { openLibrary } from './held'
 import type { IconName } from './icons'
-import { buildItems, isOffline, sourceNames, type Item } from './library'
+import { buildItems, isInside, isOffline, sourceNames, type Item } from './library'
 import { FileList, type Nouns } from './list'
 import type { NavItem } from './pane'
 import { SectionSettings } from './settings'
@@ -25,6 +25,8 @@ interface SectionOptions {
   details: (entry: Entry) => Promise<Details>
   /** The menu's own items, after the common ones and above the custom actions. */
   menu?: MenuItem[]
+  /** The same for a folder's menu; `run` gets the folder's name and all the section's media in it. */
+  folderMenu?: { label: string; run: (folder: string, entries: Entry[]) => void }[]
   /** Markup below the actions in the settings. */
   settings?: HTMLElement
   /** Runs each time a page is shown, before it loads. */
@@ -119,7 +121,14 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
     onFolderMenu: (source, folder, at) => {
       const targets: Target[] = [{ kind: 'folder', sourceId: source.id, folder: folder.join('/') }]
       const away = isOffline(source)
+      const within = items.filter((item) => item.source.id === source.id && item.entry.kind === 'media' && isInside(item, folder))
+      const entries = within.map(({ entry }) => entry)
       openFlyout(at, [
+        ...(options.folderMenu ?? []).map(({ label, run }) => ({
+          label,
+          run: () => run(folder[folder.length - 1], entries),
+          disabled: away || !entries.length,
+        })),
         { label: 'Copy to', run: () => {}, items: async () => copyMenu(targets), disabled: away },
         { label: 'Delete', run: () => remove(targets), disabled: away },
       ])

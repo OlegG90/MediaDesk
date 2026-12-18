@@ -9,6 +9,7 @@ pub mod library;
 pub mod listing;
 pub mod lock;
 pub mod media;
+pub mod rename;
 pub mod scanner;
 pub mod section;
 pub mod split;

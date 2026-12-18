@@ -1,9 +1,10 @@
 //! Music operations: tag metadata, template renames and opening in a system app.
 
-use crate::music::{MusicInfo, RenameItem, TagEdit};
+use crate::music::{MusicInfo, TagEdit};
 use crate::{section, CmdResult};
 use media_core::busy::Write;
 use media_core::library::Entry;
+use media_core::rename::{LastPlan, Outcome, Preview, Skipped, Wanted};
 use media_core::section::Sections;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -13,7 +14,6 @@ use tauri_plugin_opener::OpenerExt;
 use tokio::time::timeout;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
-const BULK_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Tag reads, kept in memory so opening the same file again is instant.
 /// Each is kept with the entry it was read for: a changed file is read again.
@@ -68,46 +68,35 @@ pub(crate) async fn set_tags(
     }
 }
 
+/// The renames last shown, for `rename_apply`.
+#[derive(Default)]
+pub(crate) struct MusicPlan(LastPlan);
+
 /// The renames a template would make for the library's music files.
 #[tauri::command(async)]
 pub(crate) async fn rename_preview(
     sections: State<'_, Sections>,
+    plan: State<'_, MusicPlan>,
     template: String,
-) -> CmdResult<Vec<RenameItem>> {
+) -> CmdResult<Preview> {
     let entries = section(&sections)?.library.media_within_reach();
-    let handle = tauri::async_runtime::spawn_blocking(move || {
-        let mut items = Vec::new();
+    let wanted = move || {
+        let (mut wanted, mut skipped) = (Vec::new(), Vec::new());
         for entry in entries {
-            // A file that can't be read keeps its name; applying says so.
-            if let Ok(Some(new_name)) = crate::music::rename_name(&entry.path, &template) {
-                items.push(RenameItem { old_name: entry.name, new_name });
+            match crate::music::rename_name(&entry.path, &template) {
+                Ok(name) => wanted.push(Wanted { entry, name, beside: Vec::new() }),
+                Err(why) => skipped.push(Skipped { name: entry.name, why }),
             }
         }
-        items
-    });
-    match timeout(BULK_TIMEOUT, handle).await {
-        Ok(Ok(items)) => Ok(items),
-        Ok(Err(_)) => Err("the preview crashed".into()),
-        Err(_) => Err("the preview timed out".into()),
-    }
+        (wanted, skipped)
+    };
+    plan.0.preview(wanted).await
 }
 
-/// Applies the template's renames, skipping collisions; returns the skips.
+/// Applies the renames of the preview `id` to the files with these keys.
 #[tauri::command(async)]
-pub(crate) async fn rename_apply(
-    sections: State<'_, Sections>,
-    template: String,
-) -> CmdResult<Vec<String>> {
-    let entries = section(&sections)?.library.media_within_reach();
-    let handle = tauri::async_runtime::spawn_blocking(move || {
-        let _write = Write::start();
-        crate::music::apply_renames(&entries, &template)
-    });
-    match timeout(BULK_TIMEOUT, handle).await {
-        Ok(Ok(notes)) => Ok(notes),
-        Ok(Err(_)) => Err("the rename crashed".into()),
-        Err(_) => Err("the rename timed out".into()),
-    }
+pub(crate) async fn rename_apply(plan: State<'_, MusicPlan>, id: u64, keys: Vec<String>) -> CmdResult<Outcome> {
+    plan.0.apply(id, keys).await
 }
 
 /// Opens the file with its default system app.

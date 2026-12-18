@@ -14,12 +14,6 @@
   resize: vertical;
 }
 
-.tag-edit .dialog-buttons {
-  display: flex;
-  gap: 8px;
-  margin: 16px 0 0;
-}
-
 .rename-view ul {
   margin: 8px 0;
   overflow-wrap: anywhere;
