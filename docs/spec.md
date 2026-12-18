@@ -46,12 +46,13 @@ The shared core lives in this repository for now; after the Video/Music vision i
 
 ### Layer 1 — optional modules *(planned)*
 
-The PswManager/Book Reader module pattern: `disabledModules` in settings; a disabled module disappears from the UI and refuses its actions with `"<Label> is turned off in Settings > Modules"` (never a broken button). Planned ids (settled per milestone):
+The PswManager/Book Reader module pattern: `disabledModules` in settings; a disabled module disappears from the UI and refuses its actions with `"<Label> is turned off in System > Modules"` (never a broken button). Planned ids (settled per milestone):
 
 - `capability:video`, `capability:music`, `capability:books` — the app integrations (hide the section).
 - `capability:agent` — the AI agent.
 - `capability:catalogs` — online catalogs (Jellyfin, Navidrome clients).
 - `capability:custom-actions` — the custom-actions engine.
+- `tool:…` — operations on a file, such as removing tracks; how they plug in is in [tools.md](tools.md).
 - Inside Video/Music: formats and operations (metadata, rename) as their own modules.
 
 ## Sections
