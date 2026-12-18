@@ -1,6 +1,6 @@
 [package]
 name = "plugin-music"
-description = "The Music section as a Tauri plugin: tags, template renames and opening files"
+description = "The Music section as a Tauri plugin: tags and template renames"
 # Tauri takes the plugin's name in permissions ("music") from this key.
 links = "tauri-plugin-music"
 version.workspace = true
@@ -15,7 +15,6 @@ tauri-plugin = { version = "2", features = ["build"] }
 [dependencies]
 media-core.workspace = true
 tauri.workspace = true
-tauri-plugin-opener.workspace = true
 serde.workspace = true
 lofty = "0.26"
 tokio.workspace = true

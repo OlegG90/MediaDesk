@@ -1,6 +1,6 @@
 //! The Video section as a Tauri plugin; the window calls its commands as
 //! `plugin:video|<command>`. The app it runs in manages the `Sections` the
-//! commands read from, and registers `tauri-plugin-opener`.
+//! commands read from.
 
 mod commands;
 mod names;
@@ -23,7 +23,6 @@ pub fn init() -> TauriPlugin<Wry> {
     Builder::new("video")
         .invoke_handler(tauri::generate_handler![
             commands::video_info,
-            commands::open_file,
             commands::rename_preview,
             commands::rename_apply,
             commands::name_templates,

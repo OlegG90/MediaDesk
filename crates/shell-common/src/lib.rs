@@ -45,6 +45,7 @@ macro_rules! section_commands {
             $crate::actions_cmds::remove_action,
             $crate::actions_cmds::run_action,
             $crate::open_with_cmds::apps,
+            $crate::open_with_cmds::open_file,
             $crate::open_with_cmds::open_with,
             $crate::open_with_cmds::choose_app,
             $crate::dialogs::pick_folder,

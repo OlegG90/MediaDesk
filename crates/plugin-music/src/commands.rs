@@ -1,4 +1,4 @@
-//! Music operations: tag metadata, template renames and opening in a system app.
+//! Music operations: tag metadata and template renames.
 
 use crate::music::{MusicInfo, TagEdit};
 use crate::{section, CmdResult};
@@ -9,8 +9,7 @@ use media_core::section::Sections;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{AppHandle, State};
-use tauri_plugin_opener::OpenerExt;
+use tauri::State;
 use tokio::time::timeout;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -97,11 +96,4 @@ pub(crate) async fn rename_preview(
 #[tauri::command(async)]
 pub(crate) async fn rename_apply(plan: State<'_, MusicPlan>, id: u64, keys: Vec<String>) -> CmdResult<Outcome> {
     plan.0.apply(id, keys, None).await
-}
-
-/// Opens the file with its default system app.
-#[tauri::command]
-pub(crate) fn open_file(app: AppHandle, sections: State<Sections>, key: String) -> CmdResult<()> {
-    let path = section(&sections)?.library.resolve(&key)?;
-    app.opener().open_path(path.to_string_lossy().into_owned(), None::<&str>).map_err(|e| e.to_string())
 }

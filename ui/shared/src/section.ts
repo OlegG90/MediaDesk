@@ -20,7 +20,6 @@ interface SectionOptions {
   label: string
   icon: IconName
   nouns: Nouns
-  open: (entry: Entry) => void
   /** Reads a file for the details pane. */
   details: (entry: Entry) => Promise<Details>
   /** The menu's own items, after the common ones and above the custom actions. */
@@ -69,7 +68,7 @@ const TEMPLATE = `
 
 /** Builds a section's pages in `container`, hidden until one is shown. */
 export function mountSection(container: HTMLElement, options: SectionOptions): SectionView {
-  const { media, label, nouns, open } = options
+  const { media, label, nouns } = options
   container.innerHTML = TEMPLATE
   container.hidden = true
   const heldView = find(container, '.held-view')
@@ -83,6 +82,9 @@ export function mountSection(container: HTMLElement, options: SectionOptions): S
   let items: Item[] = []
   /** The section's folders as last shown. */
   let folders: Source[] = []
+
+  const open = ({ key }: Entry): void =>
+    void invoke('open_file', { mediaType: media, key }).catch(console.error)
 
   /** Copies to a folder picked in one of the section's folders, or anywhere. */
   const copyMenu = (targets: Target[]): FlyoutEntry[] => {
