@@ -5,6 +5,8 @@ use super::Match;
 use crate::{network_cmds, CmdResult};
 use media_core::catalogs::{address, Catalog, Kind, LibraryRef, Service};
 use media_core::desk::Desk;
+use media_core::placing;
+use media_core::settings::{FolderTemplates, Settings};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
 use tauri::{AppHandle, State};
@@ -119,4 +121,43 @@ pub(crate) async fn place_folder(
 #[tauri::command(async)]
 pub(crate) async fn set_main_library(desk: State<'_, Desk>, kind: Kind, library: LibraryRef) -> CmdResult<()> {
     desk.store.change(|s| s.main_libraries.insert(kind, library))
+}
+
+/// The templates new folders are named by, with what each makes of made-up media.
+#[derive(Serialize)]
+pub(crate) struct NewFolders {
+    templates: FolderTemplates,
+    samples: BTreeMap<&'static str, Result<String, String>>,
+}
+
+/// What each of the templates makes, or why it can't be used.
+fn samples(FolderTemplates { films, series, music }: &FolderTemplates) -> BTreeMap<&'static str, Result<String, String>> {
+    let film = [("n", "Sintel"), ("y", "2010")];
+    let episode = [("n", "Caminandes"), ("y", "2013"), ("s", "01")];
+    let track = [("artist", "Pavlo Ost"), ("album", "Harbour")];
+    [("films", placing::sample(films, &film)), ("series", placing::sample(series, &episode)), ("music", placing::sample(music, &track))].into()
+}
+
+/// The templates with the usual ones for the empty.
+fn filled(FolderTemplates { films, series, music }: FolderTemplates) -> FolderTemplates {
+    let usual = FolderTemplates::default();
+    let or = |template: String, usual: String| if template.trim().is_empty() { usual } else { template.trim().into() };
+    FolderTemplates { films: or(films, usual.films), series: or(series, usual.series), music: or(music, usual.music) }
+}
+
+/// The templates given, or those in the settings, with their samples.
+#[tauri::command]
+pub(crate) fn new_folders(desk: State<Desk>, templates: Option<FolderTemplates>) -> NewFolders {
+    let templates = templates.map_or_else(|| desk.store.read(Settings::folder_templates), filled);
+    NewFolders { samples: samples(&templates), templates }
+}
+
+/// Keeps the templates; an empty one goes back to the usual.
+#[tauri::command(async)]
+pub(crate) async fn set_new_folders(desk: State<'_, Desk>, templates: FolderTemplates) -> CmdResult<()> {
+    let templates = filled(templates);
+    for sample in samples(&templates).into_values() {
+        sample?;
+    }
+    desk.store.change(|s| s.folder_templates = Some(templates))
 }

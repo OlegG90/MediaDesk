@@ -3,6 +3,7 @@
 
 use media_core::catalogs::{below, plain_path, Folder, Kind, Library, Service};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 use ureq::http::Response;
@@ -29,11 +30,11 @@ pub(super) struct Login {
 impl Login {
     /// Signs in, for any number of questions. Blocks while it waits for the network.
     pub(super) fn open(self) -> Result<Session, String> {
-        let signed = match self.service {
-            Service::Jellyfin => jellyfin::sign_in(&self),
+        let (signed, subsonic) = match self.service {
+            Service::Jellyfin => (jellyfin::sign_in(&self), None),
             Service::Navidrome => navidrome::sign_in(&self)?,
         };
-        Ok(Session { login: self, signed })
+        Ok(Session { login: self, signed, subsonic })
     }
 }
 
@@ -62,6 +63,8 @@ pub(super) struct Session {
     pub(super) login: Login,
     /// The header that signs each question, with its value.
     signed: (&'static str, String),
+    /// The token and salt for the other way Navidrome is asked.
+    subsonic: Option<(String, String)>,
 }
 
 impl Session {
@@ -79,6 +82,22 @@ impl Session {
         match self.login.service {
             Service::Jellyfin => jellyfin::files(self, library, folder),
             Service::Navidrome => navidrome::files(self, library, folder),
+        }
+    }
+
+    /// Where the films and series with a title like this are on the server.
+    pub(super) fn titled(&self, query: &str) -> Result<Vec<String>, String> {
+        match self.login.service {
+            Service::Jellyfin => jellyfin::titled(self, query),
+            Service::Navidrome => Ok(Vec::new()),
+        }
+    }
+
+    /// Has the service look again where files came or went, by the paths it has for them.
+    pub(super) fn look_again(&self, paths: BTreeSet<String>) -> Result<(), String> {
+        match self.login.service {
+            Service::Jellyfin => jellyfin::look_again(self, paths),
+            Service::Navidrome => navidrome::look_again(self),
         }
     }
 
@@ -112,6 +131,7 @@ fn read(login: &Login, answer: Result<Response<Body>, ureq::Error>) -> Result<Op
     })?;
     match response.status().as_u16() {
         200 => {}
+        204 => return Ok(None),
         401 | 403 => {
             return Err(match login.service {
                 Service::Jellyfin => "Jellyfin refused the API key".into(),
@@ -141,7 +161,7 @@ fn items(login: &Login, list: Value) -> Result<Vec<Value>, String> {
 }
 
 mod jellyfin {
-    use super::{below, items, Folder, Kind, Library, Login, PathBuf, Session, Value, FILES, MORE_FILES};
+    use super::{agent, below, items, json, read, BTreeSet, Folder, Kind, Library, Login, PathBuf, Session, Value, FILES, MORE_FILES};
 
     /// The header that signs each question.
     pub(super) fn sign_in(login: &Login) -> (&'static str, String) {
@@ -198,6 +218,29 @@ mod jellyfin {
         Ok(found)
     }
 
+    pub(super) fn titled(session: &Session, query: &str) -> Result<Vec<String>, String> {
+        let query = [
+            ("searchTerm", query),
+            ("recursive", "true"),
+            ("includeItemTypes", "Movie,Series"),
+            ("fields", "Path"),
+            ("limit", "10"),
+            ("enableImages", "false"),
+            ("enableUserData", "false"),
+        ];
+        let mut found = session.get("/Items", &query)?.unwrap_or_default();
+        let found = items(&session.login, found["Items"].take())?;
+        Ok(found.iter().filter_map(|item| item["Path"].as_str().map(str::to_string)).collect())
+    }
+
+    pub(super) fn look_again(session: &Session, paths: BTreeSet<String>) -> Result<(), String> {
+        let updates: Vec<Value> = paths.into_iter().map(|path| json!({ "Path": path, "UpdateType": "Modified" })).collect();
+        let (header, value) = &session.signed;
+        let request = agent().post(format!("{}/Library/Media/Updated", session.login.url)).header(*header, value);
+        let request = request.header("Content-Type", "application/json");
+        read(&session.login, request.send(json!({ "Updates": updates }).to_string())).map(|_| ())
+    }
+
     /// Any of the library's files: it may have more in one folder than in the others.
     fn some_files(session: &Session, library: &str, limit: usize) -> Result<Vec<Value>, String> {
         let query = [
@@ -217,11 +260,14 @@ mod jellyfin {
 }
 
 mod navidrome {
-    use super::{agent, below, items, json, not_there, plain_path, read, Folder, Kind, Library, Login, PathBuf, Session, FILES};
+    use super::{agent, below, items, json, not_there, plain_path, read, Folder, Kind, Library, Login, PathBuf, Session, Value, FILES};
+
+    /// The header that signs each question, and the token and salt for Subsonic's way.
+    type Signed = ((&'static str, String), Option<(String, String)>);
 
     /// Signs in for a token, and returns the header with it. Only an administrator
     /// is told where the libraries are.
-    pub(super) fn sign_in(login: &Login) -> Result<(&'static str, String), String> {
+    pub(super) fn sign_in(login: &Login) -> Result<Signed, String> {
         let who = json!({ "username": login.user, "password": login.secret });
         let request = agent().post(format!("{}/auth/login", login.url)).header("Content-Type", "application/json");
         let answer = read(login, request.send(who.to_string()))?.unwrap_or_default();
@@ -229,13 +275,36 @@ mod navidrome {
         if answer["isAdmin"] != true {
             return Err("Navidrome tells only an administrator where its libraries are".into());
         }
-        Ok(("X-ND-Authorization", format!("Bearer {token}")))
+        let text = |field: &str| answer[field].as_str().map(str::to_string);
+        let subsonic = text("subsonicToken").zip(text("subsonicSalt"));
+        Ok((("X-ND-Authorization", format!("Bearer {token}")), subsonic))
+    }
+
+    /// Starts a scan, which looks only at what has changed. It is asked for in
+    /// the other way Navidrome has, with the token that goes with that.
+    pub(super) fn look_again(session: &Session) -> Result<(), String> {
+        let login = &session.login;
+        let (token, salt) = session.subsonic.as_ref().ok_or("it gave no token for that")?;
+        let query = [
+            ("u", login.user.as_deref().unwrap_or_default()),
+            ("t", token),
+            ("s", salt),
+            ("v", "1.16.1"),
+            ("c", "MediaDesk"),
+            ("f", "json"),
+        ];
+        let request = agent().get(format!("{}/rest/startScan", login.url)).query_pairs(query);
+        let answer = read(login, request.call())?.unwrap_or_default();
+        match &answer["subsonic-response"] {
+            started if started["status"] == "ok" => Ok(()),
+            refused => Err(refused["error"]["message"].as_str().unwrap_or("it didn't start a scan").into()),
+        }
     }
 
     pub(super) fn libraries(session: &Session) -> Result<Vec<Library>, String> {
         let found = session.get("/api/library", &[])?.ok_or("this Navidrome is older than 0.58, the first with libraries")?;
         let libraries = items(&session.login, found)?;
-        let library = |found: &super::Value| {
+        let library = |found: &Value| {
             Some(Library {
                 id: found["id"].as_u64()?.to_string(),
                 name: found["name"].as_str().unwrap_or("Library").into(),
@@ -331,6 +400,22 @@ mod tests {
         assert!(requests.recv().unwrap().to_lowercase().contains("x-nd-authorization: bearer t0k"));
         let files = session.files("1", "/music").unwrap();
         assert_eq!(files, [["Ost", "Harbour", "01.mp3"].iter().collect::<PathBuf>(), ["Ost", "02.mp3"].iter().collect()]);
+    }
+
+    #[test]
+    fn has_the_services_look_again() {
+        let (url, requests) = serve(vec![("/Library/Media/Updated", 204, json!(null))]);
+        jellyfin(url).open().unwrap().look_again(["/media/a.mkv".to_string()].into()).unwrap();
+        assert!(requests.recv().unwrap().contains(r#"{"Updates":[{"Path":"/media/a.mkv","UpdateType":"Modified"}]}"#));
+
+        let who = json!({ "token": "t0k", "isAdmin": true, "subsonicToken": "ab", "subsonicSalt": "cd" });
+        let scan = json!({ "subsonic-response": { "status": "ok" } });
+        let (url, requests) = serve(vec![("/auth/login", 200, who.clone()), ("/rest/startScan?u=admin&t=ab&s=cd", 200, scan)]);
+        navidrome(url).open().unwrap().look_again(BTreeSet::new()).unwrap();
+        assert_eq!(requests.try_iter().count(), 2);
+        let refused = json!({ "subsonic-response": { "status": "failed", "error": { "message": "no" } } });
+        let (url, _) = serve(vec![("/auth/login", 200, who), ("/rest/startScan", 200, refused)]);
+        assert_eq!(navidrome(url).open().unwrap().look_again(BTreeSet::new()).unwrap_err(), "no");
     }
 
     #[test]

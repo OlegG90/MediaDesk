@@ -2,14 +2,16 @@
 
 use super::lookup::{self, SourceInfo};
 use super::pi::Pi;
-use super::Agent;
-use crate::CmdResult;
+use super::{places, tell_services, Agent};
+use crate::catalogs::shelves;
+use crate::{dialogs, CmdResult};
 use media_core::desk::Desk;
 use media_core::lookups::Kind;
 use media_core::rename::{self, Outcome};
 use media_core::settings::{AgentModel, Dock};
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
 use tauri::{AppHandle, State};
 
 /// A model Pi has.
@@ -42,7 +44,10 @@ pub(crate) struct AgentSettings {
     dock: Dock,
     /// The user has read that names leave this computer.
     accepted: bool,
-    can_undo: bool,
+    /// And that names from the catalogs' libraries do.
+    accepted_catalogs: bool,
+    /// What "Undo last" would undo, if anything.
+    undo: Option<String>,
 }
 
 fn model(value: &Value) -> Option<Model> {
@@ -128,25 +133,74 @@ pub(crate) async fn agent_new(agent: State<'_, Agent>) -> CmdResult<()> {
 
 /// Applies the names of the preview `id` to the files with these keys.
 #[tauri::command(async)]
-pub(crate) async fn agent_apply(agent: State<'_, Agent>, id: u64, keys: Vec<String>) -> CmdResult<Outcome> {
+pub(crate) async fn agent_apply(app: AppHandle, agent: State<'_, Agent>, id: u64, keys: Vec<String>) -> CmdResult<Outcome> {
+    let _turn = agent.begin()?;
     let outcome = agent.plan.apply(id, keys, Some(agent.log.clone())).await?;
     agent.renamed("applied the names", &outcome);
+    tell_services(&app, &outcome);
     Ok(outcome)
 }
 
-/// Gives the files of the last apply their old names back.
+/// Asks for another folder for one file of the plan `id`. Returns the plan with
+/// it, or nothing when the user cancels.
 #[tauri::command(async)]
-pub(crate) async fn agent_undo(agent: State<'_, Agent>) -> CmdResult<Outcome> {
-    let outcome = rename::undo_last(agent.log.clone()).await?;
-    agent.renamed("undid the last names", &outcome);
+pub(crate) async fn place_change(
+    app: AppHandle,
+    agent: State<'_, Agent>,
+    desk: State<'_, Desk>,
+    id: u64,
+    key: String,
+) -> CmdResult<Option<places::Shown>> {
+    let start = agent.places.lock().unwrap().folder_of(id, &key)?;
+    let picked = dialogs::ask(&app, move |dialog| {
+        let dialog = dialog.set_title("Choose a folder in a library");
+        // It may have to be made yet.
+        let start = start.iter().flat_map(|start| start.ancestors()).find(|folder| folder.is_dir());
+        let dialog = if let Some(start) = start { dialog.set_directory(start) } else { dialog };
+        dialog.blocking_pick_folder()
+    });
+    let Some(folder) = picked.await? else { return Ok(None) };
+    let shelves = desk.store.read(shelves::shelves);
+    agent.places.lock().unwrap().change(id, &key, &folder, &shelves)?;
+    agent.look(id).await.map(Some)
+}
+
+/// Moves the files with these keys to their places in the plan `id`, or copies
+/// them when they are to be kept.
+#[tauri::command(async)]
+pub(crate) async fn place_apply(
+    app: AppHandle,
+    agent: State<'_, Agent>,
+    id: u64,
+    keys: Vec<String>,
+    keep: bool,
+) -> CmdResult<Outcome> {
+    let _turn = agent.begin()?;
+    let placed = agent.places.lock().unwrap().take(id, &keys)?;
+    agent.put(&app, placed, keep).await
+}
+
+/// Stops the files being moved; those that are in place stay there.
+#[tauri::command]
+pub(crate) fn place_stop(agent: State<Agent>) {
+    agent.stop.store(true, Ordering::SeqCst);
+}
+
+/// Gives the files of the last apply their old names and places back.
+#[tauri::command(async)]
+pub(crate) async fn agent_undo(app: AppHandle, agent: State<'_, Agent>) -> CmdResult<Outcome> {
+    let _turn = agent.begin()?;
+    let outcome = rename::undo_last(agent.log.clone(), agent.watch(&app)).await?;
+    agent.renamed("undid the last change", &outcome);
+    tell_services(&app, &outcome);
     Ok(outcome)
 }
 
 /// What the panel needs to know before the agent runs.
 #[tauri::command]
 pub(crate) fn agent_settings(agent: State<Agent>, desk: State<Desk>) -> AgentSettings {
-    let (dock, accepted) = desk.store.read(|s| (s.agent_dock, s.agent_accepted));
-    AgentSettings { dock, accepted, can_undo: !agent.log.is_empty() }
+    let (dock, accepted, accepted_catalogs) = desk.store.read(|s| (s.agent_dock, s.agent_accepted, s.agent_accepted_catalogs));
+    AgentSettings { dock, accepted, accepted_catalogs, undo: agent.log.last() }
 }
 
 /// Puts the panel on the right or at the bottom.
@@ -155,10 +209,10 @@ pub(crate) fn set_agent_dock(desk: State<Desk>, dock: Dock) -> CmdResult<()> {
     desk.store.change(|s| s.agent_dock = dock)
 }
 
-/// The user has read where the names go.
+/// The user has read where the names go, with those in the catalogs or without.
 #[tauri::command]
-pub(crate) fn accept_agent(desk: State<Desk>) -> CmdResult<()> {
-    desk.store.change(|s| s.agent_accepted = true)
+pub(crate) fn accept_agent(desk: State<Desk>, catalogs: bool) -> CmdResult<()> {
+    desk.store.change(|s| (s.agent_accepted, s.agent_accepted_catalogs) = (true, s.agent_accepted_catalogs || catalogs))
 }
 
 #[tauri::command(async)]

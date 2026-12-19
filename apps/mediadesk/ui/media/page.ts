@@ -24,6 +24,8 @@ const hasName = (entry: Entry): boolean => isVideo(entry) || entry.tags
 interface PageOptions {
   /** Opens the agent for the files; `what` says which they are. */
   ask: (what: string, entries: Entry[]) => void
+  /** Has the agent find places in the catalogs for the files. */
+  put: (what: string, entries: Entry[]) => void
   /** Hears which added folder is open, if one is. */
   onPlace: (source?: Source) => void
   /** Hears of the added folders, with their names, when they change. */
@@ -144,6 +146,7 @@ export class MediaPage {
       'separator',
       ...(entry.tags ? [{ label: 'Edit tags', run: () => void this.editTags(item), disabled: away }] : []),
       ...(hasName(entry) ? [{ label: 'Rename…', run: () => this.rename.show(name, [entry]), disabled: away }] : []),
+      ...(hasName(entry) ? [{ label: 'Put into a catalog…', run: () => this.options.put(name, [entry]), disabled: away }] : []),
       ...(isVideo(entry) ? [{ label: 'Ask the agent…', run: () => this.options.ask(name, [entry]), disabled: away }] : []),
       ...(hasName(entry) ? ['separator' as const] : []),
       { label: 'Copy to', run: () => {}, items: async () => this.copyMenu(targets, sourceId), disabled: away },
@@ -161,6 +164,7 @@ export class MediaPage {
     const name = folder[folder.length - 1]
     return [
       { label: 'Rename files…', run: () => this.rename.show(`the files in ${name}`, named), disabled: away || !named.length },
+      { label: 'Put into a catalog…', run: () => this.options.put(name, named), disabled: away || !named.length },
       { label: 'Ask the agent…', run: () => this.options.ask(name, videos), disabled: away || !videos.length },
       { label: 'Copy to', run: () => {}, items: async () => this.copyMenu(targets, source.id), disabled: away },
       { label: 'Delete', run: () => this.remove(targets), disabled: away },

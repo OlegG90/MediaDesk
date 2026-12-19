@@ -1,6 +1,6 @@
 //! What the app reads from media files, and the names it makes for them.
 
-mod audio;
+pub(crate) mod audio;
 pub(crate) mod cmds;
 mod names;
 mod video;

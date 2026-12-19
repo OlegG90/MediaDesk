@@ -37,7 +37,7 @@ const TOOLS = [
   {
     name: 'mediadesk_selection',
     label: 'Selected files',
-    description: 'Lists the files the user selected: an id and a relative path for each.',
+    description: 'Lists the files the user selected: an id, a relative path and the size of each, and the tags of music.',
     parameters: object({}),
   },
   {
@@ -78,6 +78,49 @@ const TOOLS = [
         skipped: list(object({ id: integer('The id from mediadesk_selection'), why: string('Why it gets no name') }, ['id', 'why'])),
       },
       ['changes'],
+    ),
+  },
+  {
+    name: 'mediadesk_catalogs',
+    label: 'Catalogs',
+    description:
+      'Lists the libraries of the services the user connected, such as Jellyfin: a number for each, its name and kind, what new files it is the main library for, and a few of its files as they are laid out. Also the templates for new folders.',
+    parameters: object({}),
+  },
+  {
+    name: 'mediadesk_find',
+    label: 'Find in catalogs',
+    description:
+      'Looks in the libraries. With a query: the folders and files whose names have all its words, and films and series Jellyfin knows by such a title. With a library and a folder instead: what is in that folder.',
+    parameters: object({
+      query: string('A title or an artist, without the year'),
+      kind: { type: 'string', enum: ['films', 'series', 'music'] },
+      library: integer('The number from mediadesk_catalogs; only with a folder, without a query'),
+      folder: string('A path found before, such as Condor (2018)/Season 01; empty for the whole library'),
+    }),
+  },
+  {
+    name: 'mediadesk_place',
+    label: 'Propose places',
+    description:
+      'Shows the user where in the libraries the selected files would go. The user decides; nothing is moved by this call. Put all the files in one call. A new call replaces the one before.',
+    parameters: object(
+      {
+        places: list(
+          object(
+            {
+              id: integer('The id from mediadesk_selection'),
+              library: integer('The number from mediadesk_catalogs'),
+              folder: string('The folder below the library, such as Condor (2018)/Season 01. Those that are not there yet will be made; empty for the library itself'),
+              already: { type: 'boolean', description: 'The library has this film, episode or track already' },
+              why: string('The reason in a few words, such as: the series and the season are there already'),
+            },
+            ['id', 'library', 'folder', 'why'],
+          ),
+        ),
+        skipped: list(object({ id: integer('The id from mediadesk_selection'), why: string('Why it gets no place') }, ['id', 'why'])),
+      },
+      ['places'],
     ),
   },
 ]

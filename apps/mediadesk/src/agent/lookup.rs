@@ -224,6 +224,7 @@ mod tvmaze {
         let show = get(&format!("/shows/{id}"), &[("embed", "cast".into())])?;
         let mut found = candidate(&show);
         found["genres"] = show["genres"].clone();
+        found["countries"] = json!([&show["network"]["country"]["name"], &show["webChannel"]["country"]["name"]]);
         found["cast"] = json!(names(&show["_embedded"]["cast"], |one| &one["person"]["name"]));
         Ok(found)
     }
@@ -297,6 +298,7 @@ mod tmdb {
         let found = get(&format!("/{kind}/{number}"), &params)?;
         let mut details = candidate(&found, kind);
         details["genres"] = json!(names(&found["genres"], |one| &one["name"]));
+        details["countries"] = json!(names(&found["production_countries"], |one| &one["name"]));
         details["cast"] = json!(names(&found["credits"]["cast"], |one| &one["name"]));
         Ok(details)
     }
@@ -350,7 +352,7 @@ mod omdb {
     pub(super) fn details(id: &str, get: Get) -> Result<Value, String> {
         let all = found(get("/", &[("i", checked(id)?)])?)?;
         let mut details = candidate(&all);
-        for (ours, theirs) in [("plot", "Plot"), ("genres", "Genre"), ("cast", "Actors")] {
+        for (ours, theirs) in [("plot", "Plot"), ("genres", "Genre"), ("countries", "Country"), ("cast", "Actors")] {
             details[ours] = all[theirs].clone();
         }
         Ok(details)

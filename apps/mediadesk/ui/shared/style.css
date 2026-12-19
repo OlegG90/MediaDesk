@@ -1075,6 +1075,34 @@ input[type="radio"] {
   gap: 12px;
 }
 
+/* The places the agent found for files. */
+
+.places-dialog {
+  width: 720px;
+}
+
+.places-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.places-row label {
+  flex: 1;
+  min-width: 0;
+}
+
+.places-way .mark {
+  margin-left: 6px;
+}
+
+.places-keep {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 4px 0;
+}
+
 .template {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
