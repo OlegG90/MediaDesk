@@ -8,7 +8,7 @@ On 2026-12-19 the idea changed: MediaHub, an umbrella over media apps, became **
 2. One app: the new name, one executable instead of three, one page **Media** for video and audio, all the settings in System, a name template for audio. Done.
 3. The templates' own fields in the rename dialog, sample names in System, a search that looks in tags too. Done.
 4. Catalogs: Jellyfin and Navidrome, with their libraries and where the folders of those are on the network. Network folders in Media, with Windows' sign-in. Done.
-5. The agent puts files into a catalog: it finds the library and the folder, or proposes new ones, and the app moves them.
+5. The agent puts files into a catalog: it finds the library and the folder, or proposes new ones, and the app moves them. Done.
 6. The agent works on every file in Media: audio names and tags, with MusicBrainz.
 
 ## What was built as MediaHub

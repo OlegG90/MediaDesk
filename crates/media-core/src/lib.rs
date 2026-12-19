@@ -4,6 +4,7 @@
 
 pub mod actions;
 pub mod busy;
+pub mod carry;
 pub mod catalogs;
 pub mod codecs;
 pub mod desk;
@@ -12,6 +13,7 @@ pub mod library;
 pub mod listing;
 pub mod lookups;
 pub mod media;
+pub mod placing;
 pub mod programs;
 pub mod rename;
 pub mod scanner;

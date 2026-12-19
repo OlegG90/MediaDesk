@@ -3,6 +3,7 @@
 
 pub(crate) mod cmds;
 mod service;
+pub(crate) mod shelves;
 
 use media_core::catalogs::Catalog;
 use media_core::desk::Desk;

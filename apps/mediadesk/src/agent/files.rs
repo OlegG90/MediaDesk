@@ -74,29 +74,35 @@ impl Selection {
     /// Finds the files a proposal is about. One with a number that isn't there,
     /// or is there twice, fails as a whole; a file it leaves out counts as skipped.
     pub(crate) fn fit(&self, proposal: Proposal) -> Result<Fitting, String> {
-        let mut seen = HashSet::new();
-        let mut find = |id: usize| {
-            let entry = id.checked_sub(self.first).and_then(|i| self.entries.get(i));
-            let entry = entry.ok_or_else(|| format!("{id} is not an id of a selected file; call mediadesk_selection again"))?;
-            match seen.insert(id) {
-                true => Ok(entry),
-                false => Err(format!("the id {id} is there twice")),
-            }
-        };
+        let mut finder = self.finder();
         let mut fitting = Fitting::default();
         for Named { id, name, why } in proposal.changes {
-            let entry = find(id)?;
+            let entry = finder.find(id)?;
             fitting.why.insert(entry.key.clone(), why);
             fitting.entries.push(entry.clone());
             fitting.names.push(name);
         }
         for Unnamed { id, why } in proposal.skipped {
-            fitting.skipped.push(Skipped { name: find(id)?.name.clone(), why });
+            fitting.skipped.push(Skipped { name: finder.find(id)?.name.clone(), why });
         }
-        let left_out = self.entries.iter().enumerate().filter(|(i, _)| !seen.contains(&(self.first + i)));
-        let left_out = left_out.map(|(_, entry)| Skipped { name: entry.name.clone(), why: "the agent left it out".into() });
+        let left_out = finder.left_out().map(|entry| Skipped { name: entry.name.clone(), why: "the agent left it out".into() });
         fitting.skipped.extend(left_out);
         Ok(fitting)
+    }
+
+    /// Finds the files a plan is about, each once.
+    pub(crate) fn finder(&self) -> Finder<'_> {
+        Finder { selection: self, seen: HashSet::new() }
+    }
+
+    pub(crate) fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// Leaves out the files that went elsewhere. The rest get new numbers.
+    pub(crate) fn leave(&mut self, moved: &[Moved]) {
+        self.first += self.entries.len();
+        self.entries.retain(|entry| !moved.iter().any(|one| one.from == entry.path));
     }
 
     /// Follows files that got other names.
@@ -125,6 +131,30 @@ impl Selection {
             report["notPossible"] = json!(conflicts);
         }
         report.to_string()
+    }
+}
+
+/// Finds files by their numbers.
+pub(crate) struct Finder<'a> {
+    selection: &'a Selection,
+    seen: HashSet<usize>,
+}
+
+impl<'a> Finder<'a> {
+    pub(crate) fn find(&mut self, id: usize) -> Result<&'a Entry, String> {
+        let Selection { entries, first } = self.selection;
+        let entry = id.checked_sub(*first).and_then(|i| entries.get(i));
+        let entry = entry.ok_or_else(|| format!("{id} is not an id of a selected file; call mediadesk_selection again"))?;
+        match self.seen.insert(id) {
+            true => Ok(entry),
+            false => Err(format!("the id {id} is there twice")),
+        }
+    }
+
+    /// The files that weren't asked for.
+    pub(crate) fn left_out(self) -> impl Iterator<Item = &'a Entry> {
+        let Selection { entries, first } = self.selection;
+        entries.iter().enumerate().filter(move |(i, _)| !self.seen.contains(&(first + i))).map(|(_, entry)| entry)
     }
 }
 
@@ -192,5 +222,9 @@ mod tests {
         selection.follow(&[serde_json::from_value(moved).unwrap()]);
         assert_eq!(selection.list(), json!([{ "id": 0, "path": "a/Film.mkv" }]));
         assert_eq!(selection.entries[0].key, "s1:a/Film.mkv");
+        // One that went elsewhere is no longer selected.
+        let moved = json!({ "from": "C:/Videos/a/Film.mkv", "to": "D:/Film.mkv", "size": 1, "mtime": 1 });
+        selection.leave(&[serde_json::from_value(moved).unwrap()]);
+        assert_eq!((selection.list(), selection.first), (json!([]), 1));
     }
 }

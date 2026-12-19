@@ -75,6 +75,7 @@ export class CatalogsPage {
   private readonly list = el('div', 'catalogs')
   private readonly empty = el('p', 'muted', 'No catalogs yet.')
   private readonly mains = el('section')
+  private readonly folders = new NewFolders()
   private readonly connect = new ConnectDialog((id) => void this.look(id, true))
   private readonly place = new PlaceDialog(() => void this.load())
   private shown: Catalogs = { catalogs: [], main: {} }
@@ -85,12 +86,13 @@ export class CatalogsPage {
     const add = button('primary', ['Add catalog…'], () => this.connect.show())
     this.element.append(
       el('div', 'page-head', el('h1', '', 'Catalogs'), add),
-      el('p', 'muted', 'Services that keep your media in libraries, and where those libraries are.'),
+      el('p', 'muted', 'Services that keep your media in libraries. The agent looks in them for the library and folder a file belongs in.'),
       this.error,
       this.loadError,
       this.list,
       this.empty,
       this.mains,
+      this.folders.element,
       el(
         'p',
         'note muted',
@@ -104,6 +106,7 @@ export class CatalogsPage {
   show(): void {
     this.element.hidden = false
     this.error.hidden = true
+    void this.folders.load()
     void this.load().then(() => {
       for (const { id } of this.shown.catalogs) void this.look(id)
     })
@@ -156,8 +159,9 @@ export class CatalogsPage {
     const idOf = (element: HTMLElement): string | undefined => element.dataset.id
     redraw(this.list, catalogs.map((catalog) => this.card(catalog)), idOf)
     this.empty.hidden = catalogs.length > 0
+    this.folders.element.hidden = !catalogs.length
     const choices = PLACED.map((kind) => this.choice(kind)).filter((choice) => choice !== undefined)
-    const note = el('p', 'muted', 'What is new goes here: a film, a series or an artist that no library has yet.')
+    const note = el('p', 'muted', 'A film, a series or an artist that no library has yet goes here, unless another library is named for its country or genre.')
     redraw(this.mains, choices.length ? [el('h2', '', 'Main libraries'), note, el('div', 'cards', ...choices)] : [], idOf)
   }
 
@@ -244,6 +248,75 @@ export class CatalogsPage {
   private async remove(id: string): Promise<void> {
     await attempt(this.error, () => invoke('remove_catalog', { id }))
     await this.load()
+  }
+}
+
+type Templates = Record<(typeof PLACED)[number], string>
+
+const FIELDS: Templates = {
+  films: '{n} title, {y} year',
+  series: '{n} title, {y} year, {s} season',
+  music: '{artist}, {album}',
+}
+
+/** How new folders in the libraries are named. */
+class NewFolders {
+  readonly element = el('section')
+  private readonly error = el('p', 'error')
+  private readonly inputs = {} as Record<keyof Templates, HTMLInputElement>
+  private readonly samples = {} as Record<keyof Templates, HTMLElement>
+  /** Counts the questions: a late answer to an earlier one is dropped. */
+  private turn = 0
+
+  constructor() {
+    this.error.hidden = this.element.hidden = true
+    const rows = PLACED.map((kind) => {
+      const input = (this.inputs[kind] = el('input', 'mono'))
+      input.spellcheck = false
+      input.addEventListener('input', () => void this.read(this.typed).catch(console.error))
+      const sample = (this.samples[kind] = el('span', 'note'))
+      return el('label', 'card template', el('span', '', KINDS[kind].label), input, el('span', 'note muted', FIELDS[kind]), sample)
+    })
+    const form = el('form', 'cards', ...rows, el('div', '', el('button', '', 'Save')))
+    form.autocomplete = 'off'
+    form.addEventListener('submit', (event) => {
+      event.preventDefault()
+      void attempt(this.error, async () => {
+        await invoke('set_new_folders', { templates: this.typed })
+        await this.fill()
+      })
+    })
+    const note = 'The agent follows the way a library is laid out. Where there is nothing to follow, new folders are named like this. An empty field goes back to the usual one.'
+    this.element.append(el('h2', '', 'New folders'), el('p', 'muted', note), this.error, form)
+  }
+
+  /** Fills in the templates in use. */
+  load(): Promise<void> {
+    return attempt(this.error, () => this.fill())
+  }
+
+  private get typed(): Templates {
+    const { films, series, music } = this.inputs
+    return { films: films.value, series: series.value, music: music.value }
+  }
+
+  private async fill(): Promise<void> {
+    const templates = await this.read(null)
+    for (const kind of PLACED) this.inputs[kind].value = templates[kind]
+  }
+
+  /** Shows what the templates make of made-up media; `null` stands for those in use. */
+  private async read(typed: Templates | null): Promise<Templates> {
+    const turn = ++this.turn
+    type Answer = { templates: Templates; samples: Record<keyof Templates, { Ok: string } | { Err: string }> }
+    const { templates, samples } = await invoke<Answer>('new_folders', { templates: typed })
+    if (turn !== this.turn) return templates
+    for (const kind of PLACED) {
+      const sample = samples[kind]
+      this.samples[kind].textContent = 'Ok' in sample ? sample.Ok : `This can’t be used: ${sample.Err}`
+      this.samples[kind].classList.toggle('error', 'Err' in sample)
+    }
+    return templates
   }
 }
 
