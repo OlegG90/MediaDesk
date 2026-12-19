@@ -38,7 +38,7 @@ pub(crate) fn init() -> TauriPlugin<Wry> {
             let reader = app.clone();
             spawn(async move {
                 let own = reader.clone();
-                let read = move |path: &Path| media::read_codec(&own.state::<Desk>(), path);
+                let read = move |path: &Path| media::read_content(&own.state::<Desk>(), path);
                 codecs::keep_read(&reader.state::<Desk>().library, read).await;
             });
             Ok(())

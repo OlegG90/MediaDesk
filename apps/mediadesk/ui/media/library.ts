@@ -80,7 +80,7 @@ export function buildItems(entries: Entry[], sources: Source[]): Item[] {
       root,
       dirs,
       place,
-      text: `${entry.name} ${place}`.toLowerCase(),
+      text: `${entry.name} ${place} ${entry.words ?? ''}`.toLowerCase(),
       copies: [],
     }
     items.push(item)
@@ -106,7 +106,7 @@ function fullPath({ source, dirs, entry }: Item): string {
   return [root, ...dirs, entry.name].join('\\').toLowerCase()
 }
 
-/** The items with every word of `query` in their name or place. */
+/** The items with every word of `query` in their name, place or tags. */
 export function searchItems(items: Item[], query: string): Item[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   return words.length ? items.filter(({ text }) => words.every((word) => text.includes(word))) : items

@@ -1,5 +1,6 @@
 //! Sound files through lofty: tags, tag editing and the codec.
 
+use media_core::library::Content;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -54,13 +55,25 @@ pub fn probe(path: &Path) -> Result<AudioInfo, String> {
     })
 }
 
-/// The file's codec, from its header alone.
-pub fn read_codec(path: &Path) -> Result<Option<String>, String> {
-    match lofty::probe::Probe::open(path).and_then(|probe| probe.guess_file_type().map_err(Into::into)) {
-        Ok(probe) => Ok(probe.file_type().and_then(|file_type| codec_of(path, file_type))),
-        // A file that opens but makes no sense to lofty won't until it changes.
-        Err(_) => std::fs::File::open(path).map(|_| None).map_err(|e| e.to_string()),
-    }
+/// The file's codec, and the title, artist and album in its tags.
+pub fn read_content(path: &Path) -> Result<Content, String> {
+    use lofty::config::ParseOptions;
+    use lofty::prelude::*;
+
+    // A file that opens but makes no sense to lofty won't until it changes.
+    std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let nothing = || Content { codec: None, words: Some(String::new()) };
+    let Ok(probe) = lofty::probe::Probe::open(path).and_then(|probe| probe.guess_file_type().map_err(Into::into)) else {
+        return Ok(nothing());
+    };
+    let codec = probe.file_type().and_then(|file_type| codec_of(path, file_type));
+    let Ok(tagged) = probe.options(ParseOptions::new().read_properties(false).read_cover_art(false)).read() else {
+        return Ok(Content { codec, ..nothing() });
+    };
+    let words = tagged.primary_tag().or(tagged.first_tag()).map(|tag| {
+        [tag.title(), tag.artist(), tag.album()].into_iter().flatten().collect::<Vec<_>>().join(" ")
+    });
+    Ok(Content { codec, words: Some(words.unwrap_or_default()) })
 }
 
 /// The codec of a file of the given type; an MP4 container can hold several.
@@ -171,6 +184,7 @@ mod tests {
         set_tags(&path, &TagEdit { title: text("Ріка"), artist: text("Band"), track: Some(3), ..TagEdit::default() }).unwrap();
         let info = probe(&path).unwrap();
         assert_eq!((info.title, info.artist, info.track), (text("Ріка"), text("Band"), Some(3)));
+        assert_eq!(read_content(&path).unwrap(), Content { codec: text("Wav"), words: text("Ріка Band") });
 
         set_tags(&path, &TagEdit { artist: text(""), track: Some(0), ..TagEdit::default() }).unwrap();
         let info = probe(&path).unwrap();

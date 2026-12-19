@@ -1,7 +1,14 @@
 import { invoke } from '@tauri-apps/api/core'
 import { ChangeList, files } from '../shared/changes'
-import { attempt, find } from '../shared/dom'
+import { attempt, el, find } from '../shared/dom'
 import type { Entry, Outcome, Preview } from '../shared/types'
+import { GROUPS, type NameTemplates } from './templates'
+
+/** A preview with the groups of files in it, and the templates they were named by. */
+interface Shown extends Preview {
+  groups: (keyof NameTemplates)[]
+  templates: NameTemplates
+}
 
 const TEMPLATE = `
   <h2></h2>
@@ -10,6 +17,7 @@ const TEMPLATE = `
       <label>Title <input class="title" type="text" placeholder="From each name" /></label>
       <label>Year <input class="year" type="text" inputmode="numeric" maxlength="4" placeholder="From each name" /></label>
     </p>
+    <div class="rename-templates"></div>
     <p class="error" hidden></p>
     <p class="summary muted"></p>
     <p class="dialog-buttons">
@@ -19,7 +27,7 @@ const TEMPLATE = `
   </form>
 `
 
-/** The dialog that names files by the templates in the settings: a preview, then the ticked ones. */
+/** The dialog that names files by templates, those in the settings unless others are typed: a preview, then the ticked ones. */
 export class RenameDialog {
   readonly element = document.createElement('section')
   private readonly heading: HTMLElement
@@ -31,6 +39,10 @@ export class RenameDialog {
   private readonly list = new ChangeList(() => this.renderButton())
   private readonly applyButton: HTMLButtonElement
   private readonly closeButton: HTMLButtonElement
+  /** The field of each group's template, in its row. */
+  private readonly templates = new Map<keyof NameTemplates, HTMLInputElement>()
+  /** The fields have the templates of the settings, or what was typed since. */
+  private filled = false
   private keys: string[] = []
   /** The preview on screen; null while there is none to apply. */
   private preview: Preview | null = null
@@ -61,7 +73,15 @@ export class RenameDialog {
     this.element.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') this.hide()
     })
-    for (const input of [this.title, this.year]) {
+    for (const { key, label, fields } of GROUPS) {
+      const input = el('input', 'mono')
+      input.spellcheck = false
+      this.templates.set(key, input)
+      find(this.element, '.rename-templates').append(
+        el('label', 'template', el('span', '', label), input, el('span', 'note muted', fields)),
+      )
+    }
+    for (const input of this.inputs) {
       input.addEventListener('input', () => {
         // What is on screen no longer fits what is typed.
         this.drop()
@@ -82,10 +102,13 @@ export class RenameDialog {
     this.summary.textContent = ''
     this.keys = entries.map(({ key }) => key)
     this.heading.textContent = `Rename ${what}`
-    for (const input of [this.title, this.year]) {
+    this.filled = false
+    for (const input of this.inputs) {
       input.value = ''
       input.disabled = false
     }
+    // Which groups there are comes with the preview.
+    for (const input of this.templates.values()) input.parentElement!.hidden = true
     this.closeButton.textContent = 'Cancel'
     this.element.hidden = false
     // Sound files are named by their tags alone.
@@ -93,6 +116,11 @@ export class RenameDialog {
     this.given.hidden = !hasVideo
     ;(hasVideo ? this.title : this.closeButton).focus()
     void this.load()
+  }
+
+  /** What can be typed into. */
+  private get inputs(): HTMLInputElement[] {
+    return [this.title, this.year, ...this.templates.values()]
   }
 
   hide(): void {
@@ -112,12 +140,15 @@ export class RenameDialog {
   private async load(): Promise<void> {
     this.drop()
     const { turn, keys } = this
-    const args = { keys, title: this.title.value.trim() || null, year: this.year.value.trim() || null }
+    const typed = [...this.templates].map(([key, input]) => [key, input.value])
+    const templates = this.filled ? Object.fromEntries(typed) : null
+    const args = { keys, title: this.title.value.trim() || null, year: this.year.value.trim() || null, templates }
     await attempt(this.error, async () => {
       try {
-        const preview = await invoke<Preview>('rename_preview', args)
+        const preview = await invoke<Shown>('rename_preview', args)
         if (turn !== this.turn) return
         this.preview = preview
+        if (!this.filled) this.showTemplates(preview)
         this.summary.textContent = preview.unchanged ? `${files(preview.unchanged)} named so already.` : ''
         this.list.show(preview)
         this.renderButton()
@@ -126,6 +157,15 @@ export class RenameDialog {
         if (turn === this.turn) throw error
       }
     })
+  }
+
+  /** Fills in the fields of the groups that are there. */
+  private showTemplates({ groups, templates }: Shown): void {
+    this.filled = true
+    for (const [key, input] of this.templates) {
+      input.value = templates[key]
+      input.parentElement!.hidden = !groups.includes(key)
+    }
   }
 
   private renderButton(): void {
@@ -149,7 +189,7 @@ export class RenameDialog {
     this.onApplied()
     if (outcome && !outcome.notes.length) return this.hide()
     // What was asked is done; another rename starts from the menu.
-    this.title.disabled = this.year.disabled = true
+    for (const input of this.inputs) input.disabled = true
     this.applyButton.hidden = true
     this.closeButton.textContent = 'Close'
     if (!outcome) return
@@ -159,7 +199,7 @@ export class RenameDialog {
 
   private setApplying(applying: boolean): void {
     this.applying = applying
-    for (const control of [this.title, this.year, this.closeButton]) control.disabled = applying
+    for (const control of [...this.inputs, this.closeButton]) control.disabled = applying
     this.list.lock()
   }
 }

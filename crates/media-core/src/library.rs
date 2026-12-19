@@ -125,13 +125,24 @@ pub struct Entry {
     pub kind: FileKind,
 }
 
-/// The codec read from a file; it holds while the file's size and time do.
+/// What is read from a file for the list: its codec, and the words of its tags
+/// for the search.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Content {
+    /// `None` when the file has no codec to show.
+    pub codec: Option<String>,
+    /// `None` for a file that is of a type without tags.
+    #[serde(default)]
+    pub words: Option<String>,
+}
+
+/// What was read from a file; it holds while the file's size and time do.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CodecRecord {
     size: u64,
     mtime: u64,
-    /// `None` when the file was read but has no codec to show.
-    codec: Option<String>,
+    #[serde(flatten)]
+    content: Content,
 }
 
 impl CodecRecord {
@@ -156,10 +167,14 @@ pub struct EntryInfo {
     /// `None` until the file has been read, or when it has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub codec: Option<String>,
+    /// The title, artist and album in its tags, for the search.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
 }
 
 impl Entry {
-    fn info(&self, codec: Option<String>) -> EntryInfo {
+    /// The entry with what was read from the file.
+    fn info(&self, Content { codec, words }: Content) -> EntryInfo {
         EntryInfo {
             key: self.key.clone(),
             folder: self.folder.clone(),
@@ -170,6 +185,7 @@ impl Entry {
             kind: self.kind,
             tags: media::has_tags(&self.name),
             codec,
+            words,
         }
     }
 }
@@ -361,19 +377,24 @@ impl Cache {
 
     /// The entry's codec, when it is known and there is one.
     pub(crate) fn codec(&self, entry: &Entry) -> Option<String> {
-        self.codec_record(entry)?.codec.clone()
+        self.codec_record(entry)?.content.codec.clone()
     }
 
-    /// What was read of the entry's codec, if that was since the file last changed.
+    /// What was read from the entry's file, if that was since the file last changed.
     fn codec_record(&self, entry: &Entry) -> Option<&CodecRecord> {
         self.codecs.get(&entry.key).filter(|record| record.fits(entry))
     }
 
-    /// Records a codec, unless the file is gone or changed since it was read.
-    fn set_codec(&mut self, entry: &Entry, codec: Option<String>) -> bool {
+    /// Whether the file was read; a cache from before the tags' words lacks them.
+    fn is_read(&self, entry: &Entry) -> bool {
+        self.codec_record(entry).is_some_and(|record| record.content.words.is_some() || !media::has_tags(&entry.name))
+    }
+
+    /// Records what was read, unless the file is gone or changed since it was read.
+    fn set_content(&mut self, entry: &Entry, content: Content) -> bool {
         let current = self.entries.get(&entry.source_id).is_some_and(|entries| entries.contains(entry));
         if current {
-            self.codecs.insert(entry.key.clone(), CodecRecord { size: entry.size, mtime: entry.mtime, codec });
+            self.codecs.insert(entry.key.clone(), CodecRecord { size: entry.size, mtime: entry.mtime, content });
         }
         current
     }
@@ -481,14 +502,14 @@ impl Library {
     /// The files as the window sees them.
     pub fn entries(&self) -> Vec<EntryInfo> {
         self.collect(|cache, entry| {
-            Some(entry.info(cache.codec(entry)))
+            Some(entry.info(cache.codec_record(entry).map(|record| record.content.clone()).unwrap_or_default()))
         })
     }
 
-    /// The files whose codec is still to be read, in the sources within reach.
-    pub(crate) fn without_codec(&self) -> Vec<Entry> {
+    /// The files that are still to be read, in the sources within reach.
+    pub(crate) fn unread(&self) -> Vec<Entry> {
         self.collect(|cache, entry| {
-            (entry.kind.plays() && cache.is_within_reach(entry) && cache.codec_record(entry).is_none()).then(|| entry.clone())
+            (entry.kind.plays() && cache.is_within_reach(entry) && !cache.is_read(entry)).then(|| entry.clone())
         })
     }
 
@@ -510,8 +531,8 @@ impl Library {
         self.notify();
     }
 
-    pub(crate) fn set_codec(&self, entry: &Entry, codec: Option<String>) {
-        let changed = self.cache.lock().unwrap().set_codec(entry, codec);
+    pub(crate) fn set_content(&self, entry: &Entry, content: Content) {
+        let changed = self.cache.lock().unwrap().set_content(entry, content);
         if changed {
             self.notify();
         }
@@ -527,6 +548,10 @@ impl Library {
 mod tests {
     use super::*;
     use std::fs;
+
+    fn h264() -> Content {
+        Content { codec: Some("h264".into()), words: None }
+    }
 
     fn source(dir: &Path) -> Source {
         Source { id: "s1".into(), path: dir.to_path_buf(), status: Status::unknown() }
@@ -554,7 +579,7 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].key, "s1:sub/b.mkv");
         assert_eq!(entries[0].folder, "sub");
-        assert_eq!(entries[0].info(None).folder, "sub");
+        assert_eq!(entries[0].info(Content::default()).folder, "sub");
     }
 
     #[test]
@@ -592,8 +617,8 @@ mod tests {
         let file = entry("a.mp4", "s1");
         cache.apply("s1", Status::available(), vec![file.clone()]);
         cache.apply("s10", Status::available(), vec![entry("b.mp4", "s10")]);
-        assert!(cache.set_codec(&file, Some("h264".into())));
-        assert!(cache.set_codec(&entry("b.mp4", "s10"), None));
+        assert!(cache.set_content(&file, h264()));
+        assert!(cache.set_content(&entry("b.mp4", "s10"), Content::default()));
 
         assert!(!cache.apply("s1", Status::available(), vec![file.clone()]));
         assert_eq!(cache.codec(&file).as_deref(), Some("h264"));
@@ -603,7 +628,7 @@ mod tests {
         let grown = Entry { size: 2, ..file.clone() };
         assert!(cache.apply("s1", Status::available(), vec![grown.clone()]));
         assert!(cache.codec(&grown).is_none());
-        assert!(!cache.set_codec(&file, Some("h264".into())));
+        assert!(!cache.set_content(&file, h264()));
 
         cache.remove("s1");
         assert_eq!(cache.codecs.keys().collect::<Vec<_>>(), vec!["s10:b.mp4"]);
@@ -651,5 +676,20 @@ mod tests {
             source_id: source_id.into(),
             kind: FileKind::Video,
         }
+    }
+
+    #[test]
+    fn a_record_without_the_words_of_the_tags_is_read_again() {
+        let mut cache = Cache::default();
+        let (song, film) = (entry("a.mp3", "s1"), entry("b.mkv", "s1"));
+        cache.apply("s1", Status::available(), vec![song.clone(), film.clone()]);
+        for file in [&song, &film] {
+            let old = format!(r#"{{"size": {}, "mtime": {}, "codec": "x"}}"#, file.size, file.mtime);
+            cache.codecs.insert(file.key.clone(), serde_json::from_str(&old).unwrap());
+        }
+        assert!(!cache.is_read(&song) && cache.is_read(&film));
+        assert_eq!(cache.codec(&song).as_deref(), Some("x"));
+        cache.set_content(&song, Content { codec: None, words: Some(String::new()) });
+        assert!(cache.is_read(&song));
     }
 }

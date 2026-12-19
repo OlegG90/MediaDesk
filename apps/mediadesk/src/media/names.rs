@@ -58,32 +58,51 @@ fn extension(name: &str) -> &str {
     &name[stem(name).len()..]
 }
 
-/// Whether the template can be used: it has a title, and nothing unknown.
-pub fn check_template(template: &str, episode: bool) -> Result<(), String> {
-    let facts = Facts {
-        title: "Title".into(),
-        year: Some("2010".into()),
-        episode: episode.then(|| "S01E01".into()),
-        episode_title: episode.then(|| "Name".into()),
-    };
-    if !template.contains("{n}") {
-        return Err(format!("{template}: {{n}}, the title, is missing"));
-    }
-    if episode && !template.contains("{s00e00}") {
-        return Err(format!("{template}: {{s00e00}}, the episode's number, is missing"));
-    }
-    check(&format!("{}.mkv", fill(template, &facts)?)).map_err(|why| format!("{template}: {why}"))
+/// Whether the files' names say they are episodes.
+pub fn is_episode(name: &str, folder: &str) -> bool {
+    let mut facts = read(stem(name));
+    fill_from_folders(&mut facts, folder);
+    facts.episode.is_some()
 }
 
-/// Whether the template can be used for sound files: it has a title, and nothing unknown.
-pub fn check_track_template(template: &str) -> Result<(), String> {
+/// The name the template gives a made-up film or episode, or why it can't be
+/// used: it has to have a title, and nothing unknown.
+pub fn sample(template: &str, episode: bool) -> Result<String, String> {
+    let word = |text: &str| Some(text.to_string());
+    let (facts, extension) = if episode {
+        let (title, year) = ("Caminandes".into(), word("2016"));
+        (Facts { title, year, episode: word("S01E03"), episode_title: word("Llamigos") }, "mp4")
+    } else {
+        (Facts { title: "Sintel".into(), year: word("2010"), ..Facts::default() }, "mkv")
+    };
+    if !template.contains("{n}") {
+        return Err("{n}, the title, is missing".into());
+    }
+    if episode && !template.contains("{s00e00}") {
+        return Err("{s00e00}, the episode's number, is missing".into());
+    }
+    checked(format!("{}.{extension}", fill(template, &facts)?))
+}
+
+/// The name the template gives a made-up sound file, or why it can't be used.
+pub fn track_sample(template: &str) -> Result<String, String> {
     if !template.contains("{title}") {
-        return Err(format!("{template}: {{title}} is missing"));
+        return Err("{title} is missing".into());
     }
     let word = |text: &str| Some(text.to_string());
-    let tags = AudioInfo { title: word("Title"), artist: word("Artist"), album: word("Album"), track: Some(1), ..AudioInfo::default() };
-    let name = fill_track(template, &tags).map_err(|why| format!("{template}: {why}"))?;
-    check(&format!("{name}.mp3")).map_err(|why| format!("{template}: {why}"))
+    let tags = AudioInfo {
+        title: word("Northbound"),
+        artist: word("Pavlo Ost"),
+        album: word("Harbour"),
+        track: Some(3),
+        ..AudioInfo::default()
+    };
+    checked(format!("{}.mp3", fill_track(template, &tags)?))
+}
+
+/// The name, if Windows takes it.
+fn checked(name: String) -> Result<String, String> {
+    check(&name).map(|_| name)
 }
 
 /// Puts the tags into the template. Characters Windows has no place for in a
@@ -391,11 +410,13 @@ mod tests {
     }
 
     #[test]
-    fn checks_templates() {
+    fn shows_templates_on_a_made_up_file() {
         let usual = NameTemplates::default();
-        assert!(check_template(&usual.film, false).is_ok() && check_template(&usual.episode, true).is_ok());
+        assert_eq!(sample(&usual.film, false).as_deref(), Ok("Sintel.(2010).mkv"));
+        assert_eq!(sample(&usual.episode, true).as_deref(), Ok("Caminandes.S01E03.[Llamigos].mp4"));
+        assert!(is_episode("S01E02.mkv", "Show") && !is_episode("Sintel.2010.mkv", ""));
         for (template, episode) in [("{y}", false), ("{n}.{x}", false), ("{n}.{s00e00}", false), ("{n}.{t}", true), ("{n}/{s00e00}", true)] {
-            assert!(check_template(template, episode).is_err(), "{template}");
+            assert!(sample(template, episode).is_err(), "{template}");
         }
     }
 
@@ -406,9 +427,9 @@ mod tests {
         assert_eq!(track_name("x.y.MP3", "{artist} - {title}", &tags).as_deref(), Ok("Some Band - What_ _ Why.MP3"));
         assert_eq!(track_name("x.mp3", "{track} {title}", &tags).as_deref(), Ok("03 What_ _ Why.mp3"));
         assert_eq!(track_name("x.mp3", "{album} - {title}", &tags), Err("no album in its tags".into()));
-        assert!(check_track_template(&NameTemplates::default().audio).is_ok());
+        assert_eq!(track_sample(&NameTemplates::default().audio).as_deref(), Ok("Pavlo Ost - Northbound.mp3"));
         for template in ["{artist}", "{title} {n}", "{artist}/{title}", "%artist% - %title%"] {
-            assert!(check_track_template(template).is_err(), "{template}");
+            assert!(track_sample(template).is_err(), "{template}");
         }
     }
 

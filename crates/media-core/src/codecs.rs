@@ -1,7 +1,7 @@
-//! Reading each file's codec in the background, so a list can show it without
-//! opening the files. The library keeps what was read.
+//! Reading each file's codec and tags in the background, so a list can show and
+//! search them without opening the files. The library keeps what was read.
 
-use crate::library::{Entry, Library};
+use crate::library::{Content, Entry, Library};
 use crate::media::has_tags;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -14,15 +14,15 @@ const READ_TIMEOUT: Duration = Duration::from_secs(15);
 /// same way are left until the next scan: the source, or ffprobe, is missing.
 const MAX_FAILURES: u32 = 3;
 
-/// Reads one file's codec. `Ok(None)` is final: the file has no codec to show.
+/// Reads one file. An answer is final, also one that there is no codec.
 /// An error means the file can't be read now and is worth another try.
-pub trait ReadCodec: Fn(&Path) -> Result<Option<String>, String> + Clone + Send + 'static {}
+pub trait ReadContent: Fn(&Path) -> Result<Content, String> + Clone + Send + 'static {}
 
-impl<F: Fn(&Path) -> Result<Option<String>, String> + Clone + Send + 'static> ReadCodec for F {}
+impl<F: Fn(&Path) -> Result<Content, String> + Clone + Send + 'static> ReadContent for F {}
 
-/// Reads the codecs the library lacks, now and after every scan, forever. Run
+/// Reads what the library lacks, now and after every scan, forever. Run
 /// it as a background task.
-pub async fn keep_read(library: &Library, read: impl ReadCodec) {
+pub async fn keep_read(library: &Library, read: impl ReadContent) {
     let mut scans = library.scans();
     let mut unread = HashSet::new();
     loop {
@@ -34,15 +34,15 @@ pub async fn keep_read(library: &Library, read: impl ReadCodec) {
     }
 }
 
-/// One pass over the files without a codec, one file at a time. Those in
+/// One pass over the unread files, one file at a time. Those in
 /// `unread` failed the last time and go last, so they never hold up the rest.
 /// Returns the keys of the files that failed now.
 async fn read_missing(
     library: &Library,
-    read: &impl ReadCodec,
+    read: &impl ReadContent,
     unread: &HashSet<String>,
 ) -> HashSet<String> {
-    let mut missing = library.without_codec();
+    let mut missing = library.unread();
     missing.sort_by_key(|entry| unread.contains(&entry.key));
     let mut still_unread = HashSet::new();
     let mut failures: HashMap<(String, bool), u32> = HashMap::new();
@@ -55,9 +55,9 @@ async fn read_missing(
             continue;
         }
         match read_with_timeout(&entry, read).await {
-            Some(codec) => {
+            Some(content) => {
                 *failed = 0;
-                library.set_codec(&entry, codec);
+                library.set_content(&entry, content);
             }
             None => {
                 *failed += 1;
@@ -69,7 +69,7 @@ async fn read_missing(
     still_unread
 }
 
-async fn read_with_timeout(entry: &Entry, read: &impl ReadCodec) -> Option<Option<String>> {
+async fn read_with_timeout(entry: &Entry, read: &impl ReadContent) -> Option<Content> {
     let (path, read) = (entry.path.clone(), read.clone());
     let handle = tokio::task::spawn_blocking(move || read(&path));
     timeout(READ_TIMEOUT, handle).await.ok()?.ok()?.ok()
@@ -81,11 +81,12 @@ mod tests {
     use crate::desk::Desk;
     use crate::scanner;
 
-    fn read(path: &Path) -> Result<Option<String>, String> {
+    /// The text in a made-up file is its codec.
+    fn read(path: &Path) -> Result<Content, String> {
         match std::fs::read_to_string(path).unwrap().as_str() {
             "busy" => Err("the file is in use".into()),
-            "" => Ok(None),
-            codec => Ok(Some(codec.into())),
+            "" => Ok(Content::default()),
+            codec => Ok(Content { codec: Some(codec.into()), words: None }),
         }
     }
 
@@ -99,10 +100,11 @@ mod tests {
         let desk = Desk::load(&app.path().join("mediadesk.json"));
         scanner::add_source(&desk, media.path().into()).await.unwrap();
 
-        let read = |path: &Path| if has_tags(&path.to_string_lossy()) { Ok(Some("MP3".into())) } else { Err("no ffprobe".into()) };
+        let read = |path: &Path| if has_tags(&path.to_string_lossy()) { Ok(Content { codec: Some("MP3".into()), words: Some("Song".into()) }) } else { Err("no ffprobe".into()) };
         read_missing(&desk.library, &read, &HashSet::new()).await;
 
-        assert_eq!(desk.library.entries().last().unwrap().codec.as_deref(), Some("MP3"));
+        let song = desk.library.entries().pop().unwrap();
+        assert_eq!((song.codec.as_deref(), song.words.as_deref()), (Some("MP3"), Some("Song")));
     }
 
     #[tokio::test]
@@ -116,13 +118,13 @@ mod tests {
         let desk = Desk::load(&state);
         let library = &desk.library;
         scanner::add_source(&desk, media.path().into()).await.unwrap();
-        assert_eq!(library.without_codec().len(), 3);
+        assert_eq!(library.unread().len(), 3);
 
         let unread = read_missing(library, &read, &HashSet::new()).await;
         assert_eq!(unread, HashSet::from(["source-1:c.mp4".to_string()]));
         let codecs: Vec<_> = library.entries().into_iter().map(|e| e.codec).collect();
         assert_eq!(codecs, vec![Some("h264".into()), None, None]);
-        let left: Vec<_> = library.without_codec().into_iter().map(|e| e.name).collect();
+        let left: Vec<_> = library.unread().into_iter().map(|e| e.name).collect();
         assert_eq!(left, vec!["c.mp4"]);
 
         let reloaded = Desk::load(&state).library;
