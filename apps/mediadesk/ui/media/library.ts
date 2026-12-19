@@ -45,9 +45,12 @@ export function splitName(name: string): { title: string; ext: string } {
   return match ? { title: match[1], ext: match[2].toUpperCase() } : { title: name, ext: '' }
 }
 
-/** Each source's short name by its id: its folder's, or the whole path when two would look alike. */
+/** The folder's own name at the end of a path. */
+export const lastPart = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path
+
+/** Each source's short name by its id: the one given to it or its folder's, or the whole path when two would look alike. */
 export function sourceNames(sources: Source[]): Map<string, string> {
-  const short = ({ path }: Source): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path
+  const short = ({ name, path }: Source): string => name ?? lastPart(path)
   const times = new Map<string, number>()
   for (const source of sources) {
     const name = short(source).toLowerCase()
@@ -57,8 +60,7 @@ export function sourceNames(sources: Source[]): Map<string, string> {
 }
 
 /** The entries as items; those of an unknown source are left out. */
-export function buildItems(entries: Entry[], sources: Source[]): Item[] {
-  const names = sourceNames(sources)
+export function buildItems(entries: Entry[], sources: Source[], names = sourceNames(sources)): Item[] {
   const byId = new Map(sources.map((source) => [source.id, source]))
   const items: Item[] = []
   const alike = new Map<string, Item[]>()

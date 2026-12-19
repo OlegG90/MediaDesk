@@ -11,12 +11,11 @@ import {
   placeOf,
   searchItems,
   sortItems,
-  sourceNames,
   valuesOf,
   type Item,
   type SortKey,
 } from './library'
-import { addFolder, rescan } from './sources'
+import { addFolder, rescan, signIn } from './sources'
 import type { AskedFile, FileKind, Source } from '../shared/types'
 
 type Layout = 'list' | 'icons'
@@ -66,6 +65,7 @@ interface ListOptions {
   onFolderMenu: (source: Source, folder: string[], at: Point) => void
   /** Another added folder is open now, or the list of them. */
   onPlace: (source?: Source) => void
+  onAddNetworkFolder: () => void
 }
 
 /** The added folders, and the files of the one that is open, with search, filter, order and layout. */
@@ -84,6 +84,7 @@ export class FileList {
   private readonly addButton = button('add-folder primary', ['Add folder…'], () => {
     void this.run(() => addFolder(this.addButton))
   })
+  private readonly addNetworkButton = button('add-network', ['Add network folder…'], () => this.options.onAddNetworkFolder())
   /** About a file that isn't in the library. */
   private readonly offer = el('div')
   private readonly notices = el('div')
@@ -150,10 +151,10 @@ export class FileList {
   }
 
   /** Shows new data on the same page. */
-  update(items: Item[], sources: Source[]): void {
+  update(items: Item[], sources: Source[], names: Map<string, string>): void {
     this.items = this.sorted(items)
     this.sources = sources
-    this.names = sourceNames(sources)
+    this.names = names
     const before = this.source
     this.source = sources.find(({ id }) => id === before?.id)
     if (before && !this.source) this.options.onPlace()
@@ -301,7 +302,7 @@ export class FileList {
     const { source } = this
     if (!source) {
       this.rescanButton.hidden = !this.sources.length
-      redraw(this.head, [el('h1', 'grow', 'Media'), this.rescanButton, this.addButton], (e) => e.className)
+      redraw(this.head, [el('h1', 'grow', 'Media'), this.rescanButton, this.addNetworkButton, this.addButton], (e) => e.className)
       return
     }
     const trail = ['Media', this.nameOf(source), ...this.at]
@@ -340,7 +341,7 @@ export class FileList {
     const kind = kindOf(source)
     const note = {
       available: this.countOf(this.itemsOf(source)),
-      unavailable: 'Offline. Its files are from the last scan.',
+      unavailable: status.signIn ? 'Needs a name and password. Its files are from the last scan.' : 'Offline. Its files are from the last scan.',
       unknown: 'Scanning…',
     }[status.state]
     const name = this.nameOf(source)
@@ -365,8 +366,14 @@ export class FileList {
     })
     remove.title = 'Take the folder off this list. Its files stay where they are.'
     remove.setAttribute('aria-label', `Remove ${name} from the list`)
-    for (const element of [open, remove]) element.dataset.source = id
-    return el('li', 'card source', open, remove)
+    const controls = [open, ...(status.signIn ? [this.signInButton(source)] : []), remove]
+    for (const element of controls) element.dataset.source = id
+    return el('li', 'card source', ...controls)
+  }
+
+  private signInButton({ id }: Source): HTMLButtonElement {
+    const trigger = button('sign-in primary', ['Sign in…'], () => void this.run(() => signIn(id, trigger)))
+    return trigger
   }
 
   /** How many files, e.g. `3 videos · 1 audio file · 2 other files`. */
@@ -389,10 +396,12 @@ export class FileList {
   private renderNotices(): void {
     const offline = (this.source ? [this.source] : this.sources).filter(isOffline)
     this.notices.replaceChildren(
-      ...offline.map(({ path, status }) => {
-        const text = el('span', 'grow', el('b', '', `${path} is offline.`), ' Its files are from the last scan.')
+      ...offline.map((source) => {
+        const { path, status } = source
+        const why = status.signIn ? 'needs a name and password' : 'is offline'
+        const text = el('span', 'grow', el('b', '', `${path} ${why}.`), ' Its files are from the last scan.')
         if (status.reason) text.title = status.reason
-        const again = button('quiet', ['Rescan'], () => void rescan(again))
+        const again = status.signIn ? this.signInButton(source) : button('quiet', ['Rescan'], () => void rescan(again))
         const notice = el('div', 'notice', icon('warning'), text, again)
         notice.setAttribute('role', 'status')
         return notice

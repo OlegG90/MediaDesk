@@ -31,7 +31,7 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
   - **File identity** — each file gets an opaque `key` (`sourceId:relativePath`); the backend resolves keys back to paths, which never leave the core. Content identity (a fingerprint that survives rename/move) arrives with sync.
   - **Codecs and tags** — a background task reads each file's codec, and the words of a sound file's tags for the search, once and keeps them in the index cache until the file's size or time changes. Files in an unavailable source wait until it is back.
   - **Copies** — a file with the same name and size in another source is marked as being there too. The link is only shown: sources are never synced or merged.
-- **State** — everything is in `mediadesk.json`: the folders, custom actions, name templates, the apps last used, the tray, the programs' paths and the agent's settings. The index cache is beside it in `mediadesk-cache`, and the log for undoing the agent's renames in `mediadesk.undo.json`. They are next to the exe when that folder is writable, otherwise in `%APPDATA%\mediadesk`.
+- **State** — everything is in `mediadesk.json`: the folders, custom actions, name templates, the apps last used, the tray, the programs' paths, the agent's settings and the catalogs. The index cache is beside it in `mediadesk-cache`, and the log for undoing the agent's renames in `mediadesk.undo.json`. They are next to the exe when that folder is writable, otherwise in `%APPDATA%\mediadesk`.
   - The first start takes over what MediaHub, VDesk and MDesk kept (`mediahub.json`, `vdesk.json`, `mdesk.json`), when their files are beside the exe or in their folders in `%APPDATA%`. Those files stay as they are, so the old apps can still be used; only a `mediahub.json` from the time before VDesk and MDesk is split first, with a copy kept as `mediahub.before-split.json`. If that fails, the app says why and doesn't start, and the next start tries again.
 - *(planned)* A network policy.
 
@@ -41,11 +41,12 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 ## The window
 
-The look is WinUI 3. The navigation pane, whose width is changed by dragging its edge, has four items: **Media**, which unfolds into the added folders, **Catalogs**, **Agent**, which opens and closes the agent's panel, and **System**, which unfolds into the panels of settings: General (tray, startup), File names, Actions, Programs, Agent (the place of its panel, the databases), and Modules once there are any.
+The look is WinUI 3. The navigation pane, whose width is changed by dragging its edge, has four items: **Media**, which unfolds into the added folders, **Catalogs**, the services that keep media in libraries, **Agent**, which opens and closes the agent's panel, and **System**, which unfolds into the panels of settings: General (tray, startup), File names, Actions, Programs, Agent (the place of its panel, the databases), and Modules once there are any.
 
 ## Media
 
 - **The page** starts with the added folders, local or network; they are added and removed here, and removing one leaves its files alone. A search here looks in all of them, by name, folder, and the title, artist and album in a sound file's tags.
+- **Add network folder** takes an address such as `\\computer\folder` and a name of the user's own. One that can't be opened isn't added. When the folder refuses who asks, Windows shows its own dialog for a name and password, and keeps them if the user lets it; Media Desk never gets them. **Sign in** does the same for an added folder that refuses later.
 - **An open folder** shows its subfolders and files: rows or icons with the extension and codec; search, sort by name, folder, date or size, both ways, and a filter by folder, kind (video, audio, subtitles), format and video codec. Any other file is listed too; files that aren't media can be hidden.
 - **Open with**, as in Windows: the apps registered for the file's extension, the one last chosen first, and Windows' own dialog for another.
 - **Details** beside the list, with every place the file is in, and a **Tools** button with the tools ([tools.md](tools.md), none yet) and the custom actions. While a source is unavailable its files are dimmed and can't be opened.
@@ -85,13 +86,18 @@ Kept in System > Actions: `{id, name, command, args}`, where `args` is one strin
 
 *(planned)* Several files at once, a confirmation before running, and the agent as one such backend.
 
-## Online catalogs *(planned)*
+## Catalogs
 
-The Catalogs page is there, empty.
+A catalog is a service that keeps media in libraries: **Jellyfin** (films, series, music) or **Navidrome** (music). It is where the app learns which libraries there are, what each is for, where their folders are, and later, through the agent, where a file belongs.
 
-- **Network folders** of media stores: added here with their sign-in, which Windows does and keeps, and shown in Media or used only for copies.
-- Online catalogs, by default configured for **online access** (browse/stream without downloading locally).
-- **Jellyfin** (video) and **Navidrome** (music) — dedicated clients: browse libraries/catalogs, play; **cache the current media for offline** (not a full library sync).
+- **Add catalog** takes the service's address and what it needs to tell where its folders are: an API key of Jellyfin, or the name and password of an administrator of Navidrome, 0.58 or newer. They are kept in Windows Credential Manager, go only to that address, also when it redirects, and neither the window nor the agent's model gets them back. Over plain http the dialog says that they go unencrypted.
+- **Each library** shows its name, kind, how much it has, and each of its folders twice: as the server has it, such as `/media/films`, and as this computer sees it, such as `\\nas\media\films`. Libraries of books, photos and the like are left out.
+- **Where a folder is here** is looked for once, when the catalog is added or has a new folder: beside the folders already known, then in the shares of the server's computer, when that is on the local network. A computer that only the service names isn't tried without asking. It is taken by itself only when files that the service names are in it. Otherwise the user shows where it is; a folder without any of those files is refused, and where the service shows no files it is taken as it is.
+- The libraries are read again when the page is opened, and with **Refresh**. A service that can't be reached keeps what was read last.
+- **Main libraries**: where a kind of file has more than one library, one of them is for what is new, such as an artist that no library has yet. Until it is chosen it is Navidrome's for music, else the first.
+- **Remove** takes the catalog off the list with its key or password, and changes nothing in the service.
+
+*(planned)* **Put into a catalog**: the agent tells a film from an episode or a track, finds the library, and the folder of the series, season or album, or proposes new ones. The user sees the plan first. The files are moved with their subtitles and sound tracks, and the service is asked to look at the folder again.
 
 ## Programs
 
@@ -132,4 +138,4 @@ A Cargo workspace and one npm package:
 
 - Books: Book Reader is an app of its own.
 - Removing tracks and converting; their place is ready ([tools.md](tools.md)).
-- Full Jellyfin/Navidrome library sync — only caching the current media.
+- Playing from Jellyfin and Navidrome, and syncing their libraries.

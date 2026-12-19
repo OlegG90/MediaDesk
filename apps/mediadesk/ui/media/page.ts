@@ -8,6 +8,7 @@ import { DetailsPane } from './details'
 import { openFileMenu, openWithMenu, type ToolRunners } from './file-menu'
 import { buildItems, isInside, isOffline, isPlayable, sourceNames, type Item } from './library'
 import { FileList } from './list'
+import { NetworkDialog } from './network-dialog'
 import { RenameDialog } from './rename'
 import './style.css'
 
@@ -25,8 +26,8 @@ interface PageOptions {
   ask: (what: string, entries: Entry[]) => void
   /** Hears which added folder is open, if one is. */
   onPlace: (source?: Source) => void
-  /** Hears of the added folders when they change. */
-  onFolders: (sources: Source[]) => void
+  /** Hears of the added folders, with their names, when they change. */
+  onFolders: (sources: Source[], names: Map<string, string>) => void
 }
 
 /** The page with the media files: the list, and the details of one beside it. */
@@ -35,6 +36,7 @@ export class MediaPage {
   private readonly list: FileList
   private readonly details: DetailsPane
   private readonly rename = new RenameDialog(() => this.rescan())
+  private readonly network = new NetworkDialog()
   private readonly options: PageOptions
   private items: Item[] = []
   /** The folders as last shown. */
@@ -62,8 +64,9 @@ export class MediaPage {
       onContextMenu: (item, at) => void openFileMenu(item, at, this.fileMenu(item), TOOLS),
       onFolderMenu: (source, folder, at) => openFlyout(at, this.folderMenu(source, folder)),
       onPlace: options.onPlace,
+      onAddNetworkFolder: () => this.network.show(),
     })
-    this.element.append(this.list.element, this.details.element, this.rename.element)
+    this.element.append(this.list.element, this.details.element, this.rename.element, this.network.element)
     // Listening first: a change during the first read is then not missed.
     listen('library-changed', () => this.refreshNow()).then(() => this.refreshNow(), console.error)
     this.rescan()
@@ -78,6 +81,7 @@ export class MediaPage {
     this.element.hidden = false
     this.details.hide()
     this.rename.hide()
+    this.network.hide()
     this.list.open(this.folders.find(({ id }) => id === sourceId))
   }
 
@@ -193,9 +197,10 @@ export class MediaPage {
     if (now !== this.shown) {
       this.shown = now
       this.folders = sources
-      this.items = buildItems(entries, sources)
-      this.list.update(this.items, sources)
-      this.options.onFolders(sources)
+      const names = sourceNames(sources)
+      this.items = buildItems(entries, sources, names)
+      this.list.update(this.items, sources, names)
+      this.options.onFolders(sources, names)
       this.details.update(this.items)
     }
     const item = this.items.find(({ entry }) => entry.key === this.wanted)

@@ -1,11 +1,15 @@
 interface Status {
   state: 'unknown' | 'available' | 'unavailable'
   reason?: string
+  /** The network folder wants a name and password. */
+  signIn?: boolean
 }
 
 export interface Source {
   id: string
   path: string
+  /** What the user calls it, when that isn't the folder's own name. */
+  name?: string
   status: Status
   /** The folder is on another computer. */
   network: boolean

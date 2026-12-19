@@ -7,9 +7,9 @@ On 2026-12-19 the idea changed: MediaHub, an umbrella over media apps, became **
 1. Books go: Book Reader is for something else and stays an app of its own. Done.
 2. One app: the new name, one executable instead of three, one page **Media** for video and audio, all the settings in System, a name template for audio. Done.
 3. The templates' own fields in the rename dialog, sample names in System, a search that looks in tags too. Done.
-4. Catalogs: access to the network folders of media stores.
-5. The agent works on every file in Media: audio names and tags, with MusicBrainz.
-6. The agent proposes moves into folders.
+4. Catalogs: Jellyfin and Navidrome, with their libraries and where the folders of those are on the network. Network folders in Media, with Windows' sign-in. Done.
+5. The agent puts files into a catalog: it finds the library and the folder, or proposes new ones, and the app moves them.
+6. The agent works on every file in Media: audio names and tags, with MusicBrainz.
 
 ## What was built as MediaHub
 
@@ -21,8 +21,4 @@ On 2026-12-19 the idea changed: MediaHub, an umbrella over media apps, became **
 6. **File operations (M-05a)** — copy files and folders between the section's folders, and delete them, through Windows' own copy and delete: its progress, its questions about files that are there already, the Recycle Bin.
 7. **Agent (M-06)** — a chat panel over Pi Coding Agent in RPC mode, acting on the selection (the design is in [agent.md](agent.md): MediaHub's lookup tools, the JSON plan → preview → apply → undo contract), after video rename.
 
-Not built: **online catalogs (M-07)** — Jellyfin and Navidrome clients (+ current-media offline cache).
-
-## Open questions
-
-- Offline cache bounds for Jellyfin/Navidrome — settle in M-07.
+Not built: **online catalogs (M-07)**, clients of Jellyfin and Navidrome that play from them. Catalogs became the places files are put into.

@@ -1,6 +1,7 @@
 //! The app's settings, all of them in one file.
 
 use crate::actions::Action;
+use crate::catalogs::{Catalog, Kind, LibraryRef, Service};
 use crate::library::Source;
 use crate::lookups::{self, Database};
 use serde::{Deserialize, Serialize};
@@ -33,12 +34,32 @@ pub struct Settings {
     /// The databases the agent may search; the usual ones until the list is changed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lookups: Option<Vec<Database>>,
+    /// The services that keep media in libraries.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub catalogs: Vec<Catalog>,
+    /// The library chosen for what is new, by its kind.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub main_libraries: BTreeMap<Kind, LibraryRef>,
 }
 
 impl Settings {
     /// The databases the agent may search.
     pub fn databases(&self) -> Vec<Database> {
         self.lookups.clone().unwrap_or_else(lookups::usual)
+    }
+
+    /// The library for new files of a kind: the one chosen while it is there,
+    /// else the first that takes them, of Navidrome's first.
+    pub fn main_library(&self, kind: Kind) -> Option<LibraryRef> {
+        let mut taking = Vec::new();
+        for catalog in &self.catalogs {
+            let of_kind = catalog.libraries.iter().filter(|library| library.kind.takes(kind));
+            taking.extend(of_kind.map(|library| (catalog.service, catalog.library_ref(library))));
+        }
+        let chosen = self.main_libraries.get(&kind);
+        let found = taking.iter().find(|(_, library)| Some(library) == chosen);
+        let found = found.or_else(|| taking.iter().find(|(service, _)| *service == Service::Navidrome));
+        found.or(taking.first()).map(|(_, library)| library.clone())
     }
 
     /// The templates files are named by.
@@ -77,4 +98,40 @@ pub enum Dock {
     #[default]
     Right,
     Bottom,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalogs::Library;
+
+    #[test]
+    fn music_goes_to_navidrome_until_another_library_is_chosen() {
+        let catalog = |id: &str, service: Service, libraries: &[(&str, Kind)]| Catalog {
+            id: id.into(),
+            service,
+            url: format!("http://{id}"),
+            user: None,
+            libraries: libraries
+                .iter()
+                .map(|(id, kind)| Library { id: (*id).into(), name: (*id).into(), kind: *kind, count: None, folders: vec![] })
+                .collect(),
+        };
+        let jellyfin = catalog("j", Service::Jellyfin, &[("all", Kind::Mixed), ("series", Kind::Series), ("music", Kind::Music)]);
+        let navidrome = catalog("n", Service::Navidrome, &[("1", Kind::Music)]);
+        let mut settings = Settings { catalogs: vec![jellyfin, navidrome], ..Settings::default() };
+        let library = |catalog: &str, library: &str| Some(LibraryRef { catalog: catalog.into(), library: library.into() });
+
+        assert_eq!(settings.main_library(Kind::Music), library("n", "1"));
+        assert_eq!(settings.main_library(Kind::Series), library("j", "all"));
+        settings.main_libraries = [(Kind::Music, "music"), (Kind::Series, "series")]
+            .map(|(kind, id)| (kind, library("j", id).unwrap()))
+            .into();
+        assert_eq!(settings.main_library(Kind::Music), library("j", "music"));
+        assert_eq!(settings.main_library(Kind::Series), library("j", "series"));
+        // The chosen one is gone.
+        settings.catalogs.remove(0);
+        assert_eq!(settings.main_library(Kind::Music), library("n", "1"));
+        assert_eq!(settings.main_library(Kind::Series), None);
+    }
 }

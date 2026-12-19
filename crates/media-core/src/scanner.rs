@@ -24,25 +24,37 @@ const POLL_MAX: Duration = Duration::from_secs(600);
 
 /// Adds a folder as a source and scans it once, right away.
 pub async fn add_source(desk: &Desk, path: PathBuf) -> Result<Source, String> {
+    add(desk, Source { path, ..Source::default() }).await
+}
+
+/// Adds the folder as it is given, but for its id, and scans it once, right away.
+pub async fn add(desk: &Desk, mut source: Source) -> Result<Source, String> {
     let Desk { store, library } = desk;
-    let mut source = store.update(|s| {
-        if s.sources.iter().any(|src| src.is_at(&path)) {
+    store.update(|s| {
+        if s.sources.iter().any(|src| src.is_at(&source.path)) {
             return Err("the folder is already in the list".to_string());
         }
-        let id = store::next_id(s.sources.iter().map(|x| x.id.as_str()), "source");
-        let source = Source { id, path: path.clone(), status: Status::unknown() };
+        source.id = store::next_id(s.sources.iter().map(|x| x.id.as_str()), "source");
         s.sources.push(source.clone());
-        Ok(source)
+        Ok(())
     })?;
     store.save()?;
     library.notify();
-
     let (status, entries) = scan_with_timeout(source.clone()).await;
     source.status = status.clone();
     record(desk, &source, status, entries);
     store.save()?;
     library.save();
     Ok(source)
+}
+
+/// Whether the folder at `path` can be opened.
+pub async fn probe(path: PathBuf) -> Status {
+    let tried = tokio::task::spawn_blocking(move || library::try_folder(&path));
+    match timeout(SCAN_TIMEOUT, tried).await {
+        Ok(Ok(status)) => status,
+        _ => Status::unavailable("it did not answer in time"),
+    }
 }
 
 /// Removes a source and its cached entries.
@@ -211,18 +223,17 @@ async fn scan_with_timeout(source: Source) -> (Status, Vec<Entry>) {
 }
 
 /// Records a scan's outcome on the source itself and in the library, unless
-/// the source was removed while it was being scanned. Its id may then already
-/// be another folder's.
+/// the source was removed while it was being scanned. Its id
+/// may then already be another folder's.
 fn record(Desk { store, library }: &Desk, scanned: &Source, status: Status, entries: Vec<Entry>) {
     let is_same = |src: &Source| src.id == scanned.id && src.path == scanned.path;
     let before = store.update(|s| {
         let source = s.sources.iter_mut().find(|src| is_same(src))?;
+        // While the settings are held, so that the source isn't removed in between.
+        library.apply(&scanned.id, status.clone(), entries);
         Some(std::mem::replace(&mut source.status, status.clone()))
     });
-    let Some(before) = before else { return };
-    let changed = before != status;
-    library.apply(&scanned.id, status, entries);
-    if changed {
+    if before.is_some_and(|before| before != status) {
         library.notify();
     }
 }
@@ -261,6 +272,7 @@ mod tests {
             id: "s1".into(),
             path: PathBuf::from("C:/v"),
             status: Status::unavailable("gone"),
+            ..Source::default()
         };
         let now = Instant::now();
         let mut next = BTreeMap::new();

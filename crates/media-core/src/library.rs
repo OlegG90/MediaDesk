@@ -13,11 +13,14 @@ use std::sync::Mutex;
 use tokio::sync::watch;
 
 /// A folder the library watches, local or on the network (UNC).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Source {
     pub id: String,
     pub path: PathBuf,
+    /// What the user calls it, when that isn't the folder's own name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     #[serde(default)]
     pub status: Status,
 }
@@ -48,7 +51,8 @@ pub(crate) fn lower(path: &Path) -> String {
     path.to_string_lossy().to_lowercase()
 }
 
-fn is_network(path: &Path) -> bool {
+/// Whether the path leads to another computer: a UNC path or a mapped drive.
+pub fn is_network(path: &Path) -> bool {
     use std::path::{Component, Prefix};
     let Some(Component::Prefix(prefix)) = path.components().next() else { return false };
     match prefix.kind() {
@@ -82,6 +86,9 @@ pub struct Status {
     pub state: State,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// The network folder wants a name and password.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sign_in: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -94,18 +101,32 @@ pub enum State {
 }
 
 impl Status {
-    pub fn unknown() -> Self {
-        Self::default()
-    }
-
     pub fn available() -> Self {
-        Self { state: State::Available, reason: None }
+        Self { state: State::Available, ..Self::default() }
     }
 
     pub fn unavailable(reason: impl Into<String>) -> Self {
-        Self { state: State::Unavailable, reason: Some(reason.into()) }
+        Self { state: State::Unavailable, reason: Some(reason.into()), sign_in: false }
+    }
+
+    /// Why the folder at `root` can't be opened.
+    fn closed(root: &Path, error: &io::Error) -> Self {
+        if is_network(root) && error.raw_os_error().is_some_and(|code| SIGN_IN_ERRORS.contains(&code)) {
+            return Self { sign_in: true, ..Self::unavailable("it needs a name and password") };
+        }
+        Self::unavailable(match error.kind() {
+            io::ErrorKind::NotFound if is_network(root) => "the folder does not exist or its computer is off".into(),
+            io::ErrorKind::NotFound => "the folder does not exist".into(),
+            io::ErrorKind::NotADirectory => "the path is not a folder".into(),
+            _ => error.to_string(),
+        })
     }
 }
+
+/// What Windows answers when a network folder doesn't accept who asks: access
+/// denied, a wrong password or name, guests not let in, an account that can't
+/// sign in there, and a password that ran out.
+const SIGN_IN_ERRORS: &[i32] = &[5, 86, 1272, 1326, 1327, 1330, 1331, 1385, 1907, 2202];
 
 /// One file a scan found. `key` is the opaque id the window uses to refer to the
 /// file; the backend resolves it back to `path`, which never leaves the core.
@@ -195,8 +216,13 @@ impl Entry {
 /// there but must never touch the UI thread. An error marks the source
 /// unavailable with a reason; the last good entries stay in the cache.
 pub fn scan_source(source: &Source) -> (Status, Vec<Entry>) {
-    match scan_dir(source) {
-        Ok(mut entries) => {
+    let status = try_folder(&source.path);
+    if status.state != State::Available {
+        return (status, Vec::new());
+    }
+    let mut entries = Vec::new();
+    match walk(&source.path, source, &mut entries) {
+        Ok(()) => {
             entries.sort_by_key(|e| e.name.to_lowercase());
             (Status::available(), entries)
         }
@@ -204,17 +230,13 @@ pub fn scan_source(source: &Source) -> (Status, Vec<Entry>) {
     }
 }
 
-fn scan_dir(source: &Source) -> Result<Vec<Entry>, String> {
-    let root = &source.path;
-    if !root.exists() {
-        return Err("the folder does not exist".into());
+/// Whether the folder can be opened. Blocks while its computer doesn't answer.
+pub fn try_folder(path: &Path) -> Status {
+    // Opening it tells more than asking whether it is there.
+    match std::fs::read_dir(path) {
+        Ok(_) => Status::available(),
+        Err(error) => Status::closed(path, &error),
     }
-    if !root.is_dir() {
-        return Err("the path is not a folder".into());
-    }
-    let mut entries = Vec::new();
-    walk(root, source, &mut entries)?;
-    Ok(entries)
 }
 
 fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String> {
@@ -554,7 +576,7 @@ mod tests {
     }
 
     fn source(dir: &Path) -> Source {
-        Source { id: "s1".into(), path: dir.to_path_buf(), status: Status::unknown() }
+        Source { id: "s1".into(), path: dir.to_path_buf(), ..Source::default() }
     }
 
     #[test]
@@ -589,6 +611,14 @@ mod tests {
         let (status, entries) = scan_source(&source(&gone));
         assert!(matches!(status.state, State::Unavailable));
         assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn only_a_network_folder_asks_to_sign_in() {
+        let (share, denied) = (Path::new(r"\\nas\films"), io::Error::from_raw_os_error(5));
+        assert!(Status::closed(share, &denied).sign_in);
+        assert!(!Status::closed(Path::new(r"C:\films"), &denied).sign_in);
+        assert!(!Status::closed(share, &io::Error::from_raw_os_error(53)).sign_in);
     }
 
     #[test]
