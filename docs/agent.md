@@ -1,6 +1,6 @@
 # Agent — how it works (M-06)
 
-A design from a check of Pi Coding Agent 1.10.0 and Олег's decisions, both on 2026-12-18. The names of videos are built; audio and moves into folders are not (see the order of work). The agent proposes, the user confirms, the app writes.
+A design from a check of Pi Coding Agent 1.10.0 and Олег's decisions, both on 2026-12-18. The names of videos and the places in catalogs are built; names and tags of audio are not (see the order of work). The agent proposes, the user confirms, the app writes.
 
 ## What the check showed
 
@@ -71,9 +71,12 @@ A small Pi extension that ships with Media Desk. Its tools don't do the work: ea
 
 | Tool | What it does |
 |---|---|
-| `mediadesk_selection` | The selected files: an `id` per file and its path relative to the added folder *(planned: tags for audio)*; and the names of the databases that can be searched |
+| `mediadesk_selection` | The selected files: an `id` per file and its path relative to the added folder, its size, and the tags of music once the notice about catalogs is accepted; and the names of the databases that can be searched |
 | `mediadesk_lookup` | A search in one of the sources from the settings: `{source, query, year?, kind?, season?, language?}` → up to five candidates, and the episodes of the season; `{source, id}` → the plot and the cast of one |
 | `mediadesk_propose` | Hands Media Desk a plan (below). Media Desk checks it and opens the preview; the tool's answer says what passed |
+| `mediadesk_catalogs` | The libraries of the connected catalogs: a number, the name, the kind, what each is the main library for, and a few of its files as they are laid out; the templates for new folders |
+| `mediadesk_find` | `{query, kind?}` → folders and files in the libraries whose names have all the words, and what Jellyfin knows by that title; `{library, folder}` → what is in one folder |
+| `mediadesk_place` | Hands over places in the libraries (see Places in catalogs) |
 
 Media Desk makes the HTTP requests itself. The sources' API keys are in Windows Credential Manager; neither the extension nor the model sees them. A source is `{name, kind, url}`, its key is kept under its name, and the list can be changed in the settings. The kinds are TVmaze (series, no key), TMDb and OMDb *(planned: TVDB, MusicBrainz)*.
 
@@ -82,12 +85,12 @@ The ids hold for one selection only, and a new selection never uses the old ones
 ### The plan
 
 ```json
-{ "changes": [{ "id": 0, "folder": "Condor.(2018)/Season 1", "name": "Condor.S01E01.[What Loneliness].mkv",
+{ "changes": [{ "id": 0, "name": "Condor.S01E01.[What Loneliness].mkv",
                 "why": "TVDB: Condor, S01E01" }],
   "skipped": [{ "id": 1, "why": "no title in the name" }] }
 ```
 
-*(planned)* `folder` is optional and relative to the added folder the file is in. For audio a change can have `tags` (`title`, `artist`, `album`, `track`) instead of, or along with, `name`.
+*(planned)* For audio a change can have `tags` (`title`, `artist`, `album`, `track`) instead of, or along with, `name`.
 
 ### Checking the plan
 
@@ -96,30 +99,54 @@ The plan is untrusted input. The app, not the prompt, guarantees that:
 - it is one object of this shape; otherwise `mediadesk_propose` answers with the error and nothing is shown;
 - an id that wasn't in the selection, or comes twice, fails the plan; a file the plan leaves out counts as skipped;
 - a name is a plain Windows file name: no separators or forbidden characters, no reserved name (`CON`, `NUL`), no dot or space at the end, the same extension;
-- *(planned)* a folder is made of such names, stays inside the added folder (no `..`, no drive), and is never a path to an existing file;
 - a target that is taken, or proposed twice, is shown as a conflict and can't be ticked;
 - nothing in the plan deletes.
 
 ### Preview, apply, undo
 
 1. The first time, the panel says that names and relative paths go to the model's provider.
-2. The preview lists old → new (with the folder) and the reason, a tick for each change, and the skipped files. Nothing is ticked that has a conflict.
-3. Apply writes the ticked changes only, from the plan the app has kept; the window sends back ids, not names. Folders are created as needed.
+2. The preview lists old → new and the reason, a tick for each change, and the skipped files. Nothing is ticked that has a conflict.
+3. Apply writes the ticked changes only, from the plan the app has kept; the window sends back ids, not names.
 4. Right before each write the file's size and time are compared with those at the preview; a file changed since is left alone and reported.
-5. Each apply is written to a log, `mediadesk.undo.json`, before the first file is touched: old and new path *(planned: tags before and after, folders created)*. Without the log nothing is renamed. "Undo last" moves the files back, restores the tags and removes the folders it created if they are empty. A file changed since the apply is left alone and reported.
+5. Each apply is written to a log, `mediadesk.undo.json`, before the first file is touched: old and new path, folders created *(planned: tags before and after)*. Without the log nothing is renamed. "Undo last" moves the files back, restores the tags and removes the folders it created if they are empty. A file changed since the apply is left alone and reported; one whose disk or share is away can be tried again.
 6. The folder is rescanned, and the result says what was done and what wasn't.
+
+## Places in catalogs
+
+Decided on 2026-12-19. "Put into a catalog…" in the menu of a file or a folder asks the agent where in the libraries the files belong. The first time, the panel says that names from the libraries go to the model's provider as well; until that is accepted the three tools refuse.
+
+The agent is told in its system prompt to choose like this:
+
+1. A film, series, artist or album goes where it already is. In two libraries: the main one.
+2. What is new goes to the library of its kind that fits by its name: the country first, then the genre, otherwise the main library. A library of mixed kinds is taken only if it is the main one or the user asks for it.
+3. New folders are named the way the library's others are; where there is nothing to go by, by the templates on the Catalogs page.
+4. When it isn't sure, it asks.
+
+```json
+{ "places": [{ "id": 0, "library": 3, "folder": "Condor (2018)/Season 02", "why": "the series is there already" },
+             { "id": 1, "library": 0, "folder": "Sintel (2010)", "already": true, "why": "the same film, smaller" }],
+  "skipped": [{ "id": 2, "why": "no artist in the tags" }] }
+```
+
+What the app guarantees, whatever the plan says:
+
+- the library is one of those connected, its place here is known, and it is for such files;
+- the folder is made of plain Windows names below the library's folder, at most six deep;
+- a target that is taken or proposed twice is a conflict and can't be ticked; a file the library has already is shown unticked;
+- a place the user chooses instead is a folder inside a library for such files;
+- the subtitles and sound tracks named after a video go with it: all of them, or none.
+
+Moving within a share is a rename. To another disk or computer the file is copied under the name `….mediadesk-part`, gets its own name when all of it is there, and only then is the old one deleted, if it hasn't changed. Stop leaves the files already moved at their new places. "Undo last" moves the files back and removes the folders made for them if they are empty; copies, made with "Keep a copy", are not undone.
+
+After a move, also one undone, Jellyfin is told the paths (`/Library/Media/Updated`), and Navidrome starts a quick scan.
 
 ## What has to change in the code
 
-Done: `media_core::rename` checks a list of `(file, new name)`, keeps it as a plan and applies the ticked part. It never writes over a file, leaves changed ones alone, and renames the subtitles and sound tracks named after a video. The renames by template use it, and so does the agent, with the undo log.
-
-To do:
-
-- The shared rename also moves into a folder inside the same added folder and creates the folders it needs.
+Done: `media_core::rename` checks a list of `(file, new name)`, keeps it as a plan and applies the ticked part. It never writes over a file, leaves changed ones alone, and renames the subtitles and sound tracks named after a video. The renames by template use it, and so does the agent, with the undo log. `media_core::placing` does the same for places in libraries.
 
 ## Order of work
 
 1. The shared rename, with the rename by template on top. Done.
 2. The agent for **Video names**: the panel, Pi in RPC mode, Media Desk's extension and lookups, the checks, the preview, undo. Done.
-3. Audio: names and tags.
-4. Moves into folders, for video and audio.
+3. Places in catalogs, for video and audio. Done.
+4. Audio: names and tags.

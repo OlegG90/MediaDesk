@@ -31,7 +31,7 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
   - **File identity** — each file gets an opaque `key` (`sourceId:relativePath`); the backend resolves keys back to paths, which never leave the core. Content identity (a fingerprint that survives rename/move) arrives with sync.
   - **Codecs and tags** — a background task reads each file's codec, and the words of a sound file's tags for the search, once and keeps them in the index cache until the file's size or time changes. Files in an unavailable source wait until it is back.
   - **Copies** — a file with the same name and size in another source is marked as being there too. The link is only shown: sources are never synced or merged.
-- **State** — everything is in `mediadesk.json`: the folders, custom actions, name templates, the apps last used, the tray, the programs' paths, the agent's settings and the catalogs. The index cache is beside it in `mediadesk-cache`, and the log for undoing the agent's renames in `mediadesk.undo.json`. They are next to the exe when that folder is writable, otherwise in `%APPDATA%\mediadesk`.
+- **State** — everything is in `mediadesk.json`: the folders, custom actions, name templates, the apps last used, the tray, the programs' paths, the agent's settings and the catalogs. The index cache is beside it in `mediadesk-cache`, and the log for undoing the agent's renames and moves in `mediadesk.undo.json`. They are next to the exe when that folder is writable, otherwise in `%APPDATA%\mediadesk`.
   - The first start takes over what MediaHub, VDesk and MDesk kept (`mediahub.json`, `vdesk.json`, `mdesk.json`), when their files are beside the exe or in their folders in `%APPDATA%`. Those files stay as they are, so the old apps can still be used; only a `mediahub.json` from the time before VDesk and MDesk is split first, with a copy kept as `mediahub.before-split.json`. If that fails, the app says why and doesn't start, and the next start tries again.
 - *(planned)* A network policy.
 
@@ -88,7 +88,7 @@ Kept in System > Actions: `{id, name, command, args}`, where `args` is one strin
 
 ## Catalogs
 
-A catalog is a service that keeps media in libraries: **Jellyfin** (films, series, music) or **Navidrome** (music). It is where the app learns which libraries there are, what each is for, where their folders are, and later, through the agent, where a file belongs.
+A catalog is a service that keeps media in libraries: **Jellyfin** (films, series, music) or **Navidrome** (music). It is where the app learns which libraries there are, what each is for, where their folders are, and, through the agent, where a file belongs.
 
 - **Add catalog** takes the service's address and what it needs to tell where its folders are: an API key of Jellyfin, or the name and password of an administrator of Navidrome, 0.58 or newer. They are kept in Windows Credential Manager, go only to that address, also when it redirects, and neither the window nor the agent's model gets them back. Over plain http the dialog says that they go unencrypted.
 - **Each library** shows its name, kind, how much it has, and each of its folders twice: as the server has it, such as `/media/films`, and as this computer sees it, such as `\\nas\media\films`. Libraries of books, photos and the like are left out.
@@ -96,8 +96,8 @@ A catalog is a service that keeps media in libraries: **Jellyfin** (films, serie
 - The libraries are read again when the page is opened, and with **Refresh**. A service that can't be reached keeps what was read last.
 - **Main libraries**: where a kind of file has more than one library, one of them is for what is new, such as an artist that no library has yet. Until it is chosen it is Navidrome's for music, else the first.
 - **Remove** takes the catalog off the list with its key or password, and changes nothing in the service.
-
-*(planned)* **Put into a catalog**: the agent tells a film from an episode or a track, finds the library, and the folder of the series, season or album, or proposes new ones. The user sees the plan first. The files are moved with their subtitles and sound tracks, and the service is asked to look at the folder again.
+- **Put into a catalog…**, in the menu of a file or a folder in Media, has the agent tell a film from an episode or a track and find its library and the folder of its series, season, artist or album, or propose new ones. A window shows the places, with the new folders marked; each can be changed, and nothing is moved before the user says so. The files are moved with their subtitles and sound tracks, or copied with **Keep a copy**; the service is asked to look there again, and the move can be undone. How it works is in [agent.md](agent.md).
+- **New folders** are named the way the library's others are. Where there is nothing to follow, the templates on this page are used, at first `{n} ({y})` for films, `{n}/Season {s}` for series and `{artist}/{album}` for music.
 
 ## Programs
 

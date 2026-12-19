@@ -25,9 +25,14 @@ pub struct Settings {
     /// How files are named; the usual way until it is set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name_templates: Option<NameTemplates>,
+    /// How new folders in a library are named; the usual way until it is set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_templates: Option<FolderTemplates>,
     pub agent_dock: Dock,
     /// The user has read that the agent sends names to the model's provider.
     pub agent_accepted: bool,
+    /// The user has read that it sends names from the catalogs' libraries too.
+    pub agent_accepted_catalogs: bool,
     /// The model chosen for the agent; Pi's own until one is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent_model: Option<AgentModel>,
@@ -66,6 +71,11 @@ impl Settings {
     pub fn templates(&self) -> NameTemplates {
         self.name_templates.clone().unwrap_or_default()
     }
+
+    /// The templates new folders in a library are named by.
+    pub fn folder_templates(&self) -> FolderTemplates {
+        self.folder_templates.clone().unwrap_or_default()
+    }
 }
 
 /// The templates files are named by, without the extension.
@@ -81,6 +91,21 @@ pub struct NameTemplates {
 impl Default for NameTemplates {
     fn default() -> Self {
         NameTemplates { film: "{n}.({y})".into(), episode: "{n}.{s00e00}.[{t}]".into(), audio: "{artist} - {title}".into() }
+    }
+}
+
+/// The templates new folders are named by, where a library has no way of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FolderTemplates {
+    pub films: String,
+    pub series: String,
+    pub music: String,
+}
+
+impl Default for FolderTemplates {
+    fn default() -> Self {
+        FolderTemplates { films: "{n} ({y})".into(), series: "{n}/Season {s}".into(), music: "{artist}/{album}".into() }
     }
 }
 

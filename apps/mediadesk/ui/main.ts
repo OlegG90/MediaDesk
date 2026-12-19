@@ -34,6 +34,7 @@ const mediaGroup: NavGroup = { id: 'media', label: 'Media', icon: 'video', items
 const folderItem = (source: Source): string => `media:${source.id}`
 const media = new MediaPage({
   ask: (what, entries) => agent.ask(what, entries),
+  put: (what, entries) => agent.ask(what, entries, true),
   onPlace: (source) => {
     if (!media.element.hidden) pane.select(source ? folderItem(source) : 'media')
   },

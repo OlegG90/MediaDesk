@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ChangeList, files } from './shared/changes'
+import { PlacesDialog, type Plan, type Progress } from './places'
 import { attempt, button, el, find } from './shared/dom'
 import type { Entry, Outcome, Preview } from './shared/types'
 
@@ -9,13 +10,15 @@ const TEMPLATE = `
     <h2>Agent</h2>
     <select class="model" aria-label="Model" hidden></select>
     <button type="button" class="new quiet">New chat</button>
-    <button type="button" class="undo quiet" title="Give the files of the last apply their old names back">Undo last</button>
+    <button type="button" class="undo quiet">Undo last</button>
     <button type="button" class="close quiet">Close</button>
   </header>
   <p class="error" hidden></p>
   <div class="agent-notice" hidden>
     <p>The names of the files you select, with their folders inside the added ones, go to the provider of the model
       chosen above. Titles go to the databases in the settings. The files themselves stay here.</p>
+    <p class="agent-notice-catalogs">To find places in your catalogs, the names of their libraries and of folders and
+      files in them go to that provider too, and so do the tags of the music you select.</p>
     <button type="button" class="accept primary">I understand</button>
   </div>
   <div class="agent-log" role="log"></div>
@@ -23,8 +26,9 @@ const TEMPLATE = `
     <p class="agent-about">
       <span class="about"></span>
       <button type="button" class="propose">Propose names</button>
+      <button type="button" class="put">Put into a catalog</button>
     </p>
-    <textarea rows="2" aria-label="Message to the agent" placeholder="Ask about the files, or say how to name them"></textarea>
+    <textarea rows="2" aria-label="Message to the agent" placeholder="Ask about the files, or say how to name them or where to put them"></textarea>
     <p class="agent-send">
       <button type="submit" class="send primary">Send</button>
       <button type="button" class="stop" hidden>Stop</button>
@@ -51,12 +55,13 @@ interface Opened {
 interface Settings {
   dock: 'right' | 'bottom'
   accepted: boolean
-  canUndo: boolean
+  acceptedCatalogs: boolean
+  undo: string | null
 }
 
 type News =
   | { type: 'message' | 'retry' | 'settled' }
-  | { type: 'text'; text: string }
+  | { type: 'text' | 'note'; text: string }
   | { type: 'tool'; name: string; about: string }
   | { type: 'error' | 'ended'; error: string }
 
@@ -65,9 +70,12 @@ const DOES: Record<string, string> = {
   mediadesk_selection: 'Looks at the selected files',
   mediadesk_lookup: 'Searches',
   mediadesk_propose: 'Proposes names',
+  mediadesk_catalogs: 'Looks at your catalogs',
+  mediadesk_find: 'Looks in the libraries',
+  mediadesk_place: 'Proposes places',
 }
 
-/** The agent's panel: a chat with Pi about the files chosen in Media, and the names it proposes. */
+/** The agent's panel: a chat with Pi about the files chosen in Media, and the names and places it proposes. */
 export class AgentPanel {
   readonly element = el('aside', 'agent')
   private readonly error: HTMLElement
@@ -91,7 +99,16 @@ export class AgentPanel {
   /** Pi is being given another model: nothing is sent until it is clear which one serves. */
   private switching = false
   private accepted = false
-  private canUndo = false
+  /** Names from the catalogs may go to the model too. */
+  private acceptedCatalogs = false
+  /** The user asked for places: that waits until they have read the notice. */
+  private putting = false
+  private readonly places = new PlacesDialog((outcome, keep) => this.placed(outcome, keep))
+  /** How far the files that are moved back are. */
+  private progress: HTMLElement | null = null
+  /** What can be undone. */
+  private last: string | null = null
+  private undoing = false
   /** The message being written. */
   private message: HTMLElement | null = null
   /** The last error shown: Pi may still try again. */
@@ -105,6 +122,7 @@ export class AgentPanel {
     this.element.hidden = true
     this.element.setAttribute('aria-label', 'Agent')
     this.element.innerHTML = TEMPLATE
+    this.element.append(this.places.element)
     this.error = find(this.element, '.error')
     this.notice = find(this.element, '.agent-notice')
     this.log = find(this.element, '.agent-log')
@@ -114,9 +132,10 @@ export class AgentPanel {
     this.model = find<HTMLSelectElement>(this.element, '.model')
     this.onClick('.close', () => this.close())
     this.onClick('.new', () => this.startAnew())
-    this.onClick('.undo', () => this.undo())
+    this.onClick('.undo', () => (this.undoing ? attempt(this.error, () => invoke('place_stop')) : this.undo()))
     this.onClick('.accept', () => this.accept())
     this.onClick('.propose', () => this.send('Propose names for the selected files.'))
+    this.onClick('.put', () => this.findPlaces())
     this.onClick('.stop', () => attempt(this.error, () => invoke('agent_abort')))
     this.model.addEventListener('change', () => void this.switchModel())
     this.form.addEventListener('submit', (event) => {
@@ -132,16 +151,19 @@ export class AgentPanel {
     listen<{ preview: Preview; why: Record<string, string> }>('agent-names', ({ payload }) =>
       this.showNames(payload.preview, payload.why),
     ).catch(console.error)
+    listen<Plan>('agent-places', ({ payload }) => this.places.show(payload)).catch(console.error)
+    listen<Progress>('agent-progress', ({ payload }) => this.showProgress(payload)).catch(console.error)
     this.choose('', [])
     this.chosen = null
   }
 
   /** Puts the panel where the settings say. */
   async place(): Promise<void> {
-    const { dock, accepted, canUndo } = await invoke<Settings>('agent_settings')
+    const { dock, accepted, acceptedCatalogs, undo } = await invoke<Settings>('agent_settings')
     this.element.parentElement?.classList.toggle('agent-below', dock === 'bottom')
     this.accepted = accepted
-    this.canUndo = canUndo
+    this.acceptedCatalogs = acceptedCatalogs
+    this.last = undo
     this.render()
   }
 
@@ -149,8 +171,8 @@ export class AgentPanel {
     void (this.element.hidden ? this.open() : this.close())
   }
 
-  /** Opens the panel for these files; `what` says which they are. */
-  ask(what: string, entries: Entry[]): void {
+  /** Opens the panel for these files; `what` says which they are. With `put` the agent looks for their places in the catalogs. */
+  ask(what: string, entries: Entry[], put = false): void {
     void this.open().then(() => {
       if (!this.ready) return
       if (entries.length > MOST_FILES) {
@@ -159,7 +181,19 @@ export class AgentPanel {
         return
       }
       this.choose(what, entries)
+      if (put) this.findPlaces()
     })
+  }
+
+  private findPlaces(): void {
+    if (this.busy) {
+      this.error.textContent = 'The agent is answering. Wait until it is done, or stop it.'
+      this.error.hidden = false
+      return
+    }
+    this.putting = !this.accepted || !this.acceptedCatalogs
+    this.render()
+    if (!this.putting) void this.send('Find places in my catalogs for the selected files.')
   }
 
   private onClick(selector: string, run: () => unknown): void {
@@ -168,10 +202,11 @@ export class AgentPanel {
 
   private choose(what: string, entries: Entry[]): void {
     this.chosen = entries.map(({ key }) => key)
+    this.putting = false
     this.hasFiles = entries.length > 0
     this.about.textContent = this.hasFiles
       ? `About ${what}${entries.length > 1 ? `: ${files(entries.length)}` : ''}`
-      : 'Choose files with “Ask the agent…” in the menu of a video or a folder in Media.'
+      : 'Choose files with “Ask the agent…” in the menu of a file or a folder in Media.'
     this.render()
     if (this.hasFiles) this.text.focus()
   }
@@ -230,10 +265,13 @@ export class AgentPanel {
 
   private async accept(): Promise<void> {
     await attempt(this.error, async () => {
-      await invoke('accept_agent')
+      const catalogs = this.putting
+      await invoke('accept_agent', { catalogs })
       this.accepted = true
+      this.acceptedCatalogs ||= catalogs
     })
-    this.render()
+    if (this.putting) this.findPlaces()
+    else this.render()
   }
 
   /** Gives Pi the model picked, and keeps it for the next starts. */
@@ -276,7 +314,8 @@ export class AgentPanel {
   }
 
   private render(): void {
-    this.notice.hidden = this.accepted
+    this.notice.hidden = this.accepted && !this.putting
+    find(this.notice, '.agent-notice-catalogs').hidden = !this.putting
     const can = this.ready && this.accepted && !this.busy && !this.switching
     this.model.disabled = !this.ready || this.switching
     find<HTMLButtonElement>(this.form, '.send').hidden = this.busy
@@ -284,8 +323,13 @@ export class AgentPanel {
     find<HTMLButtonElement>(this.form, '.stop').hidden = !this.busy
     find<HTMLButtonElement>(this.form, '.propose').hidden = !this.hasFiles
     find<HTMLButtonElement>(this.form, '.propose').disabled = !can
+    find<HTMLButtonElement>(this.form, '.put').hidden = !this.hasFiles
+    find<HTMLButtonElement>(this.form, '.put').disabled = !can && this.accepted
     find<HTMLButtonElement>(this.element, '.new').disabled = !this.ready
-    find<HTMLButtonElement>(this.element, '.undo').disabled = !this.canUndo
+    const undo = find<HTMLButtonElement>(this.element, '.undo')
+    undo.textContent = this.undoing ? 'Stop undoing' : 'Undo last'
+    undo.disabled = !this.undoing && !this.last
+    undo.title = this.last ? `Give ${this.last} the old name and place back` : ''
   }
 
   private async send(message: string): Promise<void> {
@@ -324,6 +368,9 @@ export class AgentPanel {
       case 'tool':
         this.message = null
         this.add(el('div', 'note muted', [DOES[news.name] ?? news.name, news.about].filter(Boolean).join(' · ')))
+        break
+      case 'note':
+        this.add(el('div', 'note warn', news.text))
         break
       case 'error':
         this.failure = this.add(el('div', 'agent-message error', news.error || 'The model failed.'))
@@ -391,12 +438,44 @@ export class AgentPanel {
     apply.remove()
   }
 
-  private undo(): Promise<void> {
-    return this.rename(async () => {
+  private async undo(): Promise<void> {
+    // Files may have to be copied back, which takes a while.
+    this.undoing = true
+    this.render()
+    await this.rename(async () => {
       const outcome = await invoke<Outcome>('agent_undo')
-      this.add(el('div', 'note muted', `${files(outcome.done)} got the old names back.${outcome.notes.length ? ' Not done:' : ''}`))
-      if (outcome.notes.length) this.add(notes(outcome))
+      this.report(`${files(outcome.done)} as before again.`, outcome)
     })
+    this.undoing = false
+    this.render()
+    this.progress?.remove()
+    this.progress = null
+  }
+
+  /** Says what became of the files the user put into catalogs. */
+  private placed(outcome: Outcome | undefined, keep: boolean): void {
+    if (outcome) {
+      this.report(`${files(outcome.done)} ${keep ? 'copied' : 'moved'} into the catalogs.`, outcome)
+      // Those that went are no longer selected; others may have been chosen since.
+      if (!keep && outcome.done && !outcome.notes.length && !this.chosen) {
+        this.choose('', [])
+        this.chosen = null
+      }
+    }
+    this.onRenamed()
+    void this.place().catch(console.error)
+  }
+
+  private report(text: string, outcome: Outcome): void {
+    this.add(el('div', 'note muted', `${text}${outcome.notes.length ? ' Not all went well:' : ''}`))
+    if (outcome.notes.length) this.add(notes(outcome))
+  }
+
+  /** Files are moved from the dialog, or back from here. */
+  private showProgress(progress: Progress): void {
+    if (!this.places.element.hidden) return this.places.hear(progress)
+    this.progress ??= this.add(el('div', 'note muted'))
+    this.progress.textContent = `${progress.name} · ${progress.percent}%`
   }
 
   private async rename(change: () => Promise<void>): Promise<void> {
