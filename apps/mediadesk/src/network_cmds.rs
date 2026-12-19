@@ -68,7 +68,7 @@ pub(crate) async fn sign_in(app: AppHandle, desk: State<'_, Desk>, id: String) -
     }
     // Other folders of that computer may be open now too.
     scanner::rescan(&desk).await?;
-    if scanner::probe(path.clone()).await.sign_in {
+    if desk.store.read(|s| s.sources.iter().any(|source| source.id == id && source.status.sign_in)) {
         return Err(format!("{} isn't open to that account.", path.display()));
     }
     Ok(true)

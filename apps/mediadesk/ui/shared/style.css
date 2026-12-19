@@ -113,7 +113,8 @@ button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--card), var(--text) 4%);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.5;
 }
 

@@ -2,6 +2,7 @@
 //! where each library's folders are on the server and as this computer sees them.
 
 use serde::{Deserialize, Serialize};
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -80,6 +81,16 @@ pub struct Folder {
     /// The same folder as this computer sees it, once that is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub here: Option<PathBuf>,
+    /// The app has looked for it here already.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub looked: bool,
+}
+
+impl Folder {
+    /// One of the server's, of which nothing more is known.
+    pub fn new(server: &str) -> Self {
+        Self { server: server.into(), here: None, looked: false }
+    }
 }
 
 /// Names one library of one catalog.
@@ -95,45 +106,48 @@ impl Catalog {
     }
 
     /// Takes the libraries as the service lists them now, with what is known of
-    /// their folders here. Returns whether there are folders it didn't have.
-    pub fn update(&mut self, mut libraries: Vec<Library>) -> bool {
-        let mut new = false;
+    /// their folders here.
+    pub fn update(&mut self, mut libraries: Vec<Library>) {
         for library in &mut libraries {
             for folder in &mut library.folders {
-                match self.folder(&library.id, &folder.server) {
-                    Some(before) => folder.here = before.here.clone(),
-                    None => new = true,
+                if let Some(before) = self.folder(&library.id, &folder.server) {
+                    *folder = before.clone();
                 }
             }
         }
         self.libraries = libraries;
-        new
     }
 
-    pub fn folder(&self, library: &str, server: &str) -> Option<&Folder> {
-        self.libraries.iter().find(|one| one.id == library)?.folders.iter().find(|folder| folder.server == server)
+    /// The folders still to be looked for here, each with its library's id.
+    pub fn wanted(&self) -> Vec<(&str, &str)> {
+        let folders = self.libraries.iter().flat_map(|library| library.folders.iter().map(|folder| (library.id.as_str(), folder)));
+        let wanted = folders.filter(|(_, folder)| folder.here.is_none() && !folder.looked);
+        wanted.map(|(library, folder)| (library, folder.server.as_str())).collect()
     }
 
-    /// Keeps where a folder is here, unless the library no longer has it.
-    pub fn place(&mut self, library: &str, server: &str, here: PathBuf) {
-        let library = self.libraries.iter_mut().find(|one| one.id == library);
-        let folder = library.and_then(|one| one.folders.iter_mut().find(|folder| folder.server == server));
-        if let Some(folder) = folder {
-            folder.here = Some(here);
-        }
+    /// A folder, unless the library no longer has it.
+    pub fn folder(&mut self, library: &str, server: &str) -> Option<&mut Folder> {
+        let library = self.libraries.iter_mut().find(|one| one.id == library)?;
+        library.folders.iter_mut().find(|folder| folder.server == server)
     }
 
     /// Where the server's folder may be as this computer sees it, the likeliest
     /// first: beside the folders already known, where the server itself has it
     /// when that makes sense here, and in the shares its computer may have.
+    /// They are tried without asking, and Windows may sign in to a computer it
+    /// tries, so they never lead to one that only the service names, nor to one
+    /// on the internet.
     pub fn guesses(&self, server: &str) -> Vec<PathBuf> {
         let known = self.libraries.iter().flat_map(|library| &library.folders);
         let known = known.filter_map(|folder| beside(&folder.server, folder.here.as_deref()?, server));
         let host = host_of(&self.url);
         let is_here = ["localhost", "127.0.0.1", "[::1]"].contains(&host);
-        let as_it_is = server.starts_with(r"\\") || (is_here && server.as_bytes().get(1) == Some(&b':'));
         let parts = parts(server);
-        let shares = (0..parts.len()).filter(|_| !is_here && !as_it_is).map(|i| format!(r"\\{host}\{}", parts[i..].join(r"\")));
+        let is_share = server.starts_with(r"\\");
+        let is_its_own = is_share && is_near(host) && parts.first().is_some_and(|one| one.eq_ignore_ascii_case(host));
+        let as_it_is = is_its_own || (is_here && server.as_bytes().get(1) == Some(&b':'));
+        let has_shares = !is_here && !is_share && is_near(host);
+        let shares = (0..parts.len()).filter(|_| has_shares).map(|i| format!(r"\\{host}\{}", parts[i..].join(r"\")));
         let mut guesses: Vec<PathBuf> = Vec::new();
         for guess in known.chain(as_it_is.then(|| server.into())).chain(shares) {
             let guess = PathBuf::from(guess);
@@ -194,7 +208,18 @@ pub fn address(service: Service, text: &str) -> Result<String, String> {
     if !["http", "https"].contains(&scheme.as_str()) || !is_address {
         return Err(wrong());
     }
-    Ok(format!("{scheme}://{rest}"))
+    // Names of computers are the same in any case; paths aren't.
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    Ok(format!("{scheme}://{}{path}", host.to_ascii_lowercase()))
+}
+
+/// Whether the computer is of a home or office network, as its name tells.
+fn is_near(host: &str) -> bool {
+    match host.parse::<Ipv4Addr>() {
+        Ok(ip) => ip.is_private() || ip.is_link_local(),
+        // An IPv6 address, in brackets, can't be in the path of a share.
+        Err(_) => !host.contains(['.', '[']) || [".local", ".lan", ".home", ".home.arpa", ".internal"].iter().any(|end| host.ends_with(end)),
+    }
 }
 
 /// The computer in an address.
@@ -211,7 +236,7 @@ mod tests {
     use super::*;
 
     fn folder(server: &str, here: Option<&str>) -> Folder {
-        Folder { server: server.into(), here: here.map(Into::into) }
+        Folder { here: here.map(Into::into), ..Folder::new(server) }
     }
 
     fn library(id: &str, folders: Vec<Folder>) -> Library {
@@ -224,10 +249,11 @@ mod tests {
 
     #[test]
     fn takes_addresses_as_people_write_them() {
-        for text in ["nas:8096", " http://nas:8096/ ", "http://nas:8096/web/#/home.html", "HTTP://nas:8096/web/index.html#!/home"] {
+        for text in ["nas:8096", "http://NAS:8096", " http://nas:8096/ ", "http://nas:8096/web/#/home.html", "HTTP://nas:8096/web/index.html#!/home"] {
             assert_eq!(address(Service::Jellyfin, text).as_deref(), Ok("http://nas:8096"), "{text}");
         }
         assert_eq!(address(Service::Navidrome, "https://nas/music/app/#/album").as_deref(), Ok("https://nas/music"));
+        assert_eq!(address(Service::Navidrome, "Nas/Music").as_deref(), Ok("http://nas/Music"));
         for text in ["", "http://", "ftp://nas", r"\\nas\films", "http://me:secret@nas", "my nas"] {
             assert!(address(Service::Jellyfin, text).is_err(), "{text}");
         }
@@ -251,9 +277,14 @@ mod tests {
         let guesses = |url: &str, server: &str| catalog(url, vec![]).guesses(server);
         let paths = |paths: &[&str]| paths.iter().map(PathBuf::from).collect::<Vec<_>>();
         assert_eq!(guesses("http://nas:8096", "/media/films/"), paths(&[r"\\nas\media\films", r"\\nas\films"]));
-        assert_eq!(guesses("https://[fe80::1]:8096", "/films"), paths(&[r"\\[fe80::1]\films"]));
+        assert_eq!(guesses("http://192.168.1.5:8096", "/films"), paths(&[r"\\192.168.1.5\films"]));
         assert_eq!(guesses("http://localhost:8096", r"D:\Films"), paths(&[r"D:\Films"]));
-        assert_eq!(guesses("http://nas:8096", r"\\store\films"), paths(&[r"\\store\films"]));
+        assert_eq!(guesses("http://nas:8096", r"\\NAS\films"), paths(&[r"\\NAS\films"]));
+        // Nothing is tried on a computer that only the service names, or on the internet.
+        assert!(guesses("http://nas:8096", r"\\store\films").is_empty());
+        for url in ["https://films.example.com", "http://8.8.8.8", "https://[fe80::1]:8096"] {
+            assert!(guesses(url, "/films").is_empty(), "{url}");
+        }
         assert!(guesses("http://localhost:8096", "/films").is_empty());
     }
 
@@ -261,13 +292,15 @@ mod tests {
     fn keeps_the_places_of_the_folders_it_still_has() {
         let (films, series) = (folder("/films", Some(r"\\nas\films")), folder("/series", Some(r"\\nas\series")));
         let mut catalog = catalog("http://nas", vec![library("a", vec![films.clone()]), library("b", vec![series])]);
-        assert!(!catalog.update(vec![library("a", vec![folder("/films", None)])]));
+        catalog.update(vec![library("a", vec![folder("/films", None)])]);
         assert_eq!(catalog.libraries, vec![library("a", vec![films.clone()])]);
+        assert!(catalog.wanted().is_empty());
 
-        assert!(catalog.update(vec![library("a", vec![folder("/films", None), folder("/new", None)])]));
-        catalog.place("a", "/new", r"\\nas\new".into());
-        catalog.place("a", "/gone", r"\\nas\gone".into());
-        assert_eq!(catalog.libraries, vec![library("a", vec![films, folder("/new", Some(r"\\nas\new"))])]);
+        catalog.update(vec![library("a", vec![folder("/films", None), folder("/new", None)])]);
+        assert_eq!(catalog.wanted(), [("a", "/new")]);
+        catalog.folder("a", "/new").unwrap().looked = true;
+        assert!(catalog.wanted().is_empty());
+        assert!(catalog.folder("a", "/gone").is_none());
     }
 
     #[test]

@@ -10,6 +10,8 @@ interface FormOptions {
   submit: [string, string]
   /** Does it; the dialog stays open when the answer is false. */
   run: () => Promise<boolean>
+  /** Runs when it closes. */
+  onHide?: () => void
 }
 
 /** A dialog with a form. It stays until what it does ends, so that it can say how that went. */
@@ -55,7 +57,7 @@ export class FormDialog {
     return find<HTMLInputElement>(this.element, selector)
   }
 
-  /** Opens it, unless it is still busy: then it says how that goes. */
+  /** Opens it. One that is busy is open already, and its fields are to be left alone. */
   show(focus: HTMLInputElement): void {
     this.error.hidden = true
     this.element.hidden = false
@@ -67,7 +69,9 @@ export class FormDialog {
   }
 
   hide(): void {
-    if (!this.busy) this.element.hidden = true
+    if (this.busy) return
+    this.element.hidden = true
+    this.options.onHide?.()
   }
 
   /** Runs a part of the form, such as choosing a folder, and shows why it failed. */

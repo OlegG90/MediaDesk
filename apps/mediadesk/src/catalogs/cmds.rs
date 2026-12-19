@@ -6,7 +6,7 @@ use crate::{network_cmds, CmdResult};
 use media_core::catalogs::{address, Catalog, Kind, LibraryRef, Service};
 use media_core::desk::Desk;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use tauri::{AppHandle, State};
 
 /// What the page shows.
@@ -53,7 +53,7 @@ pub(crate) async fn connect_catalog(
     super::connect(&desk, Login { service, url, user, secret }).await
 }
 
-/// Reads the catalog's libraries again. Returns whether there are new folders.
+/// Reads the catalog's libraries again. Returns whether there are folders to look for.
 #[tauri::command(async)]
 pub(crate) async fn refresh_catalog(desk: State<'_, Desk>, id: String) -> CmdResult<bool> {
     super::refresh(&desk, &id).await
@@ -79,7 +79,9 @@ pub(crate) async fn suggest_folder(
     library: String,
     server: String,
 ) -> CmdResult<Option<String>> {
-    let found = super::locate(&super::find(&desk, &id)?, &library, &server).await?;
+    let catalog = super::find(&desk, &id)?;
+    let session = super::open(super::login(&catalog)?).await?;
+    let found = super::locate(&session, &catalog, &library, &server, &mut HashSet::new()).await?;
     Ok(found.map(|(here, _)| here.to_string_lossy().into_owned()))
 }
 
@@ -99,12 +101,17 @@ pub(crate) async fn place_folder(
     if !network_cmds::open(&app, &here).await? {
         return Ok(false);
     }
-    let files = super::files(&catalog, &library, &server).await?;
-    if super::compare(&here, &files).await == Match::Other {
+    let session = super::open(super::login(&catalog)?).await?;
+    let files = super::files(&session, &library, &server).await?;
+    if super::compare(&here, &files).await? == Match::Other {
         let name = catalog.service.name();
         return Err(format!("It isn't the same folder: {name}'s files in {server} aren't in {}.", here.display()));
     }
-    super::change(&desk, &catalog, |catalog| catalog.place(&library, &server, here))?;
+    super::change(&desk, &catalog, |catalog| {
+        if let Some(folder) = catalog.folder(&library, &server) {
+            folder.here = Some(here);
+        }
+    })?;
     Ok(true)
 }
 

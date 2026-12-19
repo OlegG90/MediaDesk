@@ -101,10 +101,6 @@ pub enum State {
 }
 
 impl Status {
-    pub fn unknown() -> Self {
-        Self::default()
-    }
-
     pub fn available() -> Self {
         Self { state: State::Available, ..Self::default() }
     }

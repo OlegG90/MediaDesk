@@ -69,7 +69,9 @@ type News = { waiting: string } | { error: string }
 /** The page with the services that keep media in libraries, and where their folders are. */
 export class CatalogsPage {
   readonly element = el('section', 'page wide')
+  /** Why a change failed; it stays until the next one. */
   private readonly error = el('p', 'error')
+  private readonly loadError = el('p', 'error')
   private readonly list = el('div', 'catalogs')
   private readonly empty = el('p', 'muted', 'No catalogs yet.')
   private readonly mains = el('section')
@@ -79,12 +81,13 @@ export class CatalogsPage {
   private readonly news = new Map<string, News>()
 
   constructor() {
-    this.element.hidden = this.error.hidden = this.empty.hidden = true
+    this.element.hidden = this.error.hidden = this.loadError.hidden = this.empty.hidden = true
     const add = button('primary', ['Add catalog…'], () => this.connect.show())
     this.element.append(
       el('div', 'page-head', el('h1', '', 'Catalogs'), add),
       el('p', 'muted', 'Services that keep your media in libraries, and where those libraries are.'),
       this.error,
+      this.loadError,
       this.list,
       this.empty,
       this.mains,
@@ -102,7 +105,7 @@ export class CatalogsPage {
     this.element.hidden = false
     this.error.hidden = true
     void this.load().then(() => {
-      for (const { id } of this.shown.catalogs) if (!this.isWaiting(id)) void this.look(id)
+      for (const { id } of this.shown.catalogs) void this.look(id)
     })
   }
 
@@ -113,14 +116,17 @@ export class CatalogsPage {
   }
 
   private load(): Promise<void> {
-    return attempt(this.error, async () => {
+    return attempt(this.loadError, async () => {
       this.shown = await invoke<Catalogs>('catalogs')
+      // One may have been removed while it was read.
+      for (const id of this.news.keys()) if (!this.shown.catalogs.some((one) => one.id === id)) this.news.delete(id)
       await this.render()
     })
   }
 
-  /** Reads a catalog's libraries again, and looks for the folders that are new in them. */
+  /** Reads a catalog's libraries again, and looks for the folders it hasn’t looked for yet. */
   private async look(id: string, isNew = false): Promise<void> {
+    if (!isNew && this.isWaiting(id)) return
     try {
       if (!isNew) this.tell(id, { waiting: 'Connecting…' })
       if (isNew || (await invoke<boolean>('refresh_catalog', { id }))) {
@@ -162,9 +168,11 @@ export class CatalogsPage {
     const act = (label: string, run: () => void): HTMLButtonElement => {
       const control = button('', [label], run)
       control.dataset.id = `${label} ${id}`
-      control.disabled = waiting
       return control
     }
+    const refresh = act('Refresh', () => void this.look(id))
+    // Not `disabled`, which would take the keyboard's focus from it.
+    refresh.setAttribute('aria-disabled', String(waiting))
     const news = this.news.get(id)
     const state =
       news === undefined
@@ -174,7 +182,7 @@ export class CatalogsPage {
           : news.waiting
     const controls = [
       ...(news && 'error' in news ? [act(service === 'jellyfin' ? 'Change key…' : 'Sign in…', () => this.connect.show(catalog))] : []),
-      act('Refresh', () => void this.look(id)),
+      refresh,
       act('Remove', () => void this.remove(id)),
     ]
     const head = el(
@@ -198,7 +206,6 @@ export class CatalogsPage {
     })
     change.dataset.id = `place ${catalog.id} ${library.id} ${server}`
     change.setAttribute('aria-label', `${here ? 'Change' : 'Show'} where ${library.name} is`)
-    change.disabled = this.isWaiting(catalog.id)
     const title = library.name.toLowerCase() === label.toLowerCase() ? [] : [el('span', 'mark', label)]
     return el(
       'li',
@@ -231,15 +238,11 @@ export class CatalogsPage {
 
   private async choose(kind: Kind, library: LibraryRef): Promise<void> {
     await attempt(this.error, () => invoke('set_main_library', { kind, library }))
-    // A failure stays in sight, with the choice as it is.
-    if (this.error.hidden) await this.load()
-    else await this.render()
+    await this.load()
   }
 
   private async remove(id: string): Promise<void> {
     await attempt(this.error, () => invoke('remove_catalog', { id }))
-    if (!this.error.hidden) return
-    this.news.delete(id)
     await this.load()
   }
 }
@@ -268,6 +271,8 @@ class ConnectDialog {
     fields: CONNECT_FIELDS,
     submit: ['Connect', 'Connecting…'],
     run: () => this.run(),
+    // It isn't left lying in a field.
+    onHide: () => (this.secret.value = ''),
   })
   readonly element = this.dialog.element
   private readonly url = this.dialog.input('.url')
@@ -307,8 +312,6 @@ class ConnectDialog {
 
   hide(): void {
     this.dialog.hide()
-    // It isn't left lying in a field.
-    if (this.element.hidden) this.secret.value = ''
   }
 
   private choose(service: Service): void {
@@ -330,7 +333,6 @@ class ConnectDialog {
   private async run(): Promise<boolean> {
     const { service, url, user, secret } = this
     const id = await invoke<string>('connect_catalog', { service, url: url.value, user: user.value, secret: secret.value })
-    secret.value = ''
     this.onConnected(id)
     return true
   }
