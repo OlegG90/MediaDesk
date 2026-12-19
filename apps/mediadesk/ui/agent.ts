@@ -15,7 +15,7 @@ const TEMPLATE = `
   <p class="error" hidden></p>
   <div class="agent-notice" hidden>
     <p>The names of the files you select, with their folders inside the added ones, go to the provider of the model
-      chosen in Pi. Titles go to the databases in the settings. The files themselves stay here.</p>
+      chosen above. Titles go to the databases in the settings. The files themselves stay here.</p>
     <button type="button" class="accept primary">I understand</button>
   </div>
   <div class="agent-log" role="log"></div>
@@ -88,6 +88,8 @@ export class AgentPanel {
   /** Pi runs and can be asked. */
   private ready = false
   private busy = false
+  /** Pi is being given another model: nothing is sent until it is clear which one serves. */
+  private switching = false
   private accepted = false
   private canUndo = false
   /** The message being written. */
@@ -116,20 +118,7 @@ export class AgentPanel {
     this.onClick('.accept', () => this.accept())
     this.onClick('.propose', () => this.send('Propose names for the selected files.'))
     this.onClick('.stop', () => attempt(this.error, () => invoke('agent_abort')))
-    this.model.addEventListener('change', () => {
-      const { provider, id } = JSON.parse(this.model.value) as Model
-      void attempt(this.error, async () => {
-        try {
-          const chosen = this.model.value
-          await invoke('agent_set_model', { provider, id })
-          this.used = chosen
-        } catch (error) {
-          // The picker says which provider gets the names.
-          this.model.value = this.used
-          throw error
-        }
-      })
-    })
+    this.model.addEventListener('change', () => void this.switchModel())
     this.form.addEventListener('submit', (event) => {
       event.preventDefault()
       void this.send(this.text.value.trim())
@@ -247,6 +236,27 @@ export class AgentPanel {
     this.render()
   }
 
+  /** Gives Pi the model picked, and keeps it for the next starts. */
+  private async switchModel(): Promise<void> {
+    const { turn } = this
+    const picked = this.model.value
+    const model = JSON.parse(picked) as Pick<Model, 'provider' | 'id'>
+    this.switching = true
+    this.render()
+    await attempt(this.error, async () => {
+      try {
+        await invoke('agent_set_model', { model })
+        if (turn === this.turn) this.used = picked
+      } finally {
+        // The picker says which provider gets the names.
+        this.model.value = this.used
+        this.switching = false
+        this.render()
+      }
+      await invoke('keep_agent_model', { model })
+    })
+  }
+
   private showModels(models: Model[], current?: Model): void {
     const same = (a: Model): boolean => a.provider === current?.provider && a.id === current.id
     const option = (model: Model): HTMLOptionElement => {
@@ -267,7 +277,8 @@ export class AgentPanel {
 
   private render(): void {
     this.notice.hidden = this.accepted
-    const can = this.ready && this.accepted && !this.busy
+    const can = this.ready && this.accepted && !this.busy && !this.switching
+    this.model.disabled = !this.ready || this.switching
     find<HTMLButtonElement>(this.form, '.send').hidden = this.busy
     find<HTMLButtonElement>(this.form, '.send').disabled = !can
     find<HTMLButtonElement>(this.form, '.stop').hidden = !this.busy
@@ -278,7 +289,7 @@ export class AgentPanel {
   }
 
   private async send(message: string): Promise<void> {
-    if (!message || !this.ready || !this.accepted || this.busy) return
+    if (!message || !this.ready || !this.accepted || this.busy || this.switching) return
     const { chosen } = this
     this.busy = true
     // Before the answer, which may come first.

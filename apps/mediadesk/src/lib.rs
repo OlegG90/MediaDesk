@@ -101,6 +101,7 @@ pub fn run() {
             agent::cmds::agent_open,
             agent::cmds::agent_close,
             agent::cmds::agent_set_model,
+            agent::cmds::keep_agent_model,
             agent::cmds::agent_prompt,
             agent::cmds::agent_abort,
             agent::cmds::agent_new,
