@@ -17,6 +17,12 @@ impl Desk {
         Desk { store: Store::load(state.to_path_buf()), library: Library::load(store::cache_file(state)) }
     }
 
+    /// The path of the added folder `id`.
+    pub fn path_of(&self, id: &str) -> Result<PathBuf, String> {
+        let path = self.store.read(|s| s.sources.iter().find(|source| source.id == id).map(|source| source.path.clone()));
+        path.ok_or_else(|| "the folder is gone".into())
+    }
+
     /// Where the program is, as chosen in the settings or found.
     pub fn find(&self, program: &Program) -> Option<PathBuf> {
         let chosen = self.store.read(|s| s.programs.get(program.id).cloned());

@@ -11,7 +11,6 @@ import {
   placeOf,
   searchItems,
   sortItems,
-  sourceNames,
   valuesOf,
   type Item,
   type SortKey,
@@ -150,10 +149,10 @@ export class FileList {
   }
 
   /** Shows new data on the same page. */
-  update(items: Item[], sources: Source[]): void {
+  update(items: Item[], sources: Source[], names: Map<string, string>): void {
     this.items = this.sorted(items)
     this.sources = sources
-    this.names = sourceNames(sources)
+    this.names = names
     const before = this.source
     this.source = sources.find(({ id }) => id === before?.id)
     if (before && !this.source) this.options.onPlace()

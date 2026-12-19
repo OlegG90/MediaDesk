@@ -45,14 +45,14 @@ The look is WinUI 3. The navigation pane, whose width is changed by dragging its
 
 ## Media
 
-- **The page** starts with the added folders, local or network; they are added and removed here, and removing one leaves its files alone. A search here looks in all of them, by name, folder, and the title, artist and album in a sound file's tags.
+- **The page** starts with the added folders, local or network, but not those that Catalogs keeps out of it; they are added and removed here, and removing one leaves its files alone. A search here looks in all of them, by name, folder, and the title, artist and album in a sound file's tags.
 - **An open folder** shows its subfolders and files: rows or icons with the extension and codec; search, sort by name, folder, date or size, both ways, and a filter by folder, kind (video, audio, subtitles), format and video codec. Any other file is listed too; files that aren't media can be hidden.
 - **Open with**, as in Windows: the apps registered for the file's extension, the one last chosen first, and Windows' own dialog for another.
 - **Details** beside the list, with every place the file is in, and a **Tools** button with the tools ([tools.md](tools.md), none yet) and the custom actions. While a source is unavailable its files are dimmed and can't be opened.
   - Of a video, via `ffprobe`: the picture (codec with profile and level, resolution, frame rate, bit depth, HDR, bitrate), a line for each sound track and each subtitles (language, codec, channels, bitrate, marks such as Default and Forced), and the container. A track's size is the one the file states, or its bitrate times the length; without either it isn't shown.
   - Of a sound file, via `lofty`: its tags (title, artist, album, track), codec, rate, channels, bitrate and lyrics. A format that `lofty` can't read, such as WMA, is shown by `ffprobe` like a video's tracks.
 - **Edit tags**: the title, artist, album, track and lyrics are changed in the details and saved to the file. An emptied field is taken out of the file.
-- **Copy to** and **Delete**, in the menu of a file and of a folder, done by Windows as Explorer does: its progress, its questions about files that are there already, the Recycle Bin. Copy to offers the other added folders, where a subfolder can be picked, and any folder at all, for a copy within the same one too. A delete asks only where Windows asks: on a network folder, which has no Recycle Bin, Windows warns that it is for good. The folders are rescanned after either. Neither is offered while the folder is offline.
+- **Copy to** and **Delete**, in the menu of a file and of a folder, done by Windows as Explorer does: its progress, its questions about files that are there already, the Recycle Bin. Copy to offers the other added folders, also those kept out of Media, where a subfolder can be picked, and any folder at all, for a copy within the same one too. A delete asks only where Windows asks: on a network folder, which has no Recycle Bin, Windows warns that it is for good. The folders are rescanned after either. Neither is offered while the folder is offline.
 - The folders are rescanned at the start and when the window is back in front, at most once a minute.
 
 ### Rename
@@ -85,11 +85,16 @@ Kept in System > Actions: `{id, name, command, args}`, where `args` is one strin
 
 *(planned)* Several files at once, a confirmation before running, and the agent as one such backend.
 
-## Online catalogs *(planned)*
+## Catalogs
 
-The Catalogs page is there, empty.
+The network folders where media files are kept, by UNC path or on a mapped drive. They are the same folders as in Media: one added there is here too.
 
-- **Network folders** of media stores: added here with their sign-in, which Windows does and keeps, and shown in Media or used only for copies.
+- **Each folder** shows its name, path, whether it can be reached and how much room is left, a tick for **Show in Media**, and Remove, which leaves its files alone. One that isn't shown in Media is only tried, its files aren't listed, but files can be copied to it.
+- **Add network folder** takes an address such as `\\computer\folder`, a name of the user's own, and whether Media shows it. A folder that can't be opened isn't added.
+- **Sign in** is offered when the folder refuses who asks, and comes by itself while one is added. Windows shows its own dialog and keeps the password if the user lets it; Media Desk never gets it.
+
+### Online catalogs *(planned)*
+
 - Online catalogs, by default configured for **online access** (browse/stream without downloading locally).
 - **Jellyfin** (video) and **Navidrome** (music) — dedicated clients: browse libraries/catalogs, play; **cache the current media for offline** (not a full library sync).
 

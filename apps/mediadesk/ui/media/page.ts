@@ -37,7 +37,7 @@ export class MediaPage {
   private readonly rename = new RenameDialog(() => this.rescan())
   private readonly options: PageOptions
   private items: Item[] = []
-  /** The folders as last shown. */
+  /** The added folders, those kept out of Media too. */
   private folders: Source[] = []
   /** The key of a file to show as soon as the list has it. */
   private wanted: string | null = null
@@ -194,7 +194,7 @@ export class MediaPage {
       this.shown = now
       this.folders = sources
       this.items = buildItems(entries, sources)
-      this.list.update(this.items, sources)
+      this.list.update(this.items, sources.filter(({ hidden }) => !hidden), sourceNames(sources))
       this.options.onFolders(sources)
       this.details.update(this.items)
     }

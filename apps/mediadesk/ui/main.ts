@@ -5,6 +5,7 @@ import './agent.css'
 import { ActionSettings } from './actions'
 import { AgentPanel } from './agent'
 import { AgentSettings } from './agent-settings'
+import { Catalogs } from './catalogs'
 import { GeneralSettings } from './general'
 import { isOffline, kindOf, sourceNames } from './media/library'
 import { MediaPage } from './media/page'
@@ -27,7 +28,8 @@ const AGENT = 'agent'
 const byId = (id: string): HTMLElement => find(document, `#${id}`)
 
 const agent = new AgentPanel(() => media.rescan())
-/** Each added folder is an item under Media. */
+const catalogs = new Catalogs()
+/** Each folder in Media is an item under it. */
 const mediaGroup: NavGroup = { id: 'media', label: 'Media', icon: 'video', items: [], isPage: true }
 const folderItem = (source: Source): string => `media:${source.id}`
 const media = new MediaPage({
@@ -37,7 +39,8 @@ const media = new MediaPage({
   },
   onFolders: (sources) => {
     const names = sourceNames(sources)
-    mediaGroup.items = sources.map((source) => ({
+    catalogs.update(sources)
+    mediaGroup.items = sources.filter(({ hidden }) => !hidden).map((source) => ({
       id: folderItem(source),
       label: names.get(source.id) ?? source.path,
       icon: kindOf(source).icon,
@@ -62,7 +65,7 @@ const programs = new Programs(
 )
 const agentSettings = new AgentSettings(() => void agent.place().catch(console.error))
 const modules = new ModuleSettings()
-byId('content').prepend(programs.notice, media.element)
+byId('content').prepend(programs.notice, media.element, catalogs.element)
 
 const panels: Panel[] = [
   { id: 'general', label: 'General', icon: 'monitor', element: general.element, load: () => general.load() },
@@ -98,7 +101,8 @@ function show(page: string): void {
   const [place, sourceId] = page.split(':')
   if (place === 'media') media.show(sourceId)
   else media.hide()
-  byId('catalogs').hidden = page !== 'catalogs'
+  if (page === 'catalogs') catalogs.show()
+  else catalogs.hide()
   for (const [id, element] of pages) element.hidden = id !== page
   void panels.find(({ id }) => id === page)?.load().catch(console.error)
 }

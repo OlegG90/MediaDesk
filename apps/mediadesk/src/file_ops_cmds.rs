@@ -8,7 +8,7 @@ use media_core::scanner;
 use media_core::desk::Desk;
 use serde::Deserialize;
 use std::path::{Component, Path, PathBuf};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 /// A file or a folder of the library.
 #[derive(Deserialize)]
@@ -30,7 +30,7 @@ pub(crate) async fn copy_to(
     to: Option<String>,
 ) -> CmdResult<bool> {
     let paths = paths_of(&desk, &targets)?;
-    let start = to.map(|id| source_path(&desk, &id)).transpose()?;
+    let start = to.map(|id| desk.path_of(&id)).transpose()?;
     let Some(folder) = pick_folder(&app, start).await? else { return Ok(false) };
     run(&app, &desk, Operation::CopyTo(folder), paths).await
 }
@@ -49,7 +49,7 @@ pub(crate) async fn delete_files(
 
 /// Runs the operation off the UI thread, then looks at the folders again.
 async fn run(app: &AppHandle, desk: &Desk, operation: Operation, paths: Vec<PathBuf>) -> CmdResult<bool> {
-    let owner = app.get_webview_window(window::LABEL).and_then(|window| window.hwnd().ok()).map(|hwnd| hwnd.0 as isize);
+    let owner = window::handle(app);
     let done = tauri::async_runtime::spawn_blocking(move || {
         // An app closed meanwhile waits for the files.
         let _write = Write::start();
@@ -75,16 +75,10 @@ fn paths_of(desk: &Desk, targets: &[Target]) -> CmdResult<Vec<PathBuf>> {
             if folder.is_empty() || !inside.components().all(plain) {
                 return Err("not a folder of the library".into());
             }
-            Ok(source_path(desk, source_id)?.join(inside))
+            Ok(desk.path_of(source_id)?.join(inside))
         }
     };
     targets.iter().map(path).collect()
-}
-
-/// The path of the added folder `id`.
-fn source_path(desk: &Desk, id: &str) -> CmdResult<PathBuf> {
-    let path = desk.store.read(|s| s.sources.iter().find(|source| source.id == id).map(|source| source.path.clone()));
-    path.ok_or_else(|| "the folder is gone".into())
 }
 
 /// Asks for the folder to copy to, starting in `start`; `None` when the user cancels.

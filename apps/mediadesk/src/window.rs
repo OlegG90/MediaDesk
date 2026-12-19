@@ -23,6 +23,12 @@ pub(crate) fn open(app: &AppHandle) -> tauri::Result<()> {
         .map(|_| ())
 }
 
+/// The window's handle, for the dialogs Windows shows over it.
+pub(crate) fn handle(app: &AppHandle) -> Option<isize> {
+    let window = app.get_webview_window(LABEL)?;
+    window.hwnd().ok().map(|hwnd| hwnd.0 as isize)
+}
+
 /// Where the window is between a close and its end: its page may still save,
 /// or files are being written, for seconds after it went out of sight.
 enum Phase {

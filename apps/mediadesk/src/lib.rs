@@ -10,6 +10,8 @@ mod file_ops;
 mod file_ops_cmds;
 mod library_cmds;
 mod media;
+mod network;
+mod network_cmds;
 mod open_with;
 mod open_with_cmds;
 mod programs_cmds;
@@ -70,6 +72,10 @@ pub fn run() {
             library_cmds::remove_source,
             library_cmds::rescan,
             library_cmds::entries,
+            network_cmds::add_network_folder,
+            network_cmds::sign_in,
+            network_cmds::set_hidden,
+            network_cmds::free_space,
             asked::asked_file,
             actions_cmds::actions,
             actions_cmds::add_action,

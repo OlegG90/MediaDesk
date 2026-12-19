@@ -36,6 +36,7 @@ describe('sourceNames', () => {
     expect([...sourceNames([local, share]).values()]).toEqual(['Videos', 'Download'])
     expect([...sourceNames([local, source('s3', 'D:\\videos')]).values()]).toEqual(['C:\\Videos', 'D:\\videos'])
     expect([...sourceNames([source('s4', 'D:\\')]).values()]).toEqual(['D:'])
+    expect([...sourceNames([local, { ...share, name: 'Nas' }]).values()]).toEqual(['Videos', 'Nas'])
   })
 })
 

@@ -141,7 +141,7 @@ fn is_writable(dir: &Path, app: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::{Source, Status};
+    use crate::library::Source;
     use crate::settings::Settings;
 
     #[test]
@@ -153,7 +153,7 @@ mod tests {
             s.sources.push(Source {
                 id: "s1".into(),
                 path: "C:/Videos".into(),
-                status: Status::unknown(),
+                ..Source::default()
             })
         });
         store.save().unwrap();
