@@ -46,7 +46,7 @@ fn folder_at(address: &str) -> CmdResult<PathBuf> {
     let address = address.trim_end_matches('\\');
     // `Z:` alone would be the folder last used on that drive.
     let path = PathBuf::from(if address.ends_with(':') { format!(r"{address}\") } else { address.into() });
-    if !is_network(&path) {
+    if !path.is_absolute() || !is_network(&path) {
         return Err(r"A network folder has an address like \\computer\folder.".into());
     }
     Ok(path)
@@ -55,11 +55,15 @@ fn folder_at(address: &str) -> CmdResult<PathBuf> {
 /// Signs in to the folder `id`. Returns false when the user cancels.
 #[tauri::command(async)]
 pub(crate) async fn sign_in(app: AppHandle, desk: State<'_, Desk>, id: String) -> CmdResult<bool> {
-    if !ask_to_sign_in(&app, desk.path_of(&id)?).await? {
+    let path = desk.path_of(&id)?;
+    if !ask_to_sign_in(&app, path.clone()).await? {
         return Ok(false);
     }
     // Other folders of that computer may be open now too.
     scanner::rescan(&desk).await?;
+    if scanner::probe(path.clone()).await.sign_in {
+        return Err(format!("{} isn't open to that account.", path.display()));
+    }
     Ok(true)
 }
 
@@ -92,7 +96,7 @@ mod tests {
         for address in [r" \\nas\films\ ", "//nas/films"] {
             assert_eq!(folder_at(address), Ok(PathBuf::from(r"\\nas\films")));
         }
-        for address in ["", r"\\nas", r"C:\films", "films"] {
+        for address in ["", r"\\nas", r"C:\films", "Z:films", "films"] {
             assert!(folder_at(address).is_err(), "{address}");
         }
     }

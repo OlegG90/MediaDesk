@@ -57,9 +57,9 @@ pub async fn set_hidden(desk: &Desk, id: &str, hidden: bool) -> Result<Source, S
         Some(source.clone())
     });
     let source = source.ok_or("the folder is gone")?;
-    store.save()?;
     // Its files leave the list at once, or come with the scan.
     library.remove(id);
+    store.save()?;
     scan(desk, source).await
 }
 
@@ -250,12 +250,11 @@ fn record(Desk { store, library }: &Desk, scanned: &Source, status: Status, entr
     let is_same = |src: &Source| src.id == scanned.id && src.path == scanned.path && src.hidden == scanned.hidden;
     let before = store.update(|s| {
         let source = s.sources.iter_mut().find(|src| is_same(src))?;
+        // While the settings are held, so that the source isn't removed or hidden in between.
+        library.apply(&scanned.id, status.clone(), entries);
         Some(std::mem::replace(&mut source.status, status.clone()))
     });
-    let Some(before) = before else { return };
-    let changed = before != status;
-    library.apply(&scanned.id, status, entries);
-    if changed {
+    if before.is_some_and(|before| before != status) {
         library.notify();
     }
 }

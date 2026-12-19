@@ -7,7 +7,7 @@ import { AgentPanel } from './agent'
 import { AgentSettings } from './agent-settings'
 import { Catalogs } from './catalogs'
 import { GeneralSettings } from './general'
-import { isOffline, kindOf, sourceNames } from './media/library'
+import { isOffline, kindOf } from './media/library'
 import { MediaPage } from './media/page'
 import { ModuleSettings } from './modules'
 import { NameSettings } from './names'
@@ -37,9 +37,8 @@ const media = new MediaPage({
   onPlace: (source) => {
     if (!media.element.hidden) pane.select(source ? folderItem(source) : 'media')
   },
-  onFolders: (sources) => {
-    const names = sourceNames(sources)
-    catalogs.update(sources)
+  onFolders: (sources, names) => {
+    catalogs.update(sources, names)
     mediaGroup.items = sources.filter(({ hidden }) => !hidden).map((source) => ({
       id: folderItem(source),
       label: names.get(source.id) ?? source.path,

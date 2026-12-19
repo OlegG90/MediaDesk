@@ -60,8 +60,7 @@ export function sourceNames(sources: Source[]): Map<string, string> {
 }
 
 /** The entries as items; those of an unknown source are left out. */
-export function buildItems(entries: Entry[], sources: Source[]): Item[] {
-  const names = sourceNames(sources)
+export function buildItems(entries: Entry[], sources: Source[], names = sourceNames(sources)): Item[] {
   const byId = new Map(sources.map((source) => [source.id, source]))
   const items: Item[] = []
   const alike = new Map<string, Item[]>()

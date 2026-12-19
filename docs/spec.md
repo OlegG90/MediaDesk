@@ -89,7 +89,7 @@ Kept in System > Actions: `{id, name, command, args}`, where `args` is one strin
 
 The network folders where media files are kept, by UNC path or on a mapped drive. They are the same folders as in Media: one added there is here too.
 
-- **Each folder** shows its name, path, whether it can be reached and how much room is left, a tick for **Show in Media**, and Remove, which leaves its files alone. One that isn't shown in Media is only tried, its files aren't listed, but files can be copied to it.
+- **Each folder** shows its name, path, whether it can be reached and how much room is left, a tick for **Show in Media**, and Remove, which leaves its files alone. One that isn't shown in Media is only tried, its files aren't listed, but files can be copied to it. Adding such a folder in Media shows it there again.
 - **Add network folder** takes an address such as `\\computer\folder`, a name of the user's own, and whether Media shows it. A folder that can't be opened isn't added.
 - **Sign in** is offered when the folder refuses who asks, and comes by itself while one is added. Windows shows its own dialog and keeps the password if the user lets it; Media Desk never gets it.
 

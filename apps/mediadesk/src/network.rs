@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, Prefix};
 use windows::core::{HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{ERROR_CANCELLED, ERROR_SUCCESS, HWND, WIN32_ERROR};
+use windows::Win32::Foundation::{ERROR_CANCELLED, ERROR_CONNECTION_UNAVAIL, ERROR_SUCCESS, HWND, WIN32_ERROR};
 use windows::Win32::NetworkManagement::WNet::{
     WNetAddConnection3W, WNetGetConnectionW, CONNECT_INTERACTIVE, CONNECT_PROMPT, NETRESOURCEW, RESOURCETYPE_DISK,
 };
@@ -47,15 +47,18 @@ fn mapped_to(letter: u8) -> Option<String> {
     // SAFETY: `length` is the buffer's own.
     let answer: WIN32_ERROR = unsafe { WNetGetConnectionW(&drive, Some(PWSTR(buffer.as_mut_ptr())), &mut length) };
     let end = buffer.iter().position(|unit| *unit == 0)?;
-    (answer == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&buffer[..end]))
+    // A drive Windows remembers may not be connected yet.
+    [ERROR_SUCCESS, ERROR_CONNECTION_UNAVAIL].contains(&answer).then(|| String::from_utf16_lossy(&buffer[..end]))
 }
 
 /// How many bytes the user can still put into the folder. Blocks while its
 /// computer doesn't answer.
 pub(crate) fn free_space(path: &Path) -> Option<u64> {
     let mut free = 0;
+    // A network folder's name has to end in a backslash here.
+    let path = path.join("");
     // SAFETY: the name and `free` outlive the call.
-    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(path), Some(&mut free), None, None) }.ok().map(|()| free)
+    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(path.as_path()), Some(&mut free), None, None) }.ok().map(|()| free)
 }
 
 #[cfg(test)]

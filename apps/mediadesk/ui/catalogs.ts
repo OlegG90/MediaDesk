@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
-import { isOffline, lastPart, sourceNames } from './media/library'
-import { attempt, button, el, find, redraw } from './shared/dom'
+import { isOffline, lastPart } from './media/library'
+import { attempt, button, el, find, redraw, whenReleased } from './shared/dom'
 import { formatSize } from './shared/format'
 import { icon } from './shared/icons'
 import type { Source } from './shared/types'
@@ -31,7 +31,9 @@ export class Catalogs {
   private readonly dialog = new AddDialog()
   private folders: Source[] = []
   private names = new Map<string, string>()
-  /** The room left in each folder, in bytes, as last heard. */
+  /** The folders and names as last given. */
+  private given = ''
+  /** The room left in each folder, in bytes, as last heard, by its path. */
   private readonly space = new Map<string, number>()
   /** The folders being signed in to, shown or hidden: their controls wait. */
   private readonly busy = new Set<string>()
@@ -56,7 +58,8 @@ export class Catalogs {
 
   show(): void {
     this.element.hidden = false
-    this.render()
+    this.error.hidden = true
+    void this.render()
     this.measure()
   }
 
@@ -66,26 +69,32 @@ export class Catalogs {
   }
 
   /** Takes the added folders, of which the network ones are shown. */
-  update(sources: Source[]): void {
-    this.names = sourceNames(sources)
-    this.folders = sources.filter(({ network }) => network)
-    this.render()
+  update(sources: Source[], names: Map<string, string>): void {
+    const folders = sources.filter(({ network }) => network)
+    const given = JSON.stringify([folders, [...names]])
+    // Only their files changed.
+    if (given === this.given) return
+    this.given = given
+    this.folders = folders
+    this.names = names
+    void this.render()
     if (!this.element.hidden) this.measure()
   }
 
   /** Asks how much room there is in the folders within reach. */
   private measure(): void {
-    for (const { id, status } of this.folders) {
+    for (const { id, path, status } of this.folders) {
       if (status.state !== 'available') continue
       invoke<number | null>('free_space', { id }).then((free) => {
-        if (free === null) this.space.delete(id)
-        else this.space.set(id, free)
-        this.render()
+        if (free === null) this.space.delete(path)
+        else this.space.set(path, free)
+        void this.render()
       }, console.error)
     }
   }
 
-  private render(): void {
+  private async render(): Promise<void> {
+    await whenReleased()
     redraw(this.rows, this.folders.map((folder) => this.row(folder)), (element) => element.dataset.id)
     this.empty.hidden = this.folders.length > 0
   }
@@ -97,7 +106,7 @@ export class Catalogs {
     tick.type = 'checkbox'
     tick.checked = !hidden
     tick.dataset.id = `show ${id}`
-    tick.addEventListener('change', () => void this.change(id, () => invoke('set_hidden', { id, hidden: !tick.checked })))
+    tick.addEventListener('change', () => void this.setHidden(folder, !tick.checked))
     const signIn = button('primary', ['Sign in…'], () => void this.change(id, () => invoke('sign_in', { id })))
     signIn.dataset.id = `sign in ${id}`
     const remove = button('', ['Remove'], () => void this.change(id, () => invoke('remove_source', { id })))
@@ -115,21 +124,41 @@ export class Catalogs {
     return el('li', 'card catalog', icon('network'), text, ...(status.signIn ? [signIn] : []), remove)
   }
 
-  private stateOf({ id, status }: Source): string {
+  private stateOf({ path, status }: Source): string {
     if (status.signIn) return 'Needs a name and password'
     if (status.state === 'unavailable') return `Offline: ${status.reason ?? 'it does not answer'}`
     if (status.state === 'unknown') return 'Looking…'
-    const free = this.space.get(id)
+    const free = this.space.get(path)
     return free === undefined ? 'Available' : `Available · ${formatSize(free)} free`
+  }
+
+  private setHidden(folder: Source, hidden: boolean): Promise<void> {
+    const before = folder.hidden
+    // The tick stays as it was set until the folders are read again.
+    folder.hidden = hidden
+    return this.change(folder.id, async () => {
+      try {
+        await invoke('set_hidden', { id: folder.id, hidden })
+      } catch (error) {
+        folder.hidden = before
+        throw error
+      }
+    })
   }
 
   /** Runs a change of one folder, whose controls wait for it. */
   private async change(id: string, run: () => Promise<unknown>): Promise<void> {
+    const { activeElement } = document
+    const control = activeElement instanceof HTMLElement ? activeElement.dataset.id : undefined
     this.busy.add(id)
-    this.render()
+    await this.render()
     await attempt(this.error, run)
     this.busy.delete(id)
-    this.render()
+    await this.render()
+    // A control that is off loses the focus.
+    if (!control || document.activeElement !== document.body) return
+    const again = [...this.rows.querySelectorAll<HTMLElement>('[data-id]')].find(({ dataset }) => dataset.id === control)
+    again?.focus({ preventScroll: true })
   }
 }
 

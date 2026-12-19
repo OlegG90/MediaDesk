@@ -25,8 +25,8 @@ interface PageOptions {
   ask: (what: string, entries: Entry[]) => void
   /** Hears which added folder is open, if one is. */
   onPlace: (source?: Source) => void
-  /** Hears of the added folders when they change. */
-  onFolders: (sources: Source[]) => void
+  /** Hears of the added folders, with their names, also of those kept out of Media. */
+  onFolders: (sources: Source[], names: Map<string, string>) => void
 }
 
 /** The page with the media files: the list, and the details of one beside it. */
@@ -193,9 +193,11 @@ export class MediaPage {
     if (now !== this.shown) {
       this.shown = now
       this.folders = sources
-      this.items = buildItems(entries, sources)
-      this.list.update(this.items, sources.filter(({ hidden }) => !hidden), sourceNames(sources))
-      this.options.onFolders(sources)
+      const names = sourceNames(sources)
+      const inMedia = sources.filter(({ hidden }) => !hidden)
+      this.items = buildItems(entries, inMedia, names)
+      this.list.update(this.items, inMedia, names)
+      this.options.onFolders(sources, names)
       this.details.update(this.items)
     }
     const item = this.items.find(({ entry }) => entry.key === this.wanted)

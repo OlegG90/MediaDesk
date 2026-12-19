@@ -122,7 +122,8 @@ impl Status {
             return Self { sign_in: true, ..Self::unavailable("it needs a name and password") };
         }
         Self::unavailable(match error.kind() {
-            io::ErrorKind::NotFound => "the folder does not exist or its computer is off".into(),
+            io::ErrorKind::NotFound if is_network(root) => "the folder does not exist or its computer is off".into(),
+            io::ErrorKind::NotFound => "the folder does not exist".into(),
             io::ErrorKind::NotADirectory => "the path is not a folder".into(),
             _ => error.to_string(),
         })
@@ -132,7 +133,7 @@ impl Status {
 /// What Windows answers when a network folder doesn't accept who asks: access
 /// denied, a wrong password or name, guests not let in, an account that can't
 /// sign in there, and a password that ran out.
-const SIGN_IN_ERRORS: [i32; 10] = [5, 86, 1272, 1326, 1327, 1330, 1331, 1385, 1907, 2202];
+const SIGN_IN_ERRORS: &[i32] = &[5, 86, 1272, 1326, 1327, 1330, 1331, 1385, 1907, 2202];
 
 /// One file a scan found. `key` is the opaque id the window uses to refer to the
 /// file; the backend resolves it back to `path`, which never leaves the core.
@@ -230,19 +231,14 @@ pub fn scan_source(source: &Source) -> (Status, Vec<Entry>) {
     if source.hidden {
         return (Status::available(), Vec::new());
     }
-    match scan_dir(source) {
-        Ok(mut entries) => {
+    let mut entries = Vec::new();
+    match walk(&source.path, source, &mut entries) {
+        Ok(()) => {
             entries.sort_by_key(|e| e.name.to_lowercase());
             (Status::available(), entries)
         }
         Err(reason) => (Status::unavailable(reason), Vec::new()),
     }
-}
-
-fn scan_dir(source: &Source) -> Result<Vec<Entry>, String> {
-    let mut entries = Vec::new();
-    walk(&source.path, source, &mut entries)?;
-    Ok(entries)
 }
 
 fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String> {
