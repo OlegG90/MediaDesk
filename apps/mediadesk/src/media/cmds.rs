@@ -88,7 +88,7 @@ impl Group {
     fn of(entry: &Entry) -> Self {
         if entry.kind == FileKind::Audio {
             Group::Audio
-        } else if names::is_episode(&entry.name, &entry.folder) {
+        } else if names::is_episode(&entry.name) {
             Group::Episode
         } else {
             Group::Film
@@ -109,7 +109,7 @@ pub(crate) struct Shown {
 /// The renames the templates make for the files: films and episodes by what
 /// their names say, sound files by their tags. A `title` or `year` given here
 /// goes to all the videos in place of their own, and `templates` are used in
-/// place of those in the settings.
+/// place of those in the settings, except the empty ones.
 #[tauri::command(async)]
 pub(crate) async fn rename_preview(
     desk: State<'_, Desk>,
@@ -119,7 +119,11 @@ pub(crate) async fn rename_preview(
     year: Option<String>,
     templates: Option<NameTemplates>,
 ) -> CmdResult<Shown> {
-    let templates = templates.map_or_else(|| Ok(desk.store.read(Settings::templates)), usable)?;
+    let usual = desk.store.read(Settings::templates);
+    let templates = match templates {
+        Some(templates) => usable(templates, usual)?,
+        None => usual,
+    };
     let given = Given { title, year };
     let entries = desk.library.within_reach(&keys);
     if entries.is_empty() {
@@ -177,24 +181,31 @@ pub(crate) fn name_templates(desk: State<Desk>) -> NameTemplates {
 /// Changes the templates; an empty one goes back to the usual.
 #[tauri::command(async)]
 pub(crate) fn set_name_templates(desk: State<Desk>, templates: NameTemplates) -> CmdResult<NameTemplates> {
-    let templates = usable(templates)?;
+    let templates = usable(templates, NameTemplates::default())?;
     desk.store.change(|s| s.name_templates = Some(templates.clone()))?;
     Ok(templates)
 }
 
-/// The templates with the usual ones for the empty, if all of them can be used.
-fn usable(templates: NameTemplates) -> CmdResult<NameTemplates> {
-    let templates = filled(templates);
-    let NameTemplates { film, episode, audio } = &templates;
-    for (template, sample) in [(film, names::sample(film, false)), (episode, names::sample(episode, true)), (audio, names::track_sample(audio))] {
+/// The templates with the `usual` ones for the empty, if all of them can be used.
+fn usable(templates: NameTemplates, usual: NameTemplates) -> CmdResult<NameTemplates> {
+    let templates = filled(templates, usual);
+    for (_, template, sample) in samples(&templates) {
         sample.map_err(|why| format!("{template}: {why}"))?;
     }
     Ok(templates)
 }
 
-/// The templates with the usual ones for the empty.
-fn filled(templates: NameTemplates) -> NameTemplates {
-    let usual = NameTemplates::default();
+/// Each group's template, with a made-up file's name by it or why it can't be used.
+fn samples(NameTemplates { film, episode, audio }: &NameTemplates) -> [(&'static str, &str, CmdResult<String>); 3] {
+    [
+        ("film", film, names::sample(film, false)),
+        ("episode", episode, names::sample(episode, true)),
+        ("audio", audio, names::track_sample(audio)),
+    ]
+}
+
+/// The templates with the `usual` ones for the empty.
+fn filled(templates: NameTemplates, usual: NameTemplates) -> NameTemplates {
     let or = |template: String, usual: String| if template.trim().is_empty() { usual } else { template.trim().into() };
     NameTemplates {
         film: or(templates.film, usual.film),
@@ -214,7 +225,6 @@ pub(crate) enum Sample {
 /// What the templates make of a made-up film, episode and sound file.
 #[tauri::command]
 pub(crate) fn sample_names(templates: NameTemplates) -> BTreeMap<&'static str, Sample> {
-    let NameTemplates { film, episode, audio } = filled(templates);
-    let samples = [("film", names::sample(&film, false)), ("episode", names::sample(&episode, true)), ("audio", names::track_sample(&audio))];
-    samples.into_iter().map(|(group, sample)| (group, sample.map_or_else(Sample::Problem, Sample::Name))).collect()
+    let templates = filled(templates, NameTemplates::default());
+    samples(&templates).into_iter().map(|(group, _, sample)| (group, sample.map_or_else(Sample::Problem, Sample::Name))).collect()
 }

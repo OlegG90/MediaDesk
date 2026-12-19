@@ -58,11 +58,9 @@ fn extension(name: &str) -> &str {
     &name[stem(name).len()..]
 }
 
-/// Whether the files' names say they are episodes.
-pub fn is_episode(name: &str, folder: &str) -> bool {
-    let mut facts = read(stem(name));
-    fill_from_folders(&mut facts, folder);
-    facts.episode.is_some()
+/// Whether the file's name says it is an episode.
+pub fn is_episode(name: &str) -> bool {
+    read(stem(name)).episode.is_some()
 }
 
 /// The name the template gives a made-up film or episode, or why it can't be
@@ -414,7 +412,7 @@ mod tests {
         let usual = NameTemplates::default();
         assert_eq!(sample(&usual.film, false).as_deref(), Ok("Sintel.(2010).mkv"));
         assert_eq!(sample(&usual.episode, true).as_deref(), Ok("Caminandes.S01E03.[Llamigos].mp4"));
-        assert!(is_episode("S01E02.mkv", "Show") && !is_episode("Sintel.2010.mkv", ""));
+        assert!(is_episode("S01E02.mkv") && !is_episode("Sintel.2010.mkv"));
         for (template, episode) in [("{y}", false), ("{n}.{x}", false), ("{n}.{s00e00}", false), ("{n}.{t}", true), ("{n}/{s00e00}", true)] {
             assert!(sample(template, episode).is_err(), "{template}");
         }

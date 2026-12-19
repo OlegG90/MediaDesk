@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { GROUPS, type NameTemplates } from './media/templates'
+import { GROUPS, type NameTemplates, typedIn } from './media/templates'
 import { attempt, el } from './shared/dom'
 
 type Samples = Record<keyof NameTemplates, { name: string } | { problem: string }>
@@ -28,7 +28,7 @@ export class NameSettings {
     form.autocomplete = 'off'
     form.addEventListener('submit', (event) => {
       event.preventDefault()
-      const templates = this.typed
+      const templates = typedIn(this.inputs)
       void attempt(this.error, async () => this.fill(await invoke<NameTemplates>('set_name_templates', { templates })))
     })
     const note = 'Rename uses the template for the kind of file. An empty field goes back to the usual one.'
@@ -45,14 +45,10 @@ export class NameSettings {
     void this.showSamples().catch(console.error)
   }
 
-  private get typed(): NameTemplates {
-    return Object.fromEntries([...this.inputs].map(([key, input]) => [key, input.value])) as unknown as NameTemplates
-  }
-
   /** Shows a made-up file's name by each template, or why it can't be used. */
   private async showSamples(): Promise<void> {
     const turn = ++this.turn
-    const samples = await invoke<Samples>('sample_names', { templates: this.typed })
+    const samples = await invoke<Samples>('sample_names', { templates: typedIn(this.inputs) })
     if (turn !== this.turn) return
     for (const [key, element] of this.samples) {
       const sample = samples[key]

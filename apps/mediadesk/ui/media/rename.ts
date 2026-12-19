@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { ChangeList, files } from '../shared/changes'
 import { attempt, el, find } from '../shared/dom'
 import type { Entry, Outcome, Preview } from '../shared/types'
-import { GROUPS, type NameTemplates } from './templates'
+import { GROUPS, type NameTemplates, typedIn } from './templates'
 
 /** A preview with the groups of files in it, and the templates they were named by. */
 interface Shown extends Preview {
@@ -140,8 +140,7 @@ export class RenameDialog {
   private async load(): Promise<void> {
     this.drop()
     const { turn, keys } = this
-    const typed = [...this.templates].map(([key, input]) => [key, input.value])
-    const templates = this.filled ? Object.fromEntries(typed) : null
+    const templates = this.filled ? typedIn(this.templates) : null
     const args = { keys, title: this.title.value.trim() || null, year: this.year.value.trim() || null, templates }
     await attempt(this.error, async () => {
       try {
@@ -154,7 +153,10 @@ export class RenameDialog {
         this.renderButton()
       } catch (error) {
         // An old question's trouble is of no interest.
-        if (turn === this.turn) throw error
+        if (turn !== this.turn) return
+        this.summary.textContent = ''
+        this.list.showNone()
+        throw error
       }
     })
   }
@@ -164,6 +166,8 @@ export class RenameDialog {
     this.filled = true
     for (const [key, input] of this.templates) {
       input.value = templates[key]
+      // An empty field stands for the one in the settings.
+      input.placeholder = templates[key]
       input.parentElement!.hidden = !groups.includes(key)
     }
   }

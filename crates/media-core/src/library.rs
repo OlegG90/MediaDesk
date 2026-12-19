@@ -138,14 +138,14 @@ pub struct Content {
 
 /// What was read from a file; it holds while the file's size and time do.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CodecRecord {
+pub struct ContentRecord {
     size: u64,
     mtime: u64,
     #[serde(flatten)]
     content: Content,
 }
 
-impl CodecRecord {
+impl ContentRecord {
     fn fits(&self, entry: &Entry) -> bool {
         self.size == entry.size && self.mtime == entry.mtime
     }
@@ -305,9 +305,9 @@ pub struct Cache {
     version: u32,
     pub statuses: BTreeMap<String, Status>,
     pub entries: BTreeMap<String, Vec<Entry>>,
-    /// Codecs by entry key.
+    /// What was read from the files, by entry key; first it was codecs alone.
     #[serde(default)]
-    pub(crate) codecs: BTreeMap<String, CodecRecord>,
+    pub(crate) codecs: BTreeMap<String, ContentRecord>,
 }
 
 const CACHE_VERSION: u32 = 2;
@@ -377,24 +377,24 @@ impl Cache {
 
     /// The entry's codec, when it is known and there is one.
     pub(crate) fn codec(&self, entry: &Entry) -> Option<String> {
-        self.codec_record(entry)?.content.codec.clone()
+        self.content_record(entry)?.content.codec.clone()
     }
 
     /// What was read from the entry's file, if that was since the file last changed.
-    fn codec_record(&self, entry: &Entry) -> Option<&CodecRecord> {
+    fn content_record(&self, entry: &Entry) -> Option<&ContentRecord> {
         self.codecs.get(&entry.key).filter(|record| record.fits(entry))
     }
 
     /// Whether the file was read; a cache from before the tags' words lacks them.
     fn is_read(&self, entry: &Entry) -> bool {
-        self.codec_record(entry).is_some_and(|record| record.content.words.is_some() || !media::has_tags(&entry.name))
+        self.content_record(entry).is_some_and(|record| record.content.words.is_some() || !media::has_tags(&entry.name))
     }
 
     /// Records what was read, unless the file is gone or changed since it was read.
     fn set_content(&mut self, entry: &Entry, content: Content) -> bool {
         let current = self.entries.get(&entry.source_id).is_some_and(|entries| entries.contains(entry));
         if current {
-            self.codecs.insert(entry.key.clone(), CodecRecord { size: entry.size, mtime: entry.mtime, content });
+            self.codecs.insert(entry.key.clone(), ContentRecord { size: entry.size, mtime: entry.mtime, content });
         }
         current
     }
@@ -502,7 +502,7 @@ impl Library {
     /// The files as the window sees them.
     pub fn entries(&self) -> Vec<EntryInfo> {
         self.collect(|cache, entry| {
-            Some(entry.info(cache.codec_record(entry).map(|record| record.content.clone()).unwrap_or_default()))
+            Some(entry.info(cache.content_record(entry).map(|record| record.content.clone()).unwrap_or_default()))
         })
     }
 

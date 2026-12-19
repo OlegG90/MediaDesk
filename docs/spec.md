@@ -26,7 +26,7 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 - **Virtual library**: a list of **sources** — local and network (UNC) folders. One mechanism for both.
   - **Scanner** — background threads only, with timeouts; never blocks the UI.
-  - **Index cache** (`mediadesk-cache/library.json`): file → `{key, path, folder, name, size, mtime, sourceId, kind}`, and the codecs. A rescan walks the whole folder but opens only new and changed files.
+  - **Index cache** (`mediadesk-cache/library.json`): file → `{key, path, folder, name, size, mtime, sourceId, kind}`, and what was read from the files: codecs, and the words of the tags. A rescan walks the whole folder but opens only new and changed files.
   - **Source status**: `available` / `unavailable` with a reason. An unreachable network folder keeps its last cache, shows with a mark, and rescans with backoff. Network folders use polling, not `FileSystemWatcher` (unreliable on SMB).
   - **File identity** — each file gets an opaque `key` (`sourceId:relativePath`); the backend resolves keys back to paths, which never leave the core. Content identity (a fingerprint that survives rename/move) arrives with sync.
   - **Codecs and tags** — a background task reads each file's codec, and the words of a sound file's tags for the search, once and keeps them in the index cache until the file's size or time changes. Files in an unavailable source wait until it is back.
@@ -65,7 +65,7 @@ By template, of a file or of all the videos and sound files in a folder, from th
 | Episodes | `{n}.{s00e00}.[{t}]` | the same, `{s00e00}` episode number, `{t}` episode name |
 | Audio | `{artist} - {title}` | `{artist}`, `{title}`, `{album}`, `{track}` from the tags |
 
-- The dialog has a field with the template of each group among the files. What is typed there holds for this rename only; a template for good is changed in System > File names, which shows a made-up file's name by each.
+- The dialog has a field with the template of each group among the files. What is typed there holds for this rename only, and an empty field stands for the template in the settings; a template for good is changed in System > File names, which shows a made-up file's name by each.
 - A video's title, year, episode number and episode name come from its present name, and what it lacks from its folders; a title or year typed in the dialog goes to all the videos. Nothing is looked up online.
 - A preview lists old → new with a tick for each, and what can't be named and why, such as a missing tag. Only the ticked ones are renamed.
 - A file is never written over: a name that is taken, or that two files would get, can't be ticked, and one taken in the meantime is left alone and reported. So is a file that changed since the preview.
