@@ -32,8 +32,13 @@ export class ChangeList {
 
   /** Empties the list and forgets what was unticked. */
   clear(): void {
-    this.changes = []
     this.unticked.clear()
+    this.showNone()
+  }
+
+  /** Empties the list. */
+  showNone(): void {
+    this.changes = []
     this.element.replaceChildren()
   }
 

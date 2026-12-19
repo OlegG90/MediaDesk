@@ -1,5 +1,6 @@
 //! Sound files through lofty: tags, tag editing and the codec.
 
+use media_core::library::Content;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -46,7 +47,7 @@ pub fn probe(path: &Path) -> Result<AudioInfo, String> {
         album: tag.and_then(|t| t.album().map(|s| s.into_owned())),
         track: tag.and_then(|t| t.track()),
         lyrics: tag.and_then(|t| t.get_string(ItemKey::Lyrics).map(|s| s.to_owned())),
-        codec: codec_of(path, tagged.file_type()),
+        codec: codec_of(path, tagged.file_type())?,
         duration_secs: Some(properties.duration().as_secs_f64()),
         sample_rate: properties.sample_rate(),
         channels: properties.channels(),
@@ -54,30 +55,53 @@ pub fn probe(path: &Path) -> Result<AudioInfo, String> {
     })
 }
 
-/// The file's codec, from its header alone.
-pub fn read_codec(path: &Path) -> Result<Option<String>, String> {
-    match lofty::probe::Probe::open(path).and_then(|probe| probe.guess_file_type().map_err(Into::into)) {
-        Ok(probe) => Ok(probe.file_type().and_then(|file_type| codec_of(path, file_type))),
-        // A file that opens but makes no sense to lofty won't until it changes.
-        Err(_) => std::fs::File::open(path).map(|_| None).map_err(|e| e.to_string()),
-    }
+/// The file's codec, and the title, artist and album in its tags.
+pub fn read_content(path: &Path) -> Result<Content, String> {
+    use lofty::config::ParseOptions;
+    use lofty::prelude::*;
+
+    // A file that opens but makes no sense to lofty won't until it changes.
+    std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let probe = lofty::probe::Probe::open(path).and_then(|probe| probe.guess_file_type().map_err(Into::into));
+    let Some(probe) = understood(probe)? else {
+        return Ok(Content { codec: None, words: Some(String::new()) });
+    };
+    let codec = probe.file_type().map(|file_type| codec_of(path, file_type)).transpose()?.flatten();
+    let tagged = understood(probe.options(ParseOptions::new().read_properties(false).read_cover_art(false)).read())?;
+    let tag = tagged.as_ref().and_then(|tagged| tagged.primary_tag().or(tagged.first_tag()));
+    let words = tag.map(|tag| [tag.title(), tag.artist(), tag.album()].into_iter().flatten().collect::<Vec<_>>().join(" "));
+    Ok(Content { codec, words: Some(words.unwrap_or_default()) })
+}
+
+/// `None` for a file that makes no sense to lofty. One that couldn't be read, as
+/// when its share went away, is an error: it is worth another try.
+fn understood<T>(result: Result<T, lofty::error::FileParseError>) -> Result<Option<T>, String> {
+    use std::error::Error;
+
+    result.map(Some).or_else(|error| {
+        // Only the system's own errors have a number, not those lofty makes.
+        let causes = std::iter::successors(error.source(), |&error| error.source());
+        let system = causes.filter_map(|error| error.downcast_ref::<std::io::Error>()).find(|io| io.raw_os_error().is_some());
+        system.map_or(Ok(None), |io| Err(io.to_string()))
+    })
 }
 
 /// The codec of a file of the given type; an MP4 container can hold several.
-fn codec_of(path: &Path, file_type: lofty::file::FileType) -> Option<String> {
+fn codec_of(path: &Path, file_type: lofty::file::FileType) -> Result<Option<String>, String> {
     use lofty::file::{AudioFile, FileType};
 
-    match file_type {
+    Ok(match file_type {
         FileType::Mpeg => Some("MP3".into()),
         FileType::Aac => Some("AAC".into()),
         FileType::Flac => Some("FLAC".into()),
         FileType::Mp4 => {
-            let mut file = std::fs::File::open(path).ok()?;
-            let mp4 = lofty::mp4::Mp4File::read_from(&mut file, lofty::config::ParseOptions::new()).ok()?;
-            mp4.properties().codec().map(|codec| format!("{codec:?}"))
+            let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+            let options = lofty::config::ParseOptions::new().read_cover_art(false);
+            let mp4 = understood(lofty::mp4::Mp4File::read_from(&mut file, options))?;
+            mp4.and_then(|mp4| mp4.properties().codec().map(|codec| format!("{codec:?}")))
         }
         other => Some(format!("{other:?}")),
-    }
+    })
 }
 
 /// Writes the given fields to every tag the file has, so that no player shows
@@ -171,6 +195,7 @@ mod tests {
         set_tags(&path, &TagEdit { title: text("Ріка"), artist: text("Band"), track: Some(3), ..TagEdit::default() }).unwrap();
         let info = probe(&path).unwrap();
         assert_eq!((info.title, info.artist, info.track), (text("Ріка"), text("Band"), Some(3)));
+        assert_eq!(read_content(&path).unwrap(), Content { codec: text("Wav"), words: text("Ріка Band") });
 
         set_tags(&path, &TagEdit { artist: text(""), track: Some(0), ..TagEdit::default() }).unwrap();
         let info = probe(&path).unwrap();
@@ -198,5 +223,12 @@ mod tests {
         for tag in tagged.tags() {
             assert_eq!((tag.title().as_deref(), tag.artist().as_deref()), (Some("New"), Some("Band")));
         }
+    }
+
+    #[test]
+    fn only_a_file_that_could_be_read_is_settled() {
+        let failed = |error: std::io::Error| understood::<()>(Err(error.into()));
+        assert!(failed(std::io::Error::from_raw_os_error(64)).is_err());
+        assert_eq!(failed(std::io::ErrorKind::UnexpectedEof.into()), Ok(None));
     }
 }

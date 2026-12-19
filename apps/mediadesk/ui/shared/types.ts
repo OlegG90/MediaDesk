@@ -26,6 +26,8 @@ export interface Entry {
   tags: boolean
   /** Left out until the file has been read, or when it has none. */
   codec?: string
+  /** The title, artist and album in its tags, once they were read. */
+  words?: string
 }
 
 /** The file the app was started with. */

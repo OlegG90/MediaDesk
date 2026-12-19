@@ -22,6 +22,19 @@
   width: 100%;
 }
 
+.rename-templates {
+  display: grid;
+  gap: 12px;
+}
+
+.rename-templates + .error {
+  margin: 12px 0 0;
+}
+
+.rename-templates .template {
+  align-items: center;
+}
+
 .rename-dialog .summary {
   margin: 8px 0;
 }

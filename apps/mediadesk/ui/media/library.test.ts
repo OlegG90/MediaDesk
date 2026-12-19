@@ -78,11 +78,13 @@ describe('buildItems', () => {
 })
 
 describe('searchItems', () => {
-  it('looks for every word in the name and the place', () => {
+  it('looks for every word in the name, the place and the tags', () => {
     const items = buildItems([entry('s2', 'Show', 'Pilot.mkv')], [share])
     expect(searchItems(items, ' Pilot download')).toEqual(items)
     expect(searchItems(items, 'pilot videos')).toEqual([])
     expect(searchItems(items, ' ')).toEqual(items)
+    const songs = buildItems([entry('s2', '', '01.flac', { words: 'First Snow Koval' })], [share])
+    expect(searchItems(songs, 'koval 01')).toEqual(songs)
   })
 })
 

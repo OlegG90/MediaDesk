@@ -12,7 +12,7 @@ use media_core::media::{has_tags, FileKind};
 use media_core::rename::{LastPlan, Outcome, Preview, Skipped, Wanted};
 use media_core::settings::{NameTemplates, Settings};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::async_runtime::spawn_blocking;
@@ -74,9 +74,42 @@ async fn in_time<T: Send + 'static>(what: &str, work: impl FnOnce() -> CmdResult
     }
 }
 
+/// The files that share a template.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Group {
+    Film,
+    Episode,
+    Audio,
+}
+
+impl Group {
+    /// The group of a video or a sound file.
+    fn of(entry: &Entry) -> Self {
+        if entry.kind == FileKind::Audio {
+            Group::Audio
+        } else if names::is_episode(&entry.name) {
+            Group::Episode
+        } else {
+            Group::Film
+        }
+    }
+}
+
+/// The renames a preview shows, with the groups of files in it and the
+/// templates they were named by.
+#[derive(Serialize)]
+pub(crate) struct Shown {
+    #[serde(flatten)]
+    preview: Preview,
+    groups: BTreeSet<Group>,
+    templates: NameTemplates,
+}
+
 /// The renames the templates make for the files: films and episodes by what
 /// their names say, sound files by their tags. A `title` or `year` given here
-/// goes to all the videos in place of their own.
+/// goes to all the videos in place of their own, and `templates` are used in
+/// place of those in the settings, except the empty ones.
 #[tauri::command(async)]
 pub(crate) async fn rename_preview(
     desk: State<'_, Desk>,
@@ -84,14 +117,21 @@ pub(crate) async fn rename_preview(
     keys: Vec<String>,
     title: Option<String>,
     year: Option<String>,
-) -> CmdResult<Preview> {
-    let templates = desk.store.read(Settings::templates);
+    templates: Option<NameTemplates>,
+) -> CmdResult<Shown> {
+    let usual = desk.store.read(Settings::templates);
+    let templates = match templates {
+        Some(templates) => usable(templates, usual)?,
+        None => usual,
+    };
     let given = Given { title, year };
     let entries = desk.library.within_reach(&keys);
     if entries.is_empty() {
         return Err("the files can't be reached".into());
     }
+    let groups = entries.iter().map(Group::of).collect::<BTreeSet<_>>();
     let beside = desk.library.beside(&entries);
+    let used = templates.clone();
     let wanted = move || {
         let (mut wanted, mut skipped) = (Vec::new(), Vec::new());
         // The sound track of a video named here goes with it, not by its tags.
@@ -112,7 +152,7 @@ pub(crate) async fn rename_preview(
         }
         (wanted, skipped)
     };
-    plan.preview(wanted).await
+    Ok(Shown { preview: plan.preview(wanted).await?, groups, templates: used })
 }
 
 /// The name the templates give the file. Reads a sound file's tags.
@@ -141,16 +181,50 @@ pub(crate) fn name_templates(desk: State<Desk>) -> NameTemplates {
 /// Changes the templates; an empty one goes back to the usual.
 #[tauri::command(async)]
 pub(crate) fn set_name_templates(desk: State<Desk>, templates: NameTemplates) -> CmdResult<NameTemplates> {
-    let usual = NameTemplates::default();
+    let templates = usable(templates, NameTemplates::default())?;
+    desk.store.change(|s| s.name_templates = Some(templates.clone()))?;
+    Ok(templates)
+}
+
+/// The templates with the `usual` ones for the empty, if all of them can be used.
+fn usable(templates: NameTemplates, usual: NameTemplates) -> CmdResult<NameTemplates> {
+    let templates = filled(templates, usual);
+    for (_, template, sample) in samples(&templates) {
+        sample.map_err(|why| format!("{template}: {why}"))?;
+    }
+    Ok(templates)
+}
+
+/// Each group's template, with a made-up file's name by it or why it can't be used.
+fn samples(NameTemplates { film, episode, audio }: &NameTemplates) -> [(&'static str, &str, CmdResult<String>); 3] {
+    [
+        ("film", film, names::sample(film, false)),
+        ("episode", episode, names::sample(episode, true)),
+        ("audio", audio, names::track_sample(audio)),
+    ]
+}
+
+/// The templates with the `usual` ones for the empty.
+fn filled(templates: NameTemplates, usual: NameTemplates) -> NameTemplates {
     let or = |template: String, usual: String| if template.trim().is_empty() { usual } else { template.trim().into() };
-    let templates = NameTemplates {
+    NameTemplates {
         film: or(templates.film, usual.film),
         episode: or(templates.episode, usual.episode),
         audio: or(templates.audio, usual.audio),
-    };
-    names::check_template(&templates.film, false)?;
-    names::check_template(&templates.episode, true)?;
-    names::check_track_template(&templates.audio)?;
-    desk.store.change(|s| s.name_templates = Some(templates.clone()))?;
-    Ok(templates)
+    }
+}
+
+/// A made-up file's name by a template, or why the template can't be used.
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Sample {
+    Name(String),
+    Problem(String),
+}
+
+/// What the templates make of a made-up film, episode and sound file.
+#[tauri::command]
+pub(crate) fn sample_names(templates: NameTemplates) -> BTreeMap<&'static str, Sample> {
+    let templates = filled(templates, NameTemplates::default());
+    samples(&templates).into_iter().map(|(group, _, sample)| (group, sample.map_or_else(Sample::Problem, Sample::Name))).collect()
 }

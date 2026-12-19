@@ -26,10 +26,10 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 - **Virtual library**: a list of **sources** — local and network (UNC) folders. One mechanism for both.
   - **Scanner** — background threads only, with timeouts; never blocks the UI.
-  - **Index cache** (`mediadesk-cache/library.json`): file → `{key, path, folder, name, size, mtime, sourceId, kind}`, and the codecs. A rescan walks the whole folder but opens only new and changed files.
+  - **Index cache** (`mediadesk-cache/library.json`): file → `{key, path, folder, name, size, mtime, sourceId, kind}`, and what was read from the files: codecs, and the words of the tags. A rescan walks the whole folder but opens only new and changed files.
   - **Source status**: `available` / `unavailable` with a reason. An unreachable network folder keeps its last cache, shows with a mark, and rescans with backoff. Network folders use polling, not `FileSystemWatcher` (unreliable on SMB).
   - **File identity** — each file gets an opaque `key` (`sourceId:relativePath`); the backend resolves keys back to paths, which never leave the core. Content identity (a fingerprint that survives rename/move) arrives with sync.
-  - **Codecs** — a background task reads each file's codec once and keeps it in the index cache until the file's size or time changes. Files in an unavailable source wait until it is back.
+  - **Codecs and tags** — a background task reads each file's codec, and the words of a sound file's tags for the search, once and keeps them in the index cache until the file's size or time changes. Files in an unavailable source wait until it is back.
   - **Copies** — a file with the same name and size in another source is marked as being there too. The link is only shown: sources are never synced or merged.
 - **State** — everything is in `mediadesk.json`: the folders, custom actions, name templates, the apps last used, the tray, the programs' paths and the agent's settings. The index cache is beside it in `mediadesk-cache`, and the log for undoing the agent's renames in `mediadesk.undo.json`. They are next to the exe when that folder is writable, otherwise in `%APPDATA%\mediadesk`.
   - The first start takes over what MediaHub, VDesk and MDesk kept (`mediahub.json`, `vdesk.json`, `mdesk.json`), when their files are beside the exe or in their folders in `%APPDATA%`. Those files stay as they are, so the old apps can still be used; only a `mediahub.json` from the time before VDesk and MDesk is split first, with a copy kept as `mediahub.before-split.json`. If that fails, the app says why and doesn't start, and the next start tries again.
@@ -45,7 +45,7 @@ The look is WinUI 3. The navigation pane, whose width is changed by dragging its
 
 ## Media
 
-- **The page** starts with the added folders, local or network; they are added and removed here, and removing one leaves its files alone. A search here looks in all of them.
+- **The page** starts with the added folders, local or network; they are added and removed here, and removing one leaves its files alone. A search here looks in all of them, by name, folder, and the title, artist and album in a sound file's tags.
 - **An open folder** shows its subfolders and files: rows or icons with the extension and codec; search, sort by name, folder, date or size, both ways, and a filter by folder, kind (video, audio, subtitles), format and video codec. Any other file is listed too; files that aren't media can be hidden.
 - **Open with**, as in Windows: the apps registered for the file's extension, the one last chosen first, and Windows' own dialog for another.
 - **Details** beside the list, with every place the file is in, and a **Tools** button with the tools ([tools.md](tools.md), none yet) and the custom actions. While a source is unavailable its files are dimmed and can't be opened.
@@ -65,6 +65,7 @@ By template, of a file or of all the videos and sound files in a folder, from th
 | Episodes | `{n}.{s00e00}.[{t}]` | the same, `{s00e00}` episode number, `{t}` episode name |
 | Audio | `{artist} - {title}` | `{artist}`, `{title}`, `{album}`, `{track}` from the tags |
 
+- The dialog has a field with the template of each group among the files. What is typed there holds for this rename only, and an empty field stands for the template in the settings; a template for good is changed in System > File names, which shows a made-up file's name by each.
 - A video's title, year, episode number and episode name come from its present name, and what it lacks from its folders; a title or year typed in the dialog goes to all the videos. Nothing is looked up online.
 - A preview lists old → new with a tick for each, and what can't be named and why, such as a missing tag. Only the ticked ones are renamed.
 - A file is never written over: a name that is taken, or that two files would get, can't be ticked, and one taken in the meantime is left alone and reported. So is a file that changed since the preview.

@@ -111,7 +111,7 @@ export class FileList {
     )
 
     this.search.type = 'search'
-    this.search.placeholder = 'Search name, folder'
+    this.search.placeholder = 'Search name, folder, tags'
     this.search.setAttribute('aria-label', 'Search files')
     this.search.addEventListener('input', () => this.render())
     this.filterButton = button('', [], () => openFlyout(this.filterButton, this.filterMenu()))

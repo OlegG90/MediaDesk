@@ -94,6 +94,7 @@ pub fn run() {
             media::cmds::rename_apply,
             media::cmds::name_templates,
             media::cmds::set_name_templates,
+            media::cmds::sample_names,
             system_cmds::get_settings,
             system_cmds::set_tray,
             system_cmds::set_autostart,
