@@ -59,7 +59,7 @@ pi --mode rpc --no-session --no-approve --no-extensions -e <Media Desk's extensi
    --no-context-files --no-themes --system-prompt <file>
 ```
 
-- **Models:** `get_available_models` fills the picker, `set_model` switches. What Pi has configured is what Media Desk shows; the panel opens with the model last chosen in it, or with Pi's default when there is none or Pi no longer has it. Pi's own settings don't change. When Pi fails, its message is shown as it is.
+- **Models:** `get_available_models` fills the picker, `set_model` switches. What Pi has configured is what Media Desk shows; the panel opens with the model last chosen in it, or with Pi's default when there is none, or Pi no longer has it or refuses it. Pi's own settings don't change. When Pi fails, its message is shown as it is.
 - **Chat:** `prompt` sends a message, the event stream shows the answer as it is written, `abort` is the Stop button.
 - **Tools:** `--no-extensions` turns off the user's own Pi extensions; `-e` still loads Media Desk's, and `--tools 'mediadesk_*'` declares only its tools. Built-in `read`, `bash`, `edit` and `write` are not declared.
 - **The working folder is `C:\`.** Pi tells the model which folder it runs in, so it must not be one with the user's name.
