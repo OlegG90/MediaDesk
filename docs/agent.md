@@ -28,7 +28,7 @@ Not checked: real libraries, messy names in bulk, tags, other providers.
 
 ## Decisions (Олег, 2026-12-18)
 
-- **Media Desk is a front-end for Pi, like Pi-Desktop.** A chat panel, not a one-shot call. Pi is set up the way it is now, interactively in its terminal; Media Desk stores no model and no key for it and lists the models Pi already has.
+- **Media Desk is a front-end for Pi, like Pi-Desktop.** A chat panel, not a one-shot call. Pi is set up the way it is now, interactively in its terminal; Media Desk stores no key for it, remembers only which model was chosen in the panel, and lists the models Pi already has.
 - **The panel** docks to the right or the bottom of the window; the place is a setting.
 - **The agent is utilitarian.** It acts on what is selected: a file or a folder, not the whole library. Usually one item, at most 200 files per request (a downloaded series by seasons). Questions about one item are fine ("find the plot and the cast of this film"); broad questions over the library are not a goal.
 - **What it may change:** names, audio tags, and the place of files: it may propose new folders and moves, such as `Title.(Year)/Season 1/`. It never deletes.
@@ -59,7 +59,7 @@ pi --mode rpc --no-session --no-approve --no-extensions -e <Media Desk's extensi
    --no-context-files --no-themes --system-prompt <file>
 ```
 
-- **Models:** `get_available_models` fills the picker, `set_model` switches. What Pi has configured is what Media Desk shows; the panel opens with Pi's default, and a switch holds until it closes. When Pi fails, its message is shown as it is.
+- **Models:** `get_available_models` fills the picker, `set_model` switches. What Pi has configured is what Media Desk shows; the panel opens with the model last chosen in it, or with Pi's default when there is none or Pi no longer has it. Pi's own settings don't change. When Pi fails, its message is shown as it is.
 - **Chat:** `prompt` sends a message, the event stream shows the answer as it is written, `abort` is the Stop button.
 - **Tools:** `--no-extensions` turns off the user's own Pi extensions; `-e` still loads Media Desk's, and `--tools 'mediadesk_*'` declares only its tools. Built-in `read`, `bash`, `edit` and `write` are not declared.
 - **The working folder is `C:\`.** Pi tells the model which folder it runs in, so it must not be one with the user's name.

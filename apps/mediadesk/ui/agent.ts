@@ -117,12 +117,13 @@ export class AgentPanel {
     this.onClick('.propose', () => this.send('Propose names for the selected files.'))
     this.onClick('.stop', () => attempt(this.error, () => invoke('agent_abort')))
     this.model.addEventListener('change', () => {
-      const { provider, id } = JSON.parse(this.model.value) as Model
       void attempt(this.error, async () => {
         try {
           const chosen = this.model.value
-          await invoke('agent_set_model', { provider, id })
+          const model = JSON.parse(chosen) as Pick<Model, 'provider' | 'id'>
+          await invoke('agent_set_model', { model })
           this.used = chosen
+          await invoke('keep_agent_model', { model })
         } catch (error) {
           // The picker says which provider gets the names.
           this.model.value = this.used

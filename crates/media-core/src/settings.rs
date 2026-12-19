@@ -27,6 +27,9 @@ pub struct Settings {
     pub agent_dock: Dock,
     /// The user has read that the agent sends names to the model's provider.
     pub agent_accepted: bool,
+    /// The model chosen for the agent; Pi's own until one is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_model: Option<AgentModel>,
     /// The databases the agent may search; the usual ones until the list is changed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lookups: Option<Vec<Database>>,
@@ -58,6 +61,13 @@ impl Default for NameTemplates {
     fn default() -> Self {
         NameTemplates { film: "{n}.({y})".into(), episode: "{n}.{s00e00}.[{t}]".into(), audio: "{artist} - {title}".into() }
     }
+}
+
+/// A model of the agent, as Pi refers to it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentModel {
+    pub provider: String,
+    pub id: String,
 }
 
 /// Where the agent's panel is.

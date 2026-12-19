@@ -1,12 +1,13 @@
 //! Commands of the agent's panel and of its settings.
 
 use super::lookup::{self, SourceInfo};
+use super::pi::Pi;
 use super::Agent;
 use crate::CmdResult;
 use media_core::desk::Desk;
 use media_core::lookups::Kind;
 use media_core::rename::{self, Outcome};
-use media_core::settings::Dock;
+use media_core::settings::{AgentModel, Dock};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, State};
@@ -17,6 +18,13 @@ struct Model {
     provider: String,
     id: String,
     name: String,
+}
+
+impl Model {
+    /// Whether it is the one that was chosen.
+    fn is(&self, chosen: &AgentModel) -> bool {
+        self.provider == chosen.provider && self.id == chosen.id
+    }
 }
 
 #[derive(Serialize)]
@@ -42,19 +50,27 @@ fn model(value: &Value) -> Option<Model> {
     Some(Model { provider: text("provider")?, id: text("id")?, name: text("name").or(text("id"))? })
 }
 
-/// Starts Pi if it doesn't run, and says which models it has.
+/// Makes Pi use this model until it ends; its own settings stay as they are.
+async fn use_model(pi: &Pi, AgentModel { provider, id }: &AgentModel) -> CmdResult<()> {
+    pi.ask("set_model", json!({ "provider": provider, "modelId": id })).await.map(|_| ())
+}
+
+/// Starts Pi if it doesn't run, with the model chosen before, and says which
+/// models it has.
 #[tauri::command(async)]
-pub(crate) async fn agent_open(app: AppHandle, agent: State<'_, Agent>) -> CmdResult<Opened> {
+pub(crate) async fn agent_open(app: AppHandle, agent: State<'_, Agent>, desk: State<'_, Desk>) -> CmdResult<Opened> {
     let Some(pi) = agent.start(&app).await? else {
         return Ok(Opened { installed: false, models: Vec::new(), model: None });
     };
     let models = pi.ask("get_available_models", json!({})).await?;
+    let models: Vec<_> = models["models"].as_array().into_iter().flatten().filter_map(model).collect();
+    let chosen = desk.store.read(|s| s.agent_model.clone());
+    if let Some(chosen) = chosen.filter(|chosen| models.iter().any(|model| model.is(chosen))) {
+        // Without it Pi's own model serves, and the panel says which that is.
+        let _ = use_model(&pi, &chosen).await;
+    }
     let state = pi.ask("get_state", json!({})).await?;
-    Ok(Opened {
-        installed: true,
-        models: models["models"].as_array().into_iter().flatten().filter_map(model).collect(),
-        model: model(&state["model"]),
-    })
+    Ok(Opened { installed: true, models, model: model(&state["model"]) })
 }
 
 /// Ends Pi; the chat ends with it.
@@ -64,9 +80,16 @@ pub(crate) async fn agent_close(agent: State<'_, Agent>) -> CmdResult<()> {
     Ok(())
 }
 
+/// Switches the model until the agent ends.
 #[tauri::command(async)]
-pub(crate) async fn agent_set_model(agent: State<'_, Agent>, provider: String, id: String) -> CmdResult<()> {
-    agent.pi().await?.ask("set_model", json!({ "provider": provider, "modelId": id })).await.map(|_| ())
+pub(crate) async fn agent_set_model(agent: State<'_, Agent>, model: AgentModel) -> CmdResult<()> {
+    use_model(&*agent.pi().await?, &model).await
+}
+
+/// Keeps the model for the next starts.
+#[tauri::command]
+pub(crate) fn keep_agent_model(desk: State<Desk>, model: AgentModel) -> CmdResult<()> {
+    desk.store.change(|s| s.agent_model = Some(model))
 }
 
 /// Sends a message to the agent. `keys` are the files it is about from now on,

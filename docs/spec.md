@@ -73,7 +73,7 @@ By template, of a file or of all the videos and sound files in a folder, from th
 
 ## Agent
 
-- A chat panel (right or bottom, a setting) over the installed **Pi Coding Agent** in RPC mode. The model is Pi's own setting; Media Desk lists the models Pi has.
+- A chat panel (right or bottom, a setting) over the installed **Pi Coding Agent** in RPC mode. Media Desk lists the models Pi has and remembers the one chosen; until then it is Pi's default.
 - Acts on the file or folder chosen with "Ask the agent…" in Media's menus (up to 200 videos): names for now; audio names and tags and moves into folders are *planned*. It never deletes.
 - Pi has only Media Desk's tools: the selection, lookups in the databases from the settings (TVmaze, TMDb, OMDb; *planned:* TVDB, MusicBrainz), and handing over a plan. No file tools, no shell.
 - **Safety contract**: the agent hands over a JSON plan and **never writes files itself** — the app checks it, shows a `preview` (old → new) → the user ticks → the app applies through the same code as ordinary operations, logs it, and can undo the last apply.
