@@ -39,10 +39,9 @@ struct ListedFile {
 }
 
 impl Listing {
-    /// Reads the library whose settings are in `state`, without the folders kept out of Media.
+    /// Reads the library whose settings are in `state`.
     pub fn read(state: &Path) -> Result<Self, String> {
-        let mut settings: Settings = store::read_json(state)?.unwrap_or_default();
-        settings.sources.retain(|source| !source.hidden);
+        let settings: Settings = store::read_json(state)?.unwrap_or_default();
         let cache = Cache::load(&store::cache_file(state));
         let files = settings.sources.iter().flat_map(|source| {
             let entries = cache.entries.get(&source.id).into_iter().flatten();

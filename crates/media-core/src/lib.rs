@@ -4,6 +4,7 @@
 
 pub mod actions;
 pub mod busy;
+pub mod catalogs;
 pub mod codecs;
 pub mod desk;
 pub mod join;

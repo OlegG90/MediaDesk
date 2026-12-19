@@ -1,244 +1,393 @@
 import { invoke } from '@tauri-apps/api/core'
-import { isOffline, lastPart } from './media/library'
+import { pickInto } from './media/sources'
 import { attempt, button, el, find, redraw, whenReleased } from './shared/dom'
-import { formatSize } from './shared/format'
+import { FormDialog } from './shared/form-dialog'
 import { icon } from './shared/icons'
-import type { Source } from './shared/types'
 
-const DIALOG = `
-  <h2>Add network folder</h2>
-  <form autocomplete="off">
-    <label class="field">Address
-      <span><input class="address" type="text" spellcheck="false" placeholder="\\\\computer\\folder" /><button type="button" class="browse">Browse…</button></span>
-    </label>
-    <label class="field">Name <input class="name" type="text" placeholder="The folder's own" /></label>
-    <label class="tick"><input class="shown" type="checkbox" /> Show in Media</label>
-    <p class="note muted">If the folder needs a name and password, Windows asks for them next.</p>
-    <p class="error" hidden></p>
-    <p class="dialog-buttons">
-      <button type="submit" class="connect primary">Connect</button>
-      <button type="button" class="cancel">Cancel</button>
-    </p>
-  </form>
-`
+type Service = 'jellyfin' | 'navidrome'
+/** What a library is for; `mixed` has films and series. */
+type Kind = 'films' | 'series' | 'music' | 'mixed'
 
-/** The page with the network folders: whether each can be reached, and whether Media shows it. */
-export class Catalogs {
-  readonly element = el('section', 'page')
+interface Folder {
+  /** Its path as the server has it. */
+  server: string
+  /** The same folder as this computer sees it, once that is known. */
+  here?: string
+}
+
+interface Library {
+  id: string
+  name: string
+  kind: Kind
+  count?: number
+  folders: Folder[]
+}
+
+interface Catalog {
+  id: string
+  service: Service
+  url: string
+  user?: string
+  libraries: Library[]
+}
+
+interface LibraryRef {
+  catalog: string
+  library: string
+}
+
+interface Catalogs {
+  catalogs: Catalog[]
+  /** The library for what is new, of each kind that has one. */
+  main: Partial<Record<Kind, LibraryRef>>
+}
+
+const SERVICES: Record<Service, { name: string; what: string; port: number }> = {
+  jellyfin: { name: 'Jellyfin', what: 'Films, series and music', port: 8096 },
+  navidrome: { name: 'Navidrome', what: 'Music', port: 4533 },
+}
+
+/** Each kind's name, and what is counted in its libraries. */
+const KINDS: Record<Kind, { label: string; one: string; many: string }> = {
+  films: { label: 'Films', one: 'film', many: 'films' },
+  series: { label: 'Series', one: 'series', many: 'series' },
+  music: { label: 'Music', one: 'track', many: 'tracks' },
+  mixed: { label: 'Films and series', one: 'title', many: 'titles' },
+}
+
+/** The kinds of files that go into libraries. */
+const PLACED = ['films', 'series', 'music'] as const
+const takes = (library: Library, kind: Kind): boolean =>
+  library.kind === kind || (library.kind === 'mixed' && kind !== 'music')
+
+const counted = (count: number, one: string, many: string): string =>
+  `${count.toLocaleString('en')} ${count === 1 ? one : many}`
+
+/** What the page last heard of a catalog: an error, or what it waits for. */
+type News = { waiting: string } | { error: string }
+
+/** The page with the services that keep media in libraries, and where their folders are. */
+export class CatalogsPage {
+  readonly element = el('section', 'page wide')
   private readonly error = el('p', 'error')
-  private readonly rows = el('ul', 'cards')
-  private readonly empty = el('p', 'muted', 'No network folders yet.')
-  private readonly dialog = new AddDialog()
-  private folders: Source[] = []
-  private names = new Map<string, string>()
-  /** The folders and names as last given. */
-  private given = ''
-  /** The room left in each folder, in bytes, as last heard, by its path. */
-  private readonly space = new Map<string, number>()
-  /** The folders being signed in to, shown or hidden: their controls wait. */
-  private readonly busy = new Set<string>()
+  private readonly list = el('div', 'catalogs')
+  private readonly empty = el('p', 'muted', 'No catalogs yet.')
+  private readonly mains = el('section')
+  private readonly connect = new ConnectDialog((id) => void this.look(id, true))
+  private readonly place = new PlaceDialog(() => void this.load())
+  private shown: Catalogs = { catalogs: [], main: {} }
+  private readonly news = new Map<string, News>()
 
   constructor() {
-    this.element.hidden = this.error.hidden = true
-    const add = button('primary', ['Add network folder…'], () => this.dialog.show())
+    this.element.hidden = this.error.hidden = this.empty.hidden = true
+    const add = button('primary', ['Add catalog…'], () => this.connect.show())
     this.element.append(
       el('div', 'page-head', el('h1', '', 'Catalogs'), add),
-      el('p', 'muted', "Network folders where media files are kept. One that isn't shown in Media can still be copied to."),
+      el('p', 'muted', 'Services that keep your media in libraries, and where those libraries are.'),
       this.error,
-      this.rows,
+      this.list,
       this.empty,
+      this.mains,
       el(
         'p',
         'note muted',
-        "Sign in opens Windows' own window. Windows keeps the password if you let it; Media Desk never gets it. Remove takes the folder off this list, its files stay.",
+        'Keys and passwords are kept in Windows Credential Manager; the agent’s model doesn’t see them. Remove takes the catalog off this list and changes nothing in it.',
       ),
-      this.dialog.element,
+      this.connect.element,
+      this.place.element,
     )
   }
 
   show(): void {
     this.element.hidden = false
     this.error.hidden = true
-    void this.render()
-    this.measure()
+    void this.load().then(() => {
+      for (const { id } of this.shown.catalogs) if (!this.isWaiting(id)) void this.look(id)
+    })
   }
 
   hide(): void {
     this.element.hidden = true
-    this.dialog.hide()
+    this.connect.hide()
+    this.place.hide()
   }
 
-  /** Takes the added folders, of which the network ones are shown. */
-  update(sources: Source[], names: Map<string, string>): void {
-    const folders = sources.filter(({ network }) => network)
-    const given = JSON.stringify([folders, [...names]])
-    // Only their files changed.
-    if (given === this.given) return
-    this.given = given
-    this.folders = folders
-    this.names = names
-    void this.render()
-    if (!this.element.hidden) this.measure()
+  private load(): Promise<void> {
+    return attempt(this.error, async () => {
+      this.shown = await invoke<Catalogs>('catalogs')
+      await this.render()
+    })
   }
 
-  /** Asks how much room there is in the folders within reach. */
-  private measure(): void {
-    for (const { id, path, status } of this.folders) {
-      if (status.state !== 'available') continue
-      invoke<number | null>('free_space', { id }).then((free) => {
-        if (free === null) this.space.delete(path)
-        else this.space.set(path, free)
-        void this.render()
-      }, console.error)
+  /** Reads a catalog's libraries again, and looks for the folders that are new in them. */
+  private async look(id: string, isNew = false): Promise<void> {
+    try {
+      if (!isNew) this.tell(id, { waiting: 'Connecting…' })
+      if (isNew || (await invoke<boolean>('refresh_catalog', { id }))) {
+        this.tell(id, { waiting: 'Looking for its folders…' })
+        await this.load()
+        await invoke('locate_folders', { id })
+      }
+      this.news.delete(id)
+    } catch (error) {
+      this.news.set(id, { error: String(error) })
     }
+    await this.load()
+  }
+
+  private tell(id: string, news: News): void {
+    this.news.set(id, news)
+    void this.render()
+  }
+
+  private isWaiting(id: string): boolean {
+    return 'waiting' in (this.news.get(id) ?? {})
   }
 
   private async render(): Promise<void> {
     await whenReleased()
-    redraw(this.rows, this.folders.map((folder) => this.row(folder)), (element) => element.dataset.id)
-    this.empty.hidden = this.folders.length > 0
+    const { catalogs } = this.shown
+    const idOf = (element: HTMLElement): string | undefined => element.dataset.id
+    redraw(this.list, catalogs.map((catalog) => this.card(catalog)), idOf)
+    this.empty.hidden = catalogs.length > 0
+    const choices = PLACED.map((kind) => this.choice(kind)).filter((choice) => choice !== undefined)
+    const note = el('p', 'muted', 'What is new goes here: a film, a series or an artist that no library has yet.')
+    redraw(this.mains, choices.length ? [el('h2', '', 'Main libraries'), note, el('div', 'cards', ...choices)] : [], idOf)
   }
 
-  private row(folder: Source): HTMLElement {
-    const { id, path, status, hidden } = folder
-    const name = this.names.get(id) ?? path
-    const tick = el('input')
-    tick.type = 'checkbox'
-    tick.checked = !hidden
-    tick.dataset.id = `show ${id}`
-    tick.addEventListener('change', () => void this.setHidden(folder, !tick.checked))
-    const signIn = button('primary', ['Sign in…'], () => void this.change(id, () => invoke('sign_in', { id })))
-    signIn.dataset.id = `sign in ${id}`
-    const remove = button('', ['Remove'], () => void this.change(id, () => invoke('remove_source', { id })))
-    remove.dataset.id = `remove ${id}`
-    remove.setAttribute('aria-label', `Remove ${name} from the list`)
-    for (const control of [tick, signIn, remove]) control.disabled = this.busy.has(id)
-    const text = el(
+  private card(catalog: Catalog): HTMLElement {
+    const { id, service, url, libraries } = catalog
+    const { name } = SERVICES[service]
+    const waiting = this.isWaiting(id)
+    const act = (label: string, run: () => void): HTMLButtonElement => {
+      const control = button('', [label], run)
+      control.dataset.id = `${label} ${id}`
+      control.disabled = waiting
+      return control
+    }
+    const news = this.news.get(id)
+    const state =
+      news === undefined
+        ? el('span', 'good', `Connected · ${counted(libraries.length, 'library', 'libraries')}`)
+        : 'error' in news
+          ? el('span', 'warn', news.error)
+          : news.waiting
+    const controls = [
+      ...(news && 'error' in news ? [act(service === 'jellyfin' ? 'Change key…' : 'Sign in…', () => this.connect.show(catalog))] : []),
+      act('Refresh', () => void this.look(id)),
+      act('Remove', () => void this.remove(id)),
+    ]
+    const head = el(
       'div',
-      'card-text',
-      el('div', 'source-name', name),
-      el('div', 'note muted', path),
-      el('div', `note ${isOffline(folder) ? 'warn' : 'muted'}`, this.stateOf(folder)),
-      el('label', 'tick', tick, ' Show in Media'),
+      'catalog-head',
+      icon(service === 'jellyfin' ? 'video' : 'music'),
+      el('div', 'card-text', el('b', '', name), el('div', 'note muted', `${url} · `, state)),
+      ...controls,
     )
-    return el('li', 'card catalog', icon('network'), text, ...(status.signIn ? [signIn] : []), remove)
+    const rows = libraries.flatMap((library) => library.folders.map((folder) => this.folderRow(catalog, library, folder)))
+    const card = el('section', 'catalog', head, el('ul', '', ...rows))
+    card.setAttribute('aria-label', name)
+    return card
   }
 
-  private stateOf({ path, status }: Source): string {
-    if (status.signIn) return 'Needs a name and password'
-    if (status.state === 'unavailable') return `Offline: ${status.reason ?? 'it does not answer'}`
-    if (status.state === 'unknown') return 'Looking…'
-    const free = this.space.get(path)
-    return free === undefined ? 'Available' : `Available · ${formatSize(free)} free`
-  }
-
-  private setHidden(folder: Source, hidden: boolean): Promise<void> {
-    const before = folder.hidden
-    // The tick stays as it was set until the folders are read again.
-    folder.hidden = hidden
-    return this.change(folder.id, async () => {
-      try {
-        await invoke('set_hidden', { id: folder.id, hidden })
-      } catch (error) {
-        folder.hidden = before
-        throw error
-      }
+  private folderRow(catalog: Catalog, library: Library, folder: Folder): HTMLElement {
+    const { label, one, many } = KINDS[library.kind]
+    const { server, here } = folder
+    const change = button(here ? 'quiet' : '', [here ? 'Change…' : 'Show where…'], () => {
+      void this.place.show(catalog, library, folder)
     })
+    change.dataset.id = `place ${catalog.id} ${library.id} ${server}`
+    change.setAttribute('aria-label', `${here ? 'Change' : 'Show'} where ${library.name} is`)
+    change.disabled = this.isWaiting(catalog.id)
+    const title = library.name.toLowerCase() === label.toLowerCase() ? [] : [el('span', 'mark', label)]
+    return el(
+      'li',
+      '',
+      el('div', '', el('b', '', library.name), ...title, el('div', 'note muted', `${server} on the server`)),
+      here
+        ? el('div', '', el('span', 'mono', here), el('div', 'note muted', library.count === undefined ? '' : counted(library.count, one, many)))
+        : el('div', '', el('span', 'warn', 'Where is it on the network?'), el('div', 'note muted', 'Nothing can be put here until it is known.')),
+      change,
+    )
   }
 
-  /** Runs a change of one folder, whose controls wait for it. */
-  private async change(id: string, run: () => Promise<unknown>): Promise<void> {
-    const { activeElement } = document
-    const control = activeElement instanceof HTMLElement ? activeElement.dataset.id : undefined
-    this.busy.add(id)
-    await this.render()
-    await attempt(this.error, run)
-    this.busy.delete(id)
-    await this.render()
-    // A control that is off loses the focus.
-    if (!control || document.activeElement !== document.body) return
-    const again = [...this.rows.querySelectorAll<HTMLElement>('[data-id]')].find(({ dataset }) => dataset.id === control)
-    again?.focus({ preventScroll: true })
+  /** The choice of the main library of a kind, where there is more than one. */
+  private choice(kind: (typeof PLACED)[number]): HTMLElement | undefined {
+    const found = this.shown.catalogs.flatMap((catalog) =>
+      catalog.libraries.filter((library) => takes(library, kind)).map((library) => ({ catalog, library })),
+    )
+    if (found.length < 2) return undefined
+    const main = this.shown.main[kind]
+    const select = el('select')
+    select.dataset.id = `main ${kind}`
+    select.append(...found.map(({ catalog, library }) => new Option(`${SERVICES[catalog.service].name} › ${library.name}`)))
+    select.selectedIndex = found.findIndex(({ catalog, library }) => catalog.id === main?.catalog && library.id === main.library)
+    select.addEventListener('change', () => {
+      const { catalog, library } = found[select.selectedIndex]
+      void this.choose(kind, { catalog: catalog.id, library: library.id })
+    })
+    return el('label', 'card', el('span', 'card-text', KINDS[kind].label), select)
+  }
+
+  private async choose(kind: Kind, library: LibraryRef): Promise<void> {
+    await attempt(this.error, () => invoke('set_main_library', { kind, library }))
+    // A failure stays in sight, with the choice as it is.
+    if (this.error.hidden) await this.load()
+    else await this.render()
+  }
+
+  private async remove(id: string): Promise<void> {
+    await attempt(this.error, () => invoke('remove_catalog', { id }))
+    if (!this.error.hidden) return
+    this.news.delete(id)
+    await this.load()
   }
 }
 
-/** The dialog that adds a network folder. */
-class AddDialog {
-  readonly element = el('section', 'dialog')
-  private readonly address: HTMLInputElement
-  private readonly name: HTMLInputElement
-  private readonly shown: HTMLInputElement
-  private readonly error: HTMLElement
-  private readonly controls: (HTMLInputElement | HTMLButtonElement)[]
-  /** The folder is being connected: the dialog stays until it can say how that went. */
-  private connecting = false
+const CONNECT_FIELDS = `
+  <div class="services" role="radiogroup" aria-label="Service"></div>
+  <label class="field">Address <input class="url" type="text" spellcheck="false" /></label>
+  <p class="open note warn" hidden>Over http, what you enter below goes through the network unencrypted. At home that is usual; elsewhere use https.</p>
+  <div class="field-pair">
+    <label class="field user-field">User name <input class="user" type="text" spellcheck="false" /></label>
+    <label class="field"><span class="secret-label"></span> <input class="secret" type="password" /></label>
+  </div>
+  <p class="about note muted"></p>
+  <p class="note muted">It is kept in Windows Credential Manager. The agent’s model doesn’t see it.</p>
+`
 
-  constructor() {
-    this.element.hidden = true
-    this.element.setAttribute('role', 'dialog')
-    this.element.setAttribute('aria-label', 'Add network folder')
-    this.element.innerHTML = DIALOG
-    this.address = find<HTMLInputElement>(this.element, '.address')
-    this.name = find<HTMLInputElement>(this.element, '.name')
-    this.shown = find<HTMLInputElement>(this.element, '.shown')
-    this.error = find(this.element, '.error')
-    this.controls = [...this.element.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button')]
-    this.address.addEventListener('input', () => this.suggestName())
-    find(this.element, '.browse').addEventListener('click', () => void this.browse())
-    find(this.element, '.cancel').addEventListener('click', () => this.hide())
-    this.element.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') this.hide()
-    })
-    find(this.element, 'form').addEventListener('submit', (event) => {
-      event.preventDefault()
-      void this.connect()
-    })
+const ABOUT: Record<Service, string> = {
+  jellyfin: 'Made in Jellyfin: Dashboard, API Keys. Such a key can read where the libraries’ folders are.',
+  navidrome: 'It has to be an administrator: Navidrome tells nobody else where its folders are.',
+}
+
+/** The dialog that connects a service, or gives one another key or password. */
+class ConnectDialog {
+  private readonly dialog = new FormDialog({
+    title: 'Add catalog',
+    fields: CONNECT_FIELDS,
+    submit: ['Connect', 'Connecting…'],
+    run: () => this.run(),
+  })
+  readonly element = this.dialog.element
+  private readonly url = this.dialog.input('.url')
+  private readonly user = this.dialog.input('.user')
+  private readonly secret = this.dialog.input('.secret')
+  private readonly services = new Map<Service, HTMLInputElement>()
+  private readonly onConnected: (id: string) => void
+  private service: Service = 'jellyfin'
+
+  /** `onConnected` gets the catalog's id. */
+  constructor(onConnected: (id: string) => void) {
+    this.onConnected = onConnected
+    for (const service of Object.keys(SERVICES) as Service[]) {
+      const radio = el('input')
+      radio.type = 'radio'
+      radio.name = 'service'
+      radio.addEventListener('change', () => this.choose(service))
+      this.services.set(service, radio)
+      const { name, what } = SERVICES[service]
+      find(this.element, '.services').append(el('label', 'service', radio, el('span', '', el('b', '', name), el('span', 'note muted', what))))
+    }
+    this.url.addEventListener('input', () => this.warn())
   }
 
-  show(): void {
-    if (this.connecting) return
-    this.address.value = this.name.value = ''
-    this.shown.checked = true
-    this.error.hidden = true
-    this.suggestName()
-    this.element.hidden = false
-    this.address.focus()
+  /** Opens it for a new catalog, or for one that needs another key or password. */
+  show(catalog?: Catalog): void {
+    if (this.dialog.isBusy) return
+    this.dialog.title = catalog ? `Sign in to ${SERVICES[catalog.service].name}` : 'Add catalog'
+    find(this.element, '.services').hidden = catalog !== undefined
+    this.url.value = catalog?.url ?? ''
+    this.url.readOnly = catalog !== undefined
+    this.user.value = catalog?.user ?? ''
+    this.secret.value = ''
+    this.choose(catalog?.service ?? 'jellyfin')
+    this.dialog.show(catalog ? this.secret : this.url)
   }
 
   hide(): void {
-    if (!this.connecting) this.element.hidden = true
+    this.dialog.hide()
+    // It isn't left lying in a field.
+    if (this.element.hidden) this.secret.value = ''
   }
 
-  /** An empty name stands for the folder's own. */
-  private suggestName(): void {
-    this.name.placeholder = lastPart(this.address.value.trim()) || "The folder's own"
+  private choose(service: Service): void {
+    this.service = service
+    for (const [one, radio] of this.services) radio.checked = one === service
+    this.url.placeholder = `http://computer:${SERVICES[service].port}`
+    find(this.element, '.user-field').hidden = service === 'jellyfin'
+    find(this.element, '.secret-label').textContent = service === 'jellyfin' ? 'API key' : 'Password'
+    find(this.element, '.about').textContent = ABOUT[service]
+    this.warn()
   }
 
-  private browse(): Promise<void> {
-    return attempt(this.error, async () => {
-      const path = await invoke<string | null>('pick_folder')
-      if (!path) return
-      this.address.value = path
-      this.suggestName()
-    })
+  private warn(): void {
+    const url = this.url.value.trim().toLowerCase()
+    const isSafe = !url || url.startsWith('https://') || /^(http:\/\/)?(localhost|127\.0\.0\.1)([:/]|$)/.test(url)
+    find(this.element, '.open').hidden = isSafe
   }
 
-  private async connect(): Promise<void> {
-    this.setConnecting(true)
-    let added = false
-    await attempt(this.error, async () => {
-      const [address, name, hidden] = [this.address.value, this.name.value, !this.shown.checked]
-      added = await invoke<boolean>('add_network_folder', { address, name, hidden })
-    })
-    this.setConnecting(false)
-    // Without the sign-in it stays, to try again.
-    if (added) this.hide()
-    else this.address.focus()
+  private async run(): Promise<boolean> {
+    const { service, url, user, secret } = this
+    const id = await invoke<string>('connect_catalog', { service, url: url.value, user: user.value, secret: secret.value })
+    secret.value = ''
+    this.onConnected(id)
+    return true
+  }
+}
+
+const PLACE_FIELDS = `
+  <p class="muted"><span class="where"></span> keeps this library in <span class="server mono"></span> on its server. Choose the same folder as this computer sees it.</p>
+  <label class="field">Folder
+    <span><input class="path" type="text" spellcheck="false" /><button type="button" class="browse">Browse…</button></span>
+  </label>
+  <p class="note muted">The service’s files are looked for in it. If the folder needs a name and password, Windows asks for them.</p>
+`
+
+/** The dialog that says where a library's folder is as this computer sees it. */
+class PlaceDialog {
+  private readonly dialog = new FormDialog({
+    title: '',
+    fields: PLACE_FIELDS,
+    submit: ['Use this folder', 'Checking…'],
+    run: () => this.run(),
+  })
+  readonly element = this.dialog.element
+  private readonly path = this.dialog.input('.path')
+  private readonly onPlaced: () => void
+  private folder = { id: '', library: '', server: '' }
+
+  constructor(onPlaced: () => void) {
+    this.onPlaced = onPlaced
+    find(this.element, '.browse').addEventListener('click', () => void this.dialog.attempt(() => pickInto(this.path)))
   }
 
-  private setConnecting(connecting: boolean): void {
-    this.connecting = connecting
-    for (const control of this.controls) control.disabled = connecting
-    find(this.element, '.connect').textContent = connecting ? 'Connecting…' : 'Connect'
+  async show(catalog: Catalog, library: Library, { server, here }: Folder): Promise<void> {
+    if (this.dialog.isBusy) return
+    const folder = { id: catalog.id, library: library.id, server }
+    this.folder = folder
+    this.dialog.title = `Where is ${library.name}?`
+    find(this.element, '.where').textContent = SERVICES[catalog.service].name
+    find(this.element, '.server').textContent = server
+    this.path.value = here ?? ''
+    this.path.placeholder = here ? '' : 'Looking for it…'
+    this.dialog.show(this.path)
+    if (here) return
+    const likely = await invoke<string | null>('suggest_folder', folder).catch(() => null)
+    // It may be open for another folder by now.
+    if (this.folder !== folder) return
+    this.path.placeholder = '\\\\computer\\folder'
+    // What was typed meanwhile stays.
+    if (likely && !this.path.value) this.path.value = likely
+  }
+
+  hide(): void {
+    this.dialog.hide()
+  }
+
+  private async run(): Promise<boolean> {
+    const placed = await invoke<boolean>('place_folder', { ...this.folder, path: this.path.value })
+    if (placed) this.onPlaced()
+    return placed
   }
 }

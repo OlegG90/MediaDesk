@@ -5,7 +5,7 @@ import './agent.css'
 import { ActionSettings } from './actions'
 import { AgentPanel } from './agent'
 import { AgentSettings } from './agent-settings'
-import { Catalogs } from './catalogs'
+import { CatalogsPage } from './catalogs'
 import { GeneralSettings } from './general'
 import { isOffline, kindOf } from './media/library'
 import { MediaPage } from './media/page'
@@ -28,8 +28,8 @@ const AGENT = 'agent'
 const byId = (id: string): HTMLElement => find(document, `#${id}`)
 
 const agent = new AgentPanel(() => media.rescan())
-const catalogs = new Catalogs()
-/** Each folder in Media is an item under it. */
+const catalogs = new CatalogsPage()
+/** Each added folder is an item under Media. */
 const mediaGroup: NavGroup = { id: 'media', label: 'Media', icon: 'video', items: [], isPage: true }
 const folderItem = (source: Source): string => `media:${source.id}`
 const media = new MediaPage({
@@ -38,8 +38,7 @@ const media = new MediaPage({
     if (!media.element.hidden) pane.select(source ? folderItem(source) : 'media')
   },
   onFolders: (sources, names) => {
-    catalogs.update(sources, names)
-    mediaGroup.items = sources.filter(({ hidden }) => !hidden).map((source) => ({
+    mediaGroup.items = sources.map((source) => ({
       id: folderItem(source),
       label: names.get(source.id) ?? source.path,
       icon: kindOf(source).icon,

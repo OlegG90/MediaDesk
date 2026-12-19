@@ -10,8 +10,6 @@ export interface Source {
   path: string
   /** What the user calls it, when that isn't the folder's own name. */
   name?: string
-  /** Kept out of Media; files can still be copied to it. */
-  hidden?: boolean
   status: Status
   /** The folder is on another computer. */
   network: boolean

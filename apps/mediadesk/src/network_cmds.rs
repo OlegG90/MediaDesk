@@ -1,17 +1,12 @@
-//! Commands of the Catalogs page: the network folders.
+//! Commands for network folders.
 
 use crate::{network, window, CmdResult};
 use media_core::desk::Desk;
-use media_core::library::{is_network, Source, State as Reach, Status};
+use media_core::library::{is_network, Source, State as Reach};
 use media_core::scanner;
-use std::path::PathBuf;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
 use tauri::async_runtime::spawn_blocking;
 use tauri::{AppHandle, State};
-use tokio::time::timeout;
-
-/// How long a folder's computer may take to say how much room there is.
-const SPACE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Adds a network folder, with Windows asking for the name and password if it
 /// needs them. Returns false when the user cancels that.
@@ -21,35 +16,47 @@ pub(crate) async fn add_network_folder(
     desk: State<'_, Desk>,
     address: String,
     name: String,
-    hidden: bool,
 ) -> CmdResult<bool> {
     let path = folder_at(&address)?;
-    let mut status = scanner::probe(path.clone()).await;
-    if status.sign_in {
-        if !ask_to_sign_in(&app, path.clone()).await? {
-            return Ok(false);
-        }
-        status = scanner::probe(path.clone()).await;
-    }
-    if let Status { state: Reach::Unavailable, reason, .. } = status {
-        // Not added: more likely a slip in the address than a computer that is off.
-        return Err(format!("{} can't be opened: {}", path.display(), reason.unwrap_or_default()));
+    // One that can't be opened isn't added: more likely a slip in the address
+    // than a computer that is off.
+    if !open(&app, &path).await? {
+        return Ok(false);
     }
     let name = Some(name.trim().to_string()).filter(|name| !name.is_empty());
-    scanner::add(&desk, Source { path, name, hidden, ..Source::default() }).await?;
+    scanner::add(&desk, Source { path, name, ..Source::default() }).await?;
     Ok(true)
 }
 
-/// The network folder at an address as people write it.
-fn folder_at(address: &str) -> CmdResult<PathBuf> {
+/// Opens the folder, with Windows asking for the name and password if it needs
+/// them. Returns false when the user cancels that.
+pub(crate) async fn open(app: &AppHandle, path: &Path) -> CmdResult<bool> {
+    let mut status = scanner::probe(path.into()).await;
+    if status.sign_in {
+        if !ask_to_sign_in(app, path.into()).await? {
+            return Ok(false);
+        }
+        status = scanner::probe(path.into()).await;
+    }
+    match status.state {
+        Reach::Unavailable => Err(format!("{} can't be opened: {}", path.display(), status.reason.unwrap_or_default())),
+        _ => Ok(true),
+    }
+}
+
+/// The whole path in an address as people write it.
+pub(crate) fn path_at(address: &str) -> Option<PathBuf> {
     let address = address.trim().replace('/', r"\");
     let address = address.trim_end_matches('\\');
     // `Z:` alone would be the folder last used on that drive.
     let path = PathBuf::from(if address.ends_with(':') { format!(r"{address}\") } else { address.into() });
-    if !path.is_absolute() || !is_network(&path) {
-        return Err(r"A network folder has an address like \\computer\folder.".into());
-    }
-    Ok(path)
+    path.is_absolute().then_some(path)
+}
+
+/// The network folder at an address.
+fn folder_at(address: &str) -> CmdResult<PathBuf> {
+    let path = path_at(address).filter(|path| is_network(path));
+    path.ok_or_else(|| r"A network folder has an address like \\computer\folder.".into())
 }
 
 /// Signs in to the folder `id`. Returns false when the user cancels.
@@ -71,20 +78,6 @@ pub(crate) async fn sign_in(app: AppHandle, desk: State<'_, Desk>, id: String) -
 async fn ask_to_sign_in(app: &AppHandle, path: PathBuf) -> CmdResult<bool> {
     let owner = window::handle(app);
     spawn_blocking(move || network::sign_in(&path, owner)).await.map_err(|e| e.to_string())?
-}
-
-/// Shows a folder in Media or keeps it out.
-#[tauri::command(async)]
-pub(crate) async fn set_hidden(desk: State<'_, Desk>, id: String, hidden: bool) -> CmdResult<()> {
-    scanner::set_hidden(&desk, &id, hidden).await.map(|_| ())
-}
-
-/// The room left in a folder, in bytes; `None` when it can't be told.
-#[tauri::command(async)]
-pub(crate) async fn free_space(desk: State<'_, Desk>, id: String) -> CmdResult<Option<u64>> {
-    let path = desk.path_of(&id)?;
-    let asked = timeout(SPACE_TIMEOUT, spawn_blocking(move || network::free_space(&path))).await;
-    Ok(asked.ok().and_then(Result::ok).flatten())
 }
 
 #[cfg(test)]

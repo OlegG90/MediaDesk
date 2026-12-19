@@ -22,14 +22,9 @@ const POLL_BASE: Duration = Duration::from_secs(30);
 /// The longest a source waits between retries.
 const POLL_MAX: Duration = Duration::from_secs(600);
 
-/// Adds a folder to Media and scans it once, right away. One that was kept out
-/// of Media is shown there.
+/// Adds a folder as a source and scans it once, right away.
 pub async fn add_source(desk: &Desk, path: PathBuf) -> Result<Source, String> {
-    let hidden = desk.store.read(|s| s.sources.iter().find(|src| src.hidden && src.is_at(&path)).map(|src| src.id.clone()));
-    match hidden {
-        Some(id) => set_hidden(desk, &id, false).await,
-        None => add(desk, Source { path, ..Source::default() }).await,
-    }
+    add(desk, Source { path, ..Source::default() }).await
 }
 
 /// Adds the folder as it is given, but for its id, and scans it once, right away.
@@ -45,37 +40,21 @@ pub async fn add(desk: &Desk, mut source: Source) -> Result<Source, String> {
     })?;
     store.save()?;
     library.notify();
-    scan(desk, source).await
-}
-
-/// Keeps a folder out of Media, or shows it there and scans it.
-pub async fn set_hidden(desk: &Desk, id: &str, hidden: bool) -> Result<Source, String> {
-    let Desk { store, library } = desk;
-    let source = store.update(|s| {
-        let source = s.sources.iter_mut().find(|src| src.id == id)?;
-        source.hidden = hidden;
-        Some(source.clone())
-    });
-    let source = source.ok_or("the folder is gone")?;
-    // Its files leave the list at once, or come with the scan.
-    library.remove(id);
-    store.save()?;
-    scan(desk, source).await
-}
-
-/// Scans one source and keeps what came of it.
-async fn scan(desk: &Desk, mut source: Source) -> Result<Source, String> {
     let (status, entries) = scan_with_timeout(source.clone()).await;
     source.status = status.clone();
     record(desk, &source, status, entries);
-    desk.store.save()?;
-    desk.library.save();
+    store.save()?;
+    library.save();
     Ok(source)
 }
 
 /// Whether the folder at `path` can be opened.
 pub async fn probe(path: PathBuf) -> Status {
-    scan_with_timeout(Source { path, hidden: true, ..Source::default() }).await.0
+    let tried = tokio::task::spawn_blocking(move || library::try_folder(&path));
+    match timeout(SCAN_TIMEOUT, tried).await {
+        Ok(Ok(status)) => status,
+        _ => Status::unavailable("it did not answer in time"),
+    }
 }
 
 /// Removes a source and its cached entries.
@@ -128,7 +107,7 @@ pub async fn find(desk: &Desk, path: &Path) -> Found {
     // The same folder can go by several names: a mapped drive, a share, a link.
     // Each source answers on its own, so a dead share holds up only itself.
     let mut roots = JoinSet::new();
-    for source in store.read(|s| s.sources.iter().filter(|src| !src.hidden).cloned().collect::<Vec<_>>()) {
+    for source in store.read(|s| s.sources.clone()) {
         roots.spawn(async move { (canonical(source.path.clone()).await, source) });
     }
     let (mut places, mut silent) = (Vec::new(), false);
@@ -244,13 +223,13 @@ async fn scan_with_timeout(source: Source) -> (Status, Vec<Entry>) {
 }
 
 /// Records a scan's outcome on the source itself and in the library, unless
-/// the source was removed, hidden or shown while it was being scanned. Its id
+/// the source was removed while it was being scanned. Its id
 /// may then already be another folder's.
 fn record(Desk { store, library }: &Desk, scanned: &Source, status: Status, entries: Vec<Entry>) {
-    let is_same = |src: &Source| src.id == scanned.id && src.path == scanned.path && src.hidden == scanned.hidden;
+    let is_same = |src: &Source| src.id == scanned.id && src.path == scanned.path;
     let before = store.update(|s| {
         let source = s.sources.iter_mut().find(|src| is_same(src))?;
-        // While the settings are held, so that the source isn't removed or hidden in between.
+        // While the settings are held, so that the source isn't removed in between.
         library.apply(&scanned.id, status.clone(), entries);
         Some(std::mem::replace(&mut source.status, status.clone()))
     });
@@ -315,27 +294,6 @@ mod tests {
 
         record(&desk, &old, Status::unavailable("gone"), Vec::new());
         assert_eq!(desk.store.read(|s| s.sources[0].status.clone()), Status::available());
-    }
-
-    #[tokio::test]
-    async fn a_folder_goes_out_of_media_and_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let films = dir.path().join("Films");
-        std::fs::create_dir(&films).unwrap();
-        std::fs::write(films.join("a.mkv"), b"a").unwrap();
-        let desk = Desk::load(&dir.path().join("mediadesk.json"));
-        let source = add(&desk, Source { path: films.clone(), hidden: true, ..Source::default() }).await.unwrap();
-        assert_eq!((source.status, desk.library.entries().len()), (Status::available(), 0));
-        assert_eq!(find(&desk, &films.join("a.mkv")).await, Found::Elsewhere);
-
-        // Added in Media, it is shown there under its old id.
-        let shown = add_source(&desk, films.clone()).await.unwrap();
-        assert_eq!((shown.id.as_str(), shown.hidden, desk.library.entries().len()), (source.id.as_str(), false, 1));
-        // A scan from before doesn't bring its files back.
-        let late = library::scan_source(&shown);
-        set_hidden(&desk, &source.id, true).await.unwrap();
-        record(&desk, &shown, late.0, late.1);
-        assert!(desk.library.entries().is_empty());
     }
 
     #[test]

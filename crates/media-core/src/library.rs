@@ -21,9 +21,6 @@ pub struct Source {
     /// What the user calls it, when that isn't the folder's own name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Kept out of Media: its files aren't listed, but it can be copied to.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub hidden: bool,
     #[serde(default)]
     pub status: Status,
 }
@@ -221,15 +218,11 @@ impl Entry {
 /// Scans one source. The scanner calls this on a background thread: a source on a
 /// dead network share can block in `read_dir` for a long time, which is fine
 /// there but must never touch the UI thread. An error marks the source
-/// unavailable with a reason; the last good entries stay in the cache. Of a
-/// hidden source only the folder itself is tried.
+/// unavailable with a reason; the last good entries stay in the cache.
 pub fn scan_source(source: &Source) -> (Status, Vec<Entry>) {
-    // Opening it tells more than asking whether it is there.
-    if let Err(error) = std::fs::read_dir(&source.path) {
-        return (Status::closed(&source.path, &error), Vec::new());
-    }
-    if source.hidden {
-        return (Status::available(), Vec::new());
+    let status = try_folder(&source.path);
+    if status.state != State::Available {
+        return (status, Vec::new());
     }
     let mut entries = Vec::new();
     match walk(&source.path, source, &mut entries) {
@@ -238,6 +231,15 @@ pub fn scan_source(source: &Source) -> (Status, Vec<Entry>) {
             (Status::available(), entries)
         }
         Err(reason) => (Status::unavailable(reason), Vec::new()),
+    }
+}
+
+/// Whether the folder can be opened. Blocks while its computer doesn't answer.
+pub fn try_folder(path: &Path) -> Status {
+    // Opening it tells more than asking whether it is there.
+    match std::fs::read_dir(path) {
+        Ok(_) => Status::available(),
+        Err(error) => Status::closed(path, &error),
     }
 }
 
@@ -613,15 +615,6 @@ mod tests {
         let (status, entries) = scan_source(&source(&gone));
         assert!(matches!(status.state, State::Unavailable));
         assert!(entries.is_empty());
-    }
-
-    #[test]
-    fn a_hidden_folder_is_tried_but_not_listed() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("a.mp4"), b"a").unwrap();
-        let hidden = |path: &Path| Source { hidden: true, ..source(path) };
-        assert_eq!(scan_source(&hidden(dir.path())), (Status::available(), vec![]));
-        assert_eq!(scan_source(&hidden(&dir.path().join("gone"))).0.state, State::Unavailable);
     }
 
     #[test]

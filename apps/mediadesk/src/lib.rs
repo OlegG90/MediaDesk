@@ -3,6 +3,7 @@
 mod actions_cmds;
 mod agent;
 mod asked;
+mod catalogs;
 mod cli;
 mod console;
 mod dialogs;
@@ -74,8 +75,14 @@ pub fn run() {
             library_cmds::entries,
             network_cmds::add_network_folder,
             network_cmds::sign_in,
-            network_cmds::set_hidden,
-            network_cmds::free_space,
+            catalogs::cmds::catalogs,
+            catalogs::cmds::connect_catalog,
+            catalogs::cmds::refresh_catalog,
+            catalogs::cmds::remove_catalog,
+            catalogs::cmds::locate_folders,
+            catalogs::cmds::suggest_folder,
+            catalogs::cmds::place_folder,
+            catalogs::cmds::set_main_library,
             asked::asked_file,
             actions_cmds::actions,
             actions_cmds::add_action,
