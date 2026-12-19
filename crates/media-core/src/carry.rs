@@ -3,6 +3,7 @@
 
 use crate::library::is_unchanged;
 use crate::rename::move_file;
+use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -37,11 +38,25 @@ pub(crate) fn carry(from: &Path, to: &Path, keep: bool, watch: Watch) -> io::Res
         return Err(io::ErrorKind::AlreadyExists.into());
     }
     let part = part_of(to);
-    let copied = copy(from, &part, watch).and_then(|()| move_file(&part, to));
+    let copied = copy(from, &part, watch).and_then(|()| complete(from, &part)).and_then(|()| move_file(&part, to));
     if copied.is_err() {
         let _ = std::fs::remove_file(&part);
     }
     copied.map(|()| Carried::Copied)
+}
+
+/// Makes sure that all of the copy is on the disk: the other file may go next.
+fn complete(from: &Path, part: &Path) -> io::Result<()> {
+    match OpenOptions::new().write(true).open(part) {
+        Ok(file) => file.sync_all()?,
+        // The copy of a read-only file is read-only too.
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {}
+        Err(e) => return Err(e),
+    }
+    match part.metadata()?.len() == from.metadata()?.len() {
+        true => Ok(()),
+        false => Err(io::Error::other("the copy isn't complete")),
+    }
 }
 
 /// Removes the file that was copied, if it is still the one that was.

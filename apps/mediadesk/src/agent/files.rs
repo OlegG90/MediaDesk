@@ -36,10 +36,10 @@ struct Named {
 }
 
 #[derive(Debug, Deserialize)]
-struct Unnamed {
-    id: usize,
+pub(super) struct Unnamed {
+    pub(super) id: usize,
     #[serde(default)]
-    why: String,
+    pub(super) why: String,
 }
 
 /// A proposal that fits the selection.
@@ -99,14 +99,18 @@ impl Selection {
         &self.entries
     }
 
-    /// Leaves out the files that went elsewhere. The rest get new numbers.
+    /// Leaves out the files that went to other folders. The rest get new numbers.
     pub(crate) fn leave(&mut self, moved: &[Moved]) {
-        self.first += self.entries.len();
-        self.entries.retain(|entry| !moved.iter().any(|one| one.from == entry.path));
+        let went = |entry: &Entry| moved.iter().any(|one| one.from == entry.path && one.from.parent() != one.to.parent());
+        if self.entries.iter().any(went) {
+            self.first += self.entries.len();
+            self.entries.retain(|entry| !went(entry));
+        }
     }
 
     /// Follows files that got other names.
     pub(crate) fn follow(&mut self, moved: &[Moved]) {
+        self.leave(moved);
         for entry in &mut self.entries {
             let Some(one) = moved.iter().find(|one| one.from == entry.path) else { continue };
             let Some(name) = one.to.file_name().map(|name| name.to_string_lossy().into_owned()) else { continue };

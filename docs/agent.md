@@ -71,7 +71,7 @@ A small Pi extension that ships with Media Desk. Its tools don't do the work: ea
 
 | Tool | What it does |
 |---|---|
-| `mediadesk_selection` | The selected files: an `id` per file and its path relative to the added folder, its size, and the tags of music; and the names of the databases that can be searched |
+| `mediadesk_selection` | The selected files: an `id` per file and its path relative to the added folder, its size, and the tags of music once the notice about catalogs is accepted; and the names of the databases that can be searched |
 | `mediadesk_lookup` | A search in one of the sources from the settings: `{source, query, year?, kind?, season?, language?}` → up to five candidates, and the episodes of the season; `{source, id}` → the plot and the cast of one |
 | `mediadesk_propose` | Hands Media Desk a plan (below). Media Desk checks it and opens the preview; the tool's answer says what passed |
 | `mediadesk_catalogs` | The libraries of the connected catalogs: a number, the name, the kind, what each is the main library for, and a few of its files as they are laid out; the templates for new folders |
@@ -108,7 +108,7 @@ The plan is untrusted input. The app, not the prompt, guarantees that:
 2. The preview lists old → new and the reason, a tick for each change, and the skipped files. Nothing is ticked that has a conflict.
 3. Apply writes the ticked changes only, from the plan the app has kept; the window sends back ids, not names.
 4. Right before each write the file's size and time are compared with those at the preview; a file changed since is left alone and reported.
-5. Each apply is written to a log, `mediadesk.undo.json`, before the first file is touched: old and new path, folders created *(planned: tags before and after)*. Without the log nothing is renamed. "Undo last" moves the files back, restores the tags and removes the folders it created if they are empty. A file changed since the apply is left alone and reported.
+5. Each apply is written to a log, `mediadesk.undo.json`, before the first file is touched: old and new path, folders created *(planned: tags before and after)*. Without the log nothing is renamed. "Undo last" moves the files back, restores the tags and removes the folders it created if they are empty. A file changed since the apply is left alone and reported; one whose disk or share is away can be tried again.
 6. The folder is rescanned, and the result says what was done and what wasn't.
 
 ## Places in catalogs

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { files } from './shared/changes'
-import { attempt, button, el } from './shared/dom'
+import { attempt, button, el, redraw } from './shared/dom'
 import type { Outcome } from './shared/types'
 
 /** Where a file is to go. */
@@ -85,7 +85,9 @@ export class PlacesDialog {
     this.plan = plan
     this.render()
     this.element.hidden = false
-    this.cancel.focus()
+    // Not out of a message being written.
+    const { activeElement } = document
+    if (!(activeElement instanceof HTMLTextAreaElement && activeElement.value)) this.cancel.focus()
   }
 
   hide(): void {
@@ -106,7 +108,7 @@ export class PlacesDialog {
     const title = rows.length === 1 ? `Put ${rows[0].name} into a catalog` : `Put ${files(rows.length)} into catalogs`
     this.heading.textContent = title
     this.element.setAttribute('aria-label', title)
-    this.list.replaceChildren(...rows.map((row) => this.row(row)))
+    redraw(this.list, rows.map((row) => this.row(row)), (control) => control.dataset.id)
     this.renderButtons()
   }
 
@@ -127,6 +129,7 @@ export class PlacesDialog {
     tick.type = 'checkbox'
     tick.checked = this.isTicked(row)
     tick.disabled = this.moving || !place || conflict !== null
+    tick.dataset.id = `tick ${key}`
     tick.addEventListener('change', () => {
       this.ticks.set(key, tick.checked)
       this.renderButtons()
@@ -141,6 +144,7 @@ export class PlacesDialog {
     if (conflict) text.append(el('div', 'note warn', conflict))
     const change = button('quiet', [place ? 'Change…' : 'Choose…'], () => void this.change(key))
     change.setAttribute('aria-label', `Choose another place for ${name}`)
+    change.dataset.id = `change ${key}`
     change.disabled = this.moving || this.choosing
     return el('li', 'places-row', el('label', '', tick, text), change)
   }
@@ -177,12 +181,8 @@ export class PlacesDialog {
       outcome = await invoke<Outcome>('place_apply', { id, keys, keep })
     })
     this.moving = false
+    this.render()
     if (outcome) this.hide()
-    else {
-      // A plan is applied once: there is nothing more to do here.
-      this.renderButtons()
-      this.go.disabled = true
-    }
     this.onDone(outcome, keep)
   }
 }

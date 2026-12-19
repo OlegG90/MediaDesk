@@ -10,7 +10,7 @@ const TEMPLATE = `
     <h2>Agent</h2>
     <select class="model" aria-label="Model" hidden></select>
     <button type="button" class="new quiet">New chat</button>
-    <button type="button" class="undo quiet" title="Give the files of the last change their old names and places back">Undo last</button>
+    <button type="button" class="undo quiet">Undo last</button>
     <button type="button" class="close quiet">Close</button>
   </header>
   <p class="error" hidden></p>
@@ -56,7 +56,7 @@ interface Settings {
   dock: 'right' | 'bottom'
   accepted: boolean
   acceptedCatalogs: boolean
-  canUndo: boolean
+  undo: string | null
 }
 
 type News =
@@ -106,7 +106,9 @@ export class AgentPanel {
   private readonly places = new PlacesDialog((outcome, keep) => this.placed(outcome, keep))
   /** How far the files that are moved back are. */
   private progress: HTMLElement | null = null
-  private canUndo = false
+  /** What can be undone. */
+  private last: string | null = null
+  private undoing = false
   /** The message being written. */
   private message: HTMLElement | null = null
   /** The last error shown: Pi may still try again. */
@@ -130,7 +132,7 @@ export class AgentPanel {
     this.model = find<HTMLSelectElement>(this.element, '.model')
     this.onClick('.close', () => this.close())
     this.onClick('.new', () => this.startAnew())
-    this.onClick('.undo', () => this.undo())
+    this.onClick('.undo', () => (this.undoing ? attempt(this.error, () => invoke('place_stop')) : this.undo()))
     this.onClick('.accept', () => this.accept())
     this.onClick('.propose', () => this.send('Propose names for the selected files.'))
     this.onClick('.put', () => this.findPlaces())
@@ -157,11 +159,11 @@ export class AgentPanel {
 
   /** Puts the panel where the settings say. */
   async place(): Promise<void> {
-    const { dock, accepted, acceptedCatalogs, canUndo } = await invoke<Settings>('agent_settings')
+    const { dock, accepted, acceptedCatalogs, undo } = await invoke<Settings>('agent_settings')
     this.element.parentElement?.classList.toggle('agent-below', dock === 'bottom')
     this.accepted = accepted
     this.acceptedCatalogs = acceptedCatalogs
-    this.canUndo = canUndo
+    this.last = undo
     this.render()
   }
 
@@ -184,6 +186,11 @@ export class AgentPanel {
   }
 
   private findPlaces(): void {
+    if (this.busy) {
+      this.error.textContent = 'The agent is answering. Wait until it is done, or stop it.'
+      this.error.hidden = false
+      return
+    }
     this.putting = !this.accepted || !this.acceptedCatalogs
     this.render()
     if (!this.putting) void this.send('Find places in my catalogs for the selected files.')
@@ -319,7 +326,10 @@ export class AgentPanel {
     find<HTMLButtonElement>(this.form, '.put').hidden = !this.hasFiles
     find<HTMLButtonElement>(this.form, '.put').disabled = !can && this.accepted
     find<HTMLButtonElement>(this.element, '.new').disabled = !this.ready
-    find<HTMLButtonElement>(this.element, '.undo').disabled = !this.canUndo
+    const undo = find<HTMLButtonElement>(this.element, '.undo')
+    undo.textContent = this.undoing ? 'Stop undoing' : 'Undo last'
+    undo.disabled = !this.undoing && !this.last
+    undo.title = this.last ? `Give ${this.last} the old name and place back` : ''
   }
 
   private async send(message: string): Promise<void> {
@@ -430,12 +440,14 @@ export class AgentPanel {
 
   private async undo(): Promise<void> {
     // Files may have to be copied back, which takes a while.
-    this.canUndo = false
+    this.undoing = true
     this.render()
     await this.rename(async () => {
       const outcome = await invoke<Outcome>('agent_undo')
       this.report(`${files(outcome.done)} as before again.`, outcome)
     })
+    this.undoing = false
+    this.render()
     this.progress?.remove()
     this.progress = null
   }
@@ -444,8 +456,8 @@ export class AgentPanel {
   private placed(outcome: Outcome | undefined, keep: boolean): void {
     if (outcome) {
       this.report(`${files(outcome.done)} ${keep ? 'copied' : 'moved'} into the catalogs.`, outcome)
-      // Those that went are no longer selected.
-      if (!keep && outcome.done && !outcome.notes.length) {
+      // Those that went are no longer selected; others may have been chosen since.
+      if (!keep && outcome.done && !outcome.notes.length && !this.chosen) {
         this.choose('', [])
         this.chosen = null
       }

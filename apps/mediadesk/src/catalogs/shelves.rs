@@ -17,6 +17,10 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 /// The most that one search answers with.
 const MOST_FOUND: usize = 20;
 
+/// Folders that a NAS or Windows keeps for itself.
+const SYSTEM: [&str; 8] =
+    ["@eaDir", "@Recycle", "@Recently-Snapshot", "#recycle", "#snapshot", "$RECYCLE.BIN", "System Volume Information", "lost+found"];
+
 /// One folder of a library.
 #[derive(Debug, Clone)]
 pub(crate) struct Shelf {
@@ -41,6 +45,12 @@ pub(crate) struct Item {
     pub(crate) path: String,
     /// Of a file.
     pub(crate) size: Option<u64>,
+}
+
+impl Item {
+    pub(crate) fn name(&self) -> &str {
+        self.path.rsplit('/').next().unwrap_or_default()
+    }
 }
 
 /// The folders of all libraries whose place here is known.
@@ -68,6 +78,12 @@ pub(crate) fn shelves(settings: &Settings) -> Vec<Shelf> {
 }
 
 impl Shelf {
+    /// Whether it is still the same folder of the same library.
+    pub(crate) fn is(&self, other: &Shelf) -> bool {
+        let same = |shelf: &Shelf| (shelf.catalog.clone(), shelf.name.clone(), shelf.kind, shelf.server.clone(), shelf.here.clone());
+        same(self) == same(other)
+    }
+
     /// Whether files of this kind have a place here.
     pub(crate) fn takes(&self, kind: FileKind) -> bool {
         (self.kind == Kind::Music) == (kind == FileKind::Audio)
@@ -92,14 +108,16 @@ impl Shelf {
     fn items(&self, inside: &str) -> std::io::Result<Vec<Item>> {
         let mut items = Vec::new();
         for item in std::fs::read_dir(self.here.join(inside))? {
-            let item = item?;
+            // One that can't be read doesn't hide the rest.
+            let Ok(item) = item else { continue };
+            let Ok(meta) = item.metadata() else { continue };
             let name = item.file_name().to_string_lossy().into_owned();
-            let is_folder = item.file_type()?.is_dir();
-            if name.starts_with(['.', '@', '$', '#']) || !(is_folder || FileKind::of(&name).plays()) {
+            let is_folder = meta.is_dir();
+            if SYSTEM.contains(&name.as_str()) || !(is_folder || FileKind::of(&name).plays()) {
                 continue;
             }
             let path = if inside.is_empty() { name } else { format!("{inside}/{name}") };
-            let size = if is_folder { None } else { Some(item.metadata()?.len()) };
+            let size = (!is_folder).then_some(meta.len());
             items.push(Item { path, size });
         }
         items.sort_by_key(|item| item.path.to_lowercase());
@@ -136,18 +154,15 @@ impl Shelf {
     }
 
     /// The folders and files whose names have all the words. Artists may be
-    /// below another folder, so music is looked for one folder deeper.
+    /// below another folder, so music not found is looked for one folder deeper.
     async fn named(&self, words: &[String]) -> Result<Vec<Item>, String> {
         let (shelf, words) = (self.clone(), words.to_vec());
         let named = move || {
-            let mut found = Vec::new();
-            for item in shelf.items("")? {
-                if has_words(&item.path, &words) {
-                    found.push(item);
-                } else if shelf.kind == Kind::Music && item.size.is_none() {
-                    let deeper = shelf.items(&item.path).unwrap_or_default().into_iter();
-                    let name = |item: &Item| item.path.rsplit('/').next().unwrap_or_default().to_string();
-                    found.extend(deeper.filter(|item| has_words(&name(item), &words)));
+            let (mut found, rest): (Vec<Item>, Vec<Item>) = shelf.items("")?.into_iter().partition(|item| has_words(&item.path, &words));
+            if found.is_empty() && shelf.kind == Kind::Music {
+                for folder in rest.iter().filter(|item| item.size.is_none()) {
+                    let deeper = shelf.items(&folder.path).unwrap_or_default().into_iter();
+                    found.extend(deeper.filter(|item| has_words(item.name(), &words)));
                 }
             }
             Ok(found)
@@ -184,16 +199,21 @@ pub(crate) async fn search(desk: &Desk, shelves: &[Shelf], query: &str, kind: Op
     let services: BTreeSet<&str> =
         wanted.iter().filter(|(_, shelf)| shelf.service == Service::Jellyfin).map(|(_, shelf)| shelf.catalog.as_str()).collect();
     let by_name = async {
+        let named = |(number, shelf): &(usize, &Shelf)| {
+            let (number, shelf, words) = (*number, (*shelf).clone(), query_words.clone());
+            tokio::spawn(async move { (number, shelf.named(&words).await) })
+        };
+        let asked: Vec<_> = wanted.iter().map(named).collect();
         let mut found = Vec::new();
-        for (number, shelf) in &wanted {
-            found.push((*number, shelf.named(&query_words).await));
+        for named in asked {
+            found.extend(named.await.ok());
         }
         found
     };
     let by_title = async {
         let mut found = Vec::new();
         for catalog in services {
-            found.push(titled(desk, catalog, query).await);
+            found.push((catalog, titled(desk, catalog, query).await));
         }
         found
     };
@@ -205,13 +225,15 @@ pub(crate) async fn search(desk: &Desk, shelves: &[Shelf], query: &str, kind: Op
             Err(why) => failed.push(why),
         }
     }
-    for paths in by_title {
-        let paths = paths.unwrap_or_else(|why| {
-            failed.push(why);
+    for (catalog, paths) in by_title {
+        let paths = paths.unwrap_or_else(|_| {
+            // Why has the server's address, which is not for the model.
+            failed.push("Jellyfin could not be asked".into());
             Vec::new()
         });
         for path in paths {
-            let place = wanted.iter().find_map(|(number, shelf)| Some((*number, below(&shelf.server, &path)?)));
+            let of_catalog = wanted.iter().filter(|(_, shelf)| shelf.catalog == catalog);
+            let place = of_catalog.into_iter().find_map(|(number, shelf)| Some((*number, below(&shelf.server, &path)?)));
             let Some((number, inside)) = place else { continue };
             let item = Item { path: inside.to_string_lossy().replace('\\', "/"), size: None };
             // It may be a file in a folder that was found by its name.

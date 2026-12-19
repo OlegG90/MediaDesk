@@ -3,8 +3,8 @@
 //! library's folder, and nothing is ever written over.
 
 use crate::busy::Write;
-use crate::library::{lower, modified, Entry};
-use crate::rename::{self, check, is_taken, Moved, Outcome, UndoLog};
+use crate::library::{lower, Entry};
+use crate::rename::{self, check, is_taken, look_at, Moved, Outcome, UndoLog};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -33,7 +33,8 @@ pub struct Checked {
 }
 
 impl Placed {
-    fn folder(&self) -> PathBuf {
+    /// The folder they go to, which may have to be made.
+    pub fn folder(&self) -> PathBuf {
         self.way.iter().fold(self.root.clone(), |folder, name| folder.join(name))
     }
 
@@ -94,18 +95,9 @@ pub fn look(places: &mut [Placed]) -> Vec<Checked> {
         }
         let missing = place.missing().len();
         let fresh = (0..place.way.len()).map(|i| i + missing >= place.way.len()).collect();
-        Checked { fresh, conflict: read(&mut place.files).err().or_else(|| against(place, &targets)) }
+        Checked { fresh, conflict: place.files.iter_mut().try_for_each(look_at).err().or_else(|| against(place, &targets)) }
     };
     places.iter_mut().map(look).collect()
-}
-
-/// Reads the files' present sizes and times.
-fn read(files: &mut [Entry]) -> Result<(), String> {
-    for entry in files {
-        let meta = entry.path.symlink_metadata().map_err(|e| format!("{}: {e}", entry.name))?;
-        (entry.size, entry.mtime) = (meta.len(), modified(&meta));
-    }
-    Ok(())
 }
 
 /// The first reason why the files can't go to this place.
@@ -208,7 +200,9 @@ mod tests {
         assert_eq!((outcome.done, outcome.notes.len(), outcome.moved.len()), (3, 0, 4));
         assert!(rig.has("library/New (2020)/Season 01/a1.srt") && rig.has("library/Old/Season 02/old.mkv") && !rig.has("in/a1.mkv"));
 
-        // Something else came into one of the folders: it stays.
+        // The old folder went since; it is made again. Something else came
+        // into one of the new folders: that stays.
+        fs::remove_dir(rig.dir.path().join("in")).unwrap();
         fs::write(rig.dir.path().join("library/Old/Season 02/note.txt"), b"mine").unwrap();
         assert_eq!(rig.log.undo_last(SILENT).unwrap().done, 3);
         assert!(["in/a1.mkv", "in/a1.srt", "in/a2.mkv", "in/old.mkv"].iter().all(|path| rig.has(path)));
@@ -254,6 +248,19 @@ mod tests {
         assert_eq!(fs::read_dir(rig.dir.path().join("library/New")).unwrap().count(), 1);
         // There is nothing to move back.
         assert!(rig.log.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_stop_holds_for_renames_too() {
+        let rig = Rig::new();
+        let mut places = [rig.placed(&["a.mkv"], "New"), rig.placed(&["b.mkv"], "New")];
+        look(&mut places);
+        let stopped = apply(places.to_vec(), false, rig.log.clone(), |file, _, _| !file.ends_with("b.mkv")).await.unwrap();
+        assert_eq!((stopped.done, stopped.notes.len()), (1, 1));
+        assert!(rig.has("library/New/a.mkv") && rig.has("in/b.mkv"));
+        assert_eq!(rig.log.last().as_deref(), Some("a.mkv"));
+        assert_eq!(rig.log.undo_last(SILENT).unwrap().done, 1);
+        assert!(rig.has("in/a.mkv") && !rig.has("library/New"));
     }
 
     #[test]

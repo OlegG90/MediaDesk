@@ -45,8 +45,10 @@ pub(crate) struct Agent {
     plan: LastPlan,
     /// The libraries as the agent was last told of them, by their numbers.
     shelves: Mutex<Vec<Shelf>>,
-    /// Shared with the thread that looks at the disk for it.
-    places: Arc<Mutex<Places>>,
+    /// The plan of places the user sees.
+    places: Mutex<Places>,
+    /// Held while files are moved, there or back: one thing at a time.
+    moving: tokio::sync::Mutex<()>,
     /// The user wants the files being moved to stop.
     stop: Arc<AtomicBool>,
     log: Arc<UndoLog>,
@@ -110,7 +112,8 @@ impl Agent {
             selection: Mutex::default(),
             plan: LastPlan::default(),
             shelves: Mutex::default(),
-            places: Arc::default(),
+            places: Mutex::default(),
+            moving: tokio::sync::Mutex::default(),
             stop: Arc::default(),
             log: Arc::new(UndoLog::load(undo)),
             news: Mutex::default(),
@@ -220,28 +223,50 @@ impl Agent {
         Ok(())
     }
 
+    /// Begins to move files, unless others are being moved.
+    fn begin(&self) -> CmdResult<tokio::sync::MutexGuard<'_, ()>> {
+        let turn = self.moving.try_lock().map_err(|_| "Other files are being moved: wait until that is done, or stop it.")?;
+        self.stop.store(false, Ordering::SeqCst);
+        Ok(turn)
+    }
+
     /// Checks a plan of places and shows it to the user. The answer is for the agent.
     async fn place(&self, app: &AppHandle, proposal: places::Proposal) -> CmdResult<String> {
         let desk = app.state::<Desk>();
         self.catch_up(&desk).await?;
+        if self.moving.try_lock().is_err() {
+            return Err("files of the plan before are being moved now; hand this over again when the user says so".into());
+        }
         let shelves = self.shelves.lock().unwrap().clone();
+        let now = desk.store.read(shelves::shelves);
+        if !shelves.iter().all(|shelf| now.iter().any(|one| one.is(shelf))) {
+            return Err("the user's libraries have changed; call mediadesk_catalogs again".into());
+        }
         let rows = places::fit(&self.selection.lock().unwrap(), &shelves, proposal, |files| desk.library.beside(files))?;
-        self.places.lock().unwrap().set(rows);
-        let shown = self.look().await?;
+        if rows.is_empty() {
+            return Err("no files are selected".into());
+        }
+        let id = self.places.lock().unwrap().set(rows);
+        let shown = self.look(id).await?;
         let report = self.places.lock().unwrap().report();
         app.emit_to(LABEL, "agent-places", shown).map_err(|e| e.to_string())?;
         Ok(report)
     }
 
-    /// The plan of places as it is on the disk now.
-    async fn look(&self) -> CmdResult<places::Shown> {
-        let places = self.places.clone();
-        spawn_blocking(move || places.lock().unwrap().look()).await.map_err(|e| e.to_string())
+    /// The plan `id` as it is on the disk now. A share may take long to answer,
+    /// so the plan isn't held meanwhile.
+    async fn look(&self, id: u64) -> CmdResult<places::Shown> {
+        let mut placed = self.places.lock().unwrap().placed(id)?;
+        let look = spawn_blocking(move || {
+            let checked = placing::look(&mut placed);
+            (placed, checked)
+        });
+        let (placed, checked) = look.await.map_err(|e| e.to_string())?;
+        self.places.lock().unwrap().keep(id, placed, checked)
     }
 
     /// Moves the files to their places, or copies them.
     async fn put(&self, app: &AppHandle, placed: Vec<Placed>, keep: bool) -> CmdResult<Outcome> {
-        self.stop.store(false, Ordering::SeqCst);
         let outcome = placing::apply(placed, keep, self.log.clone(), self.watch(app)).await?;
         if !outcome.moved.is_empty() {
             self.renames.fetch_add(1, Ordering::SeqCst);
@@ -299,11 +324,11 @@ fn tell_services(app: &AppHandle, outcome: &Outcome) {
 }
 
 /// The selected files for the agent, with their sizes and the tags of the music
-/// among them. Reads the files.
-fn described(entries: &[media_core::library::Entry], mut files: Value) -> Value {
+/// among them when the user agreed to that. Reads the files.
+fn described(entries: &[media_core::library::Entry], mut files: Value, with_tags: bool) -> Value {
     for (entry, file) in entries.iter().zip(files.as_array_mut().into_iter().flatten()) {
         file["size"] = json!(format!("{} MB", entry.size.div_ceil(1_000_000)));
-        if entry.kind != FileKind::Audio || !has_tags(&entry.name) {
+        if !with_tags || entry.kind != FileKind::Audio || !has_tags(&entry.name) {
             continue;
         }
         if let Ok(tags) = crate::media::audio::probe(&entry.path) {
@@ -337,7 +362,10 @@ async fn answer(app: AppHandle, Call { tool, args }: Call) -> Result<String, Str
                 let selection = agent.selection.lock().unwrap();
                 (selection.entries().to_vec(), selection.list())
             };
-            let read = spawn_blocking(move || (described(&entries, files), lookup::ready(&desk.state::<Desk>().store)));
+            let read = spawn_blocking(move || {
+                let store = &desk.state::<Desk>().store;
+                (described(&entries, files, store.read(|s| s.agent_accepted_catalogs)), lookup::ready(store))
+            });
             let (files, databases) = read.await.map_err(|e| e.to_string())?;
             let mut answer = json!({ "files": files, "databases": databases });
             if files.as_array().is_some_and(Vec::is_empty) {

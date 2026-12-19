@@ -30,11 +30,11 @@ pub(super) struct Login {
 impl Login {
     /// Signs in, for any number of questions. Blocks while it waits for the network.
     pub(super) fn open(self) -> Result<Session, String> {
-        let signed = match self.service {
-            Service::Jellyfin => jellyfin::sign_in(&self),
+        let (signed, subsonic) = match self.service {
+            Service::Jellyfin => (jellyfin::sign_in(&self), None),
             Service::Navidrome => navidrome::sign_in(&self)?,
         };
-        Ok(Session { login: self, signed })
+        Ok(Session { login: self, signed, subsonic })
     }
 }
 
@@ -63,6 +63,8 @@ pub(super) struct Session {
     pub(super) login: Login,
     /// The header that signs each question, with its value.
     signed: (&'static str, String),
+    /// The token and salt for the other way Navidrome is asked.
+    subsonic: Option<(String, String)>,
 }
 
 impl Session {
@@ -95,7 +97,7 @@ impl Session {
     pub(super) fn look_again(&self, paths: BTreeSet<String>) -> Result<(), String> {
         match self.login.service {
             Service::Jellyfin => jellyfin::look_again(self, paths),
-            Service::Navidrome => navidrome::look_again(&self.login),
+            Service::Navidrome => navidrome::look_again(self),
         }
     }
 
@@ -260,33 +262,33 @@ mod jellyfin {
 mod navidrome {
     use super::{agent, below, items, json, not_there, plain_path, read, Folder, Kind, Library, Login, PathBuf, Session, Value, FILES};
 
+    /// The header that signs each question, and the token and salt for Subsonic's way.
+    type Signed = ((&'static str, String), Option<(String, String)>);
+
     /// Signs in for a token, and returns the header with it. Only an administrator
     /// is told where the libraries are.
-    pub(super) fn sign_in(login: &Login) -> Result<(&'static str, String), String> {
-        let answer = signed_in(login)?;
+    pub(super) fn sign_in(login: &Login) -> Result<Signed, String> {
+        let who = json!({ "username": login.user, "password": login.secret });
+        let request = agent().post(format!("{}/auth/login", login.url)).header("Content-Type", "application/json");
+        let answer = read(login, request.send(who.to_string()))?.unwrap_or_default();
         let token = answer["token"].as_str().ok_or_else(|| not_there(login))?;
         if answer["isAdmin"] != true {
             return Err("Navidrome tells only an administrator where its libraries are".into());
         }
-        Ok(("X-ND-Authorization", format!("Bearer {token}")))
-    }
-
-    /// What Navidrome answers to the name and password.
-    fn signed_in(login: &Login) -> Result<Value, String> {
-        let who = json!({ "username": login.user, "password": login.secret });
-        let request = agent().post(format!("{}/auth/login", login.url)).header("Content-Type", "application/json");
-        Ok(read(login, request.send(who.to_string()))?.unwrap_or_default())
+        let text = |field: &str| answer[field].as_str().map(str::to_string);
+        let subsonic = text("subsonicToken").zip(text("subsonicSalt"));
+        Ok((("X-ND-Authorization", format!("Bearer {token}")), subsonic))
     }
 
     /// Starts a scan, which looks only at what has changed. It is asked for in
     /// the other way Navidrome has, with the token that goes with that.
-    pub(super) fn look_again(login: &Login) -> Result<(), String> {
-        let answer = signed_in(login)?;
-        let text = |field: &str| answer[field].as_str().ok_or_else(|| not_there(login));
+    pub(super) fn look_again(session: &Session) -> Result<(), String> {
+        let login = &session.login;
+        let (token, salt) = session.subsonic.as_ref().ok_or("it gave no token for that")?;
         let query = [
             ("u", login.user.as_deref().unwrap_or_default()),
-            ("t", text("subsonicToken")?),
-            ("s", text("subsonicSalt")?),
+            ("t", token),
+            ("s", salt),
             ("v", "1.16.1"),
             ("c", "MediaDesk"),
             ("f", "json"),
@@ -410,7 +412,7 @@ mod tests {
         let scan = json!({ "subsonic-response": { "status": "ok" } });
         let (url, requests) = serve(vec![("/auth/login", 200, who.clone()), ("/rest/startScan?u=admin&t=ab&s=cd", 200, scan)]);
         navidrome(url).open().unwrap().look_again(BTreeSet::new()).unwrap();
-        assert_eq!(requests.try_iter().count(), 3);
+        assert_eq!(requests.try_iter().count(), 2);
         let refused = json!({ "subsonic-response": { "status": "failed", "error": { "message": "no" } } });
         let (url, _) = serve(vec![("/auth/login", 200, who), ("/rest/startScan", 200, refused)]);
         assert_eq!(navidrome(url).open().unwrap().look_again(BTreeSet::new()).unwrap_err(), "no");

@@ -3,7 +3,7 @@
 //! doesn't fit the selection or a library fails here, and what doesn't fit the
 //! disk in `media_core::placing`.
 
-use super::files::Selection;
+use super::files::{Selection, Unnamed};
 use crate::catalogs::shelves::{self, Item, Shelf};
 use media_core::catalogs::{plain_path, Kind};
 use media_core::desk::Desk;
@@ -12,8 +12,9 @@ use media_core::placing::{self, Checked, Placed};
 use media_core::settings::Settings;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use tokio::spawn;
 
 /// How much of a folder the agent is shown.
 const MOST_ITEMS: usize = 60;
@@ -23,7 +24,7 @@ const MOST_ITEMS: usize = 60;
 pub(crate) struct Proposal {
     places: Vec<Wanted>,
     #[serde(default)]
-    skipped: Vec<Left>,
+    skipped: Vec<Unnamed>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -37,13 +38,6 @@ struct Wanted {
     /// The library has the film, episode or track already, under another name.
     #[serde(default)]
     already: bool,
-}
-
-#[derive(Debug, Deserialize)]
-struct Left {
-    id: usize,
-    #[serde(default)]
-    why: String,
 }
 
 /// What the agent looks for in the libraries.
@@ -112,10 +106,7 @@ struct ShownFolder {
 /// The libraries for the agent, with how their files are laid out.
 pub(super) async fn libraries(desk: &Desk) -> (Vec<Shelf>, Value) {
     let (shelves, templates) = desk.store.read(|s| (shelves::shelves(s), Settings::folder_templates(s)));
-    let mut samples = tokio::task::JoinSet::new();
-    for (number, shelf) in shelves.iter().cloned().enumerate() {
-        samples.spawn(async move { (number, shelf.samples().await) });
-    }
+    let samples: Vec<_> = shelves.iter().cloned().map(|shelf| spawn(async move { shelf.samples().await })).collect();
     let mut listed: Vec<Value> = shelves
         .iter()
         .enumerate()
@@ -126,10 +117,11 @@ pub(super) async fn libraries(desk: &Desk) -> (Vec<Shelf>, Value) {
             })
         })
         .collect();
-    while let Some(Ok((number, samples))) = samples.join_next().await {
-        match samples {
-            Ok(samples) => listed[number]["laidOutLike"] = samples.into_iter().map(|item| item.path).collect(),
-            Err(why) => listed[number]["notReached"] = json!(why),
+    for (one, samples) in listed.iter_mut().zip(samples) {
+        match samples.await {
+            Ok(Ok(samples)) => one["laidOutLike"] = samples.into_iter().map(|item| item.path).collect(),
+            Ok(Err(why)) => one["notReached"] = json!(why),
+            Err(e) => one["notReached"] = json!(e.to_string()),
         }
     }
     let mut answer = json!({ "libraries": listed, "newFolders": templates });
@@ -151,15 +143,22 @@ pub(super) async fn find(desk: &Desk, shelves: &[Shelf], find: Find) -> Result<V
     }
     let query = query.ok_or("a search needs a query, or a library with a folder of it")?;
     let (found, failed) = shelves::search(desk, shelves, query, find.kind).await;
+    let look = |(number, item): (usize, Item)| {
+        let shelf = shelves[number].clone();
+        spawn(async move {
+            let mut one = json!({ "library": number, "path": item.path });
+            if item.size.is_some() {
+                one["size"] = megabytes(&item);
+            } else if let Ok(items) = shelf.list(&item.path).await {
+                one["has"] = described(&items);
+            }
+            one
+        })
+    };
+    let looks: Vec<_> = found.into_iter().map(look).collect();
     let mut listed = Vec::new();
-    for (number, item) in found {
-        let mut one = json!({ "library": number, "path": item.path });
-        if item.size.is_some() {
-            one["size"] = megabytes(&item);
-        } else if let Ok(items) = shelves[number].list(&item.path).await {
-            one["has"] = described(&items);
-        }
-        listed.push(one);
+    for look in looks {
+        listed.extend(look.await.ok());
     }
     let mut answer = json!({ "found": listed });
     if !failed.is_empty() {
@@ -174,10 +173,9 @@ fn shelf(shelves: &[Shelf], number: usize) -> Result<&Shelf, String> {
 
 /// The names in one folder, with the sizes of the files.
 fn described(items: &[Item]) -> Value {
-    let name = |item: &Item| item.path.rsplit('/').next().unwrap_or_default().to_string();
     let one = |item: &Item| match item.size {
-        None => json!(format!("{}/", name(item))),
-        Some(_) => json!({ "file": name(item), "size": megabytes(item) }),
+        None => json!(format!("{}/", item.name())),
+        Some(_) => json!({ "file": item.name(), "size": megabytes(item) }),
     };
     let mut described: Vec<Value> = items.iter().take(MOST_ITEMS).map(one).collect();
     if items.len() > MOST_ITEMS {
@@ -198,45 +196,56 @@ pub(super) fn fit(
     proposal: Proposal,
     beside: impl Fn(&[Entry]) -> Vec<Vec<Entry>>,
 ) -> Result<Vec<Row>, String> {
+    let files = selection.entries();
+    let mut along: HashMap<&str, Vec<Entry>> = files.iter().map(|entry| entry.key.as_str()).zip(beside(files)).collect();
     let mut finder = selection.finder();
+    let mut placed = Vec::new();
+    for wanted in proposal.places {
+        placed.push((finder.find(wanted.id)?, wanted));
+    }
+    // A sound track selected with its video goes where that goes.
+    let goes_along: HashSet<String> = placed.iter().flat_map(|(entry, _)| &along[entry.key.as_str()]).map(|entry| entry.key.clone()).collect();
     let mut rows = Vec::new();
-    for Wanted { id, library, folder, why, already } in proposal.places {
-        let entry = finder.find(id)?;
+    for (entry, Wanted { library, folder, why, already, .. }) in placed {
+        if goes_along.contains(&entry.key) {
+            continue;
+        }
         let shelf = shelf(shelves, library)?;
         if !shelf.takes(entry.kind) {
             return Err(format!("{}: {} is not a library for it", entry.name, shelf.name));
         }
+        let mut files = vec![entry.clone()];
+        files.append(along.get_mut(entry.key.as_str()).unwrap_or(&mut Vec::new()));
         let place = Some((shelf.clone(), placing::way(&folder)?));
-        rows.push(Row { files: vec![entry.clone()], place, checked: Checked::default(), why, already });
+        rows.push(Row { files, place, checked: Checked::default(), why, already });
     }
-    let unplaced = |entry: &Entry, why: String| Row { files: vec![entry.clone()], place: None, checked: Checked::default(), why, already: false };
-    for Left { id, why } in proposal.skipped {
-        rows.push(unplaced(finder.find(id)?, why));
+    let mut unplaced = Vec::new();
+    for Unnamed { id, why } in proposal.skipped {
+        unplaced.push((finder.find(id)?, why));
     }
-    rows.extend(finder.left_out().map(|entry| unplaced(entry, "the agent left it out".into())));
-
-    let files: Vec<Entry> = rows.iter().map(|row| row.files[0].clone()).collect();
-    let mut along = HashSet::new();
-    for (row, beside) in rows.iter_mut().zip(beside(&files)) {
-        along.extend(beside.iter().map(|entry| entry.key.clone()));
-        row.files.extend(beside);
-    }
-    rows.retain(|row| !along.contains(&row.files[0].key));
+    unplaced.extend(finder.left_out().map(|entry| (entry, "the agent left it out".into())));
+    unplaced.retain(|(entry, _)| !goes_along.contains(&entry.key));
+    rows.extend(unplaced.into_iter().map(|(entry, why)| {
+        let mut files = vec![entry.clone()];
+        files.append(along.get_mut(entry.key.as_str()).unwrap_or(&mut Vec::new()));
+        Row { files, place: None, checked: Checked::default(), why, already: false }
+    }));
     Ok(rows)
 }
 
 impl Places {
-    /// Puts another plan in place of the one before.
-    pub(super) fn set(&mut self, rows: Vec<Row>) {
+    /// Puts another plan in place of the one before. Returns its number.
+    pub(super) fn set(&mut self, rows: Vec<Row>) -> u64 {
         self.id += 1;
         self.rows = rows;
+        self.id
     }
 
     /// The plan `id`, if it is still the one on screen.
     fn of(&mut self, id: u64) -> Result<&mut Vec<Row>, String> {
         match self.id == id && !self.rows.is_empty() {
             true => Ok(&mut self.rows),
-            false => Err("the plan is out of date".into()),
+            false => Err("The plan is out of date: ask the agent for another.".into()),
         }
     }
 
@@ -253,25 +262,23 @@ impl Places {
     }
 
     /// The folder a file is to go to, for a dialog to start in.
-    pub(super) fn folder_of(&mut self, id: u64, key: &str) -> Result<Option<std::path::PathBuf>, String> {
+    pub(super) fn folder_of(&mut self, id: u64, key: &str) -> Result<Option<PathBuf>, String> {
         let row = self.of(id)?.iter().find(|row| row.files[0].key == key);
-        Ok(row.and_then(|row| row.place.as_ref()).map(|(shelf, way)| {
-            let folder = way.iter().fold(shelf.here.clone(), |folder, name| folder.join(name));
-            folder.ancestors().find(|folder| folder.is_dir()).unwrap_or(&shelf.here).to_path_buf()
-        }))
+        Ok(row.and_then(Row::placed).map(|placed| placed.folder()))
     }
 
-    /// Checks the plan against the disk. May block.
-    pub(super) fn look(&mut self) -> Shown {
-        let mut placed: Vec<(usize, Placed)> = Vec::new();
-        for (i, row) in self.rows.iter().enumerate() {
-            placed.extend(row.placed().map(|one| (i, one)));
+    /// The places in the plan `id`, to be checked against the disk.
+    pub(super) fn placed(&mut self, id: u64) -> Result<Vec<Placed>, String> {
+        Ok(self.of(id)?.iter().filter_map(Row::placed).collect())
+    }
+
+    /// Keeps what the disk says of those places, and returns the plan to show.
+    pub(super) fn keep(&mut self, id: u64, placed: Vec<Placed>, checked: Vec<Checked>) -> Result<Shown, String> {
+        let rows = self.of(id)?;
+        for (row, (placed, checked)) in rows.iter_mut().filter(|row| row.place.is_some()).zip(placed.into_iter().zip(checked)) {
+            (row.files, row.checked) = (placed.files, checked);
         }
-        let (rows, mut places): (Vec<usize>, Vec<Placed>) = placed.into_iter().unzip();
-        for ((i, checked), place) in rows.into_iter().zip(placing::look(&mut places)).zip(places) {
-            (self.rows[i].checked, self.rows[i].files) = (checked, place.files);
-        }
-        Shown { id: self.id, rows: self.rows.iter().map(Row::shown).collect() }
+        Ok(Shown { id, rows: rows.iter().map(Row::shown).collect() })
     }
 
     /// Takes the plan to apply it to these files: that is done once.
@@ -344,6 +351,12 @@ mod tests {
         serde_json::from_value(json!({ "key": format!("s:{name}"), "path": path, "folder": "", "name": name, "size": 1, "mtime": 1, "sourceId": "s", "kind": kind })).unwrap()
     }
 
+    fn look(places: &mut Places) -> Shown {
+        let mut placed = places.placed(places.id).unwrap();
+        let checked = placing::look(&mut placed);
+        places.keep(places.id, placed, checked).unwrap()
+    }
+
     fn proposal(value: Value) -> Proposal {
         serde_json::from_value(value).unwrap()
     }
@@ -360,7 +373,7 @@ mod tests {
 
         let mut places = Places::default();
         places.set(fit(&selection, &shelves, proposal(plan), beside).unwrap());
-        let shown = serde_json::to_value(places.look()).unwrap();
+        let shown = serde_json::to_value(look(&mut places)).unwrap();
         assert_eq!(shown["rows"][0]["place"], json!({ "catalog": "Jellyfin", "library": "films", "way": [{ "name": "A (2010)", "fresh": true }] }));
         assert_eq!((&shown["rows"][0]["beside"], &shown["rows"][1]["why"]), (&json!(["a.srt"]), &json!("no artist")));
         assert_eq!(shown["rows"][2]["why"], "the agent left it out");
@@ -371,11 +384,29 @@ mod tests {
         assert!(places.change(id, "s:c.mp3", &dir.path().join("films"), &shelves).is_err());
         assert!(places.change(id, "s:c.mp3", dir.path(), &shelves).is_err());
         places.change(id, "s:c.mp3", &dir.path().join("music/Ost"), &shelves).unwrap();
-        places.look();
+        look(&mut places);
         assert!(places.take(id + 1, &[]).is_err());
         let taken = places.take(id, &["s:a.mkv".into(), "s:b.mkv".into(), "s:c.mp3".into()]).unwrap();
         assert_eq!(taken.iter().map(|one| one.way.join("/")).collect::<Vec<_>>(), ["A (2010)", "Ost"]);
         assert!(places.take(id, &[]).is_err());
+    }
+
+    #[test]
+    fn a_selected_sound_track_goes_with_its_video() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelves = libraries_in(dir.path());
+        let (film, track) = (entry(dir.path(), "a.mkv", "video"), entry(dir.path(), "a.ac3", "audio"));
+        let mut selection = Selection::default();
+        selection.set(vec![film, track.clone()]).unwrap();
+        let beside = |files: &[Entry]| files.iter().map(|one| if one.name == "a.mkv" { vec![track.clone()] } else { vec![] }).collect();
+        let films = |id| json!({ "id": id, "library": 0, "folder": "A" });
+        for plan in [json!({ "places": [films(0), films(1)] }), json!({ "places": [films(0)] })] {
+            let rows = fit(&selection, &shelves, proposal(plan), beside).unwrap();
+            assert_eq!(rows.iter().map(|row| row.files.len()).collect::<Vec<_>>(), [2]);
+        }
+        // Without a place for the video the track is still seen.
+        let rows = fit(&selection, &shelves, proposal(json!({ "places": [] })), beside).unwrap();
+        assert_eq!(rows.len(), 2);
     }
 
     #[test]
