@@ -41,7 +41,7 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 ## The window
 
-The look is WinUI 3. The navigation pane, whose width is changed by dragging its edge, has four items: **Media**, which unfolds into the added folders, **Catalogs**, the services that keep media in libraries, **Agent**, which opens and closes the agent's panel, and **System**, which unfolds into the panels of settings: General (tray, startup), File names, Actions, Programs, Agent (the place of its panel, the databases), and Modules once there are any.
+The look is WinUI 3. The navigation pane, whose width is changed by dragging its edge, has three items: **Media**, which unfolds into the added folders, **Agent**, which opens and closes the agent's panel, and **System**, which unfolds into the panels of settings: General (tray, startup), File names, Catalogs (the services that keep media in libraries), Actions, Programs, Agent (the place of its panel, the databases), and Modules once there are any.
 
 ## Media
 
@@ -88,7 +88,7 @@ Kept in System > Actions: `{id, name, command, args}`, where `args` is one strin
 
 ## Catalogs
 
-A catalog is a service that keeps media in libraries: **Jellyfin** (films, series, music) or **Navidrome** (music). It is where the app learns which libraries there are, what each is for, where their folders are, and, through the agent, where a file belongs.
+They are a panel of System. A catalog is a service that keeps media in libraries: **Jellyfin** (films, series, music) or **Navidrome** (music). It is where the app learns which libraries there are, what each is for, where their folders are, and, through the agent, where a file belongs.
 
 - **Add catalog** takes the service's address and what it needs to tell where its folders are: an API key of Jellyfin, or the name and password of an administrator of Navidrome, 0.58 or newer. They are kept in Windows Credential Manager, go only to that address, also when it redirects, and neither the window nor the agent's model gets them back. Over plain http the dialog says that they go unencrypted.
 - **Each library** shows its name, kind, how much it has, and each of its folders twice: as the server has it, such as `/media/films`, and as this computer sees it, such as `\\nas\media\films`. Libraries of books, photos and the like are left out.
