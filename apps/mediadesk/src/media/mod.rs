@@ -3,7 +3,7 @@
 pub(crate) mod audio;
 pub(crate) mod cmds;
 mod names;
-mod video;
+pub(crate) mod video;
 
 use crate::CmdResult;
 use media_core::desk::Desk;

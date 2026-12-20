@@ -12,6 +12,7 @@ import { MediaPage } from './media/page'
 import { ModuleSettings } from './modules'
 import { NameSettings } from './names'
 import { Programs } from './programs'
+import { RunStrip } from './runs'
 import { el, find } from './shared/dom'
 import { NavPane, type NavGroup, type NavItem } from './shared/pane'
 import type { AskedFile, Source } from './shared/types'
@@ -28,6 +29,9 @@ const AGENT = 'agent'
 
 const byId = (id: string): HTMLElement => find(document, `#${id}`)
 
+const runs = new RunStrip()
+const watchRuns = (): void => void runs.watch().catch(console.error)
+byId('layout').after(runs.element)
 const agent = new AgentPanel(() => media.rescan())
 const catalogs = new CatalogsPage()
 /** Each added folder is an item under Media. */
@@ -36,6 +40,7 @@ const folderItem = (source: Source): string => `media:${source.id}`
 const media = new MediaPage({
   ask: (what, entries) => agent.ask(what, entries),
   put: (what, entries) => agent.ask(what, entries, true),
+  onToolStarted: watchRuns,
   onPlace: (source) => {
     if (!media.element.hidden) pane.select(source ? folderItem(source) : 'media')
   },
@@ -92,6 +97,7 @@ addPanel({
 addPanel(titled({ id: 'actions', label: 'Actions', icon: 'bolt' }, actions.element, () => actions.load()))
 addPanel(titled({ id: 'programs', label: 'Programs', icon: 'grid' }, programs.settings, () => programs.load()))
 addPanel(titled({ id: 'agent-settings', label: 'Agent', icon: 'chat' }, agentSettings.element, () => agentSettings.load()))
+addPanel(titled({ id: 'modules', label: 'Modules', icon: 'plug' }, modules.element, () => modules.load()))
 
 const pane = new NavPane(
   byId('layout'),
@@ -128,12 +134,8 @@ async function showAsked(): Promise<void> {
 
 show('media')
 void programs.load()
-// No panel for the modules while there are none.
-modules.load().then(() => {
-  if (modules.element.hidden) return
-  addPanel(titled({ id: 'modules', label: 'Modules', icon: 'plug' }, modules.element, () => modules.load()))
-  pane.render()
-}, console.error)
+// The page may have been loaded again while a tool runs.
+watchRuns()
 // Listening first: a file asked for in between is then not missed.
 listen('file-asked', () => void showAsked().catch(console.error))
   .then(showAsked)

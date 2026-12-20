@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { pictureRows, trackLine, type StreamInfo } from './stream'
 
-const stream = (more: Partial<StreamInfo>): StreamInfo => ({ codecType: 'video', interlaced: false, marks: [], ...more })
+const stream = (more: Partial<StreamInfo>): StreamInfo => ({ index: 0, codecType: 'video', interlaced: false, marks: [], ...more })
 const picture = (more: Partial<StreamInfo>) => Object.fromEntries(pictureRows(stream(more)))
 
 it('describes an HDR film', () => {

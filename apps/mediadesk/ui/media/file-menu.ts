@@ -3,43 +3,63 @@ import { openFlyout, type FlyoutEntry, type Point } from '../shared/flyout'
 import type { Action, Entry } from '../shared/types'
 import { isOffline, type Item } from './library'
 
-/** What opens the tools over a file, by the tools' ids. */
-export type ToolRunners = Record<string, (entry: Entry) => void>
+/** What opens the tools, by their ids: over one file, or over those in a folder. `what` names it. */
+export type ToolRunners = Record<string, (what: string, entries: Entry[], isFolder: boolean) => void>
 
-/** A tool for a file, as the app offers it. */
+/** A tool for some files, as the app offers it. */
 interface Offer {
   id: string
   label: string
+  /** The files it is for. */
+  keys: string[]
   /** Why it can't run now. */
   problem?: string
+}
+
+/** The tools for a file, or for the files in a folder. */
+async function tools(
+  what: string, entries: Entry[], isFolder: boolean, away: boolean, runners: ToolRunners,
+): Promise<FlyoutEntry[]> {
+  const offers = await invoke<Offer[]>('file_tools', { keys: entries.map(({ key }) => key) }).catch((): Offer[] => [])
+  // A tool needs the dialog for its options.
+  return offers.filter(({ id }) => runners[id]).map(({ id, label, keys, problem }) => ({
+    label: `${label}…`,
+    note: problem,
+    run: () => {
+      const its = new Set(keys)
+      runners[id](what, entries.filter(({ key }) => its.has(key)), isFolder)
+    },
+    disabled: away || !!problem,
+  }))
+}
+
+/** Opens the menu over a folder: `menu`, then the tools for the files in it. */
+export async function openFolderMenu(
+  name: string, entries: Entry[], away: boolean, at: Point, menu: FlyoutEntry[], runners: ToolRunners,
+): Promise<void> {
+  const own = entries.length ? await tools(name, entries, true, away, runners) : []
+  openFlyout(at, [...menu, ...(own.length ? ['separator' as const] : []), ...own])
 }
 
 /** What can be done to a file besides the usual: its tools, then the custom actions. */
 export async function toolMenu({ entry, source }: Item, runners: ToolRunners): Promise<FlyoutEntry[]> {
   const away = isOffline(source)
-  const [offers, actions] = await Promise.all([
-    invoke<Offer[]>('file_tools', { key: entry.key }).catch((): Offer[] => []),
+  const [offered, actions] = await Promise.all([
+    tools(entry.name, [entry], false, away, runners),
     invoke<Action[]>('actions').catch((): Action[] => []),
   ])
-  // A tool needs the dialog for its options.
-  const tools = offers.filter(({ id }) => runners[id]).map(({ id, label, problem }) => ({
-    label: `${label}…`,
-    note: problem,
-    run: () => runners[id](entry),
-    disabled: away || !!problem,
-  }))
   const own = actions.map(({ id, name }) => ({
     label: name,
     run: () => void invoke('run_action', { id, key: entry.key }).catch(console.error),
     disabled: away,
   }))
-  return [...tools, ...(tools.length && own.length ? ['separator' as const] : []), ...own]
+  return [...offered, ...(offered.length && own.length ? ['separator' as const] : []), ...own]
 }
 
 /** Opens the menu over a file: `entries`, then its tools and custom actions. */
 export async function openFileMenu(item: Item, at: Point, entries: FlyoutEntry[], runners: ToolRunners): Promise<void> {
-  const tools = await toolMenu(item, runners)
-  openFlyout(at, [...entries, ...(tools.length ? ['separator' as const] : []), ...tools])
+  const more = await toolMenu(item, runners)
+  openFlyout(at, [...entries, ...(more.length ? ['separator' as const] : []), ...more])
 }
 
 interface App {

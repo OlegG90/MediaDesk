@@ -1,30 +1,52 @@
 # Tools — how operations on files plug in
 
-The place for tools is built (`media_core::tools`); there are no tools yet. Олег's request, 2026-12-18: the details of a video should show its tracks and how they are encoded; from them he sometimes decides to drop sound tracks or subtitles, or to convert to a lower resolution. Those two operations are out of scope for now. What is in scope is the place they will plug into, as modules.
+A tool makes a new file out of a file. The place for tools is `media_core::tools`; the tools themselves and their runs are in the app's `tools`. The only one so far is "Remove tracks".
 
 ## What a tool is
 
-A tool is one operation on one file: "Remove tracks", "Convert to a lower resolution". It is a module in `media-core` or in the app that describes itself and does the work; the window knows only the description.
+A tool is one operation on one file. It describes itself and does the work; the window knows the description and has a dialog for the options.
 
 | Part | What it says |
 |---|---|
-| `id`, `label` | `tool:remove-tracks`, "Remove tracks"; `what` says in a line what it does |
-| `accepts(file)` | Whether it makes sense for this file: "Remove tracks" needs more than one track besides the picture |
-| `ready()` | Whether what it needs is there: `mkvmerge`, `ffmpeg`. If not, why |
-| `draft(file, options)` | What it would make, without writing: the new file's type and estimated size |
-| `run(file, options, output, job)` | Writes the new file, reports progress, can be cancelled |
+| `id`, `label`, `doing`, `what` | `tool:remove-tracks`, "Remove tracks", "Removing tracks", and a line for the list of modules |
+| `accepts(file)` | Whether it makes sense for this file |
+| `needs()` | The programs it runs, as System > Programs finds them |
+| `extension(file, options)` | The new file's type |
+| `run(…)` | Writes the new file, reports progress, can be cancelled |
 
-The tools are listed in `tools::ALL`. The window asks for those of a file and gets `{id, label, problem?}`; they are in the file's menu and under "Tools" in its details. A new tool needs an entry in that list and the dialog for its options, which `media/page.ts` gives in `TOOLS` under the tool's id.
+The tools are listed in `tools::ALL`. The window asks for those of some files and gets `{id, label, keys, problem?}`; they are in the menu of a file and of a folder, and under "Tools" in a file's details. A new tool needs an entry in that list and the dialog for its options, which `media/page.ts` gives in `tools` under the tool's id.
 
 ## The rules for every tool
 
 The app keeps these, not each tool, so a tool can't break them:
 
-- **The original is never written over or deleted.** A tool writes a new file beside it under a free name. Replacing the original is the user's own step, through Delete and Rename.
-- **Plan, then run.** The window shows the plan first. The file's size and time are checked again before the run, as in rename.
-- **The result appears only when it is whole.** A tool writes to a name that ends in `.part`; the app renames it at the end. After a cancel or a failure the temporary file is removed.
-- **One job at a time**, the others wait. An app that is closed while a job runs ends after it (`media_core::busy`).
-- Programs are started without a shell, with the paths as separate arguments.
+- **A tool never writes over the original or deletes it.** It makes a new file beside it under a free name, `Name (2).mkv`.
+- **Plan, then run.** The window shows what comes of the choice first. The file's size and time must be those the user saw, before the run and after it.
+- **The result appears only when it is whole.** A tool writes to a name that ends in `.mediadesk-part`, which Media doesn't list; the app renames it at the end. After a cancel or a failure that file is removed.
+- **One job at a time**, the others wait in the order they were asked for.
+- Programs are started without a shell, with the paths as separate arguments, and end with the app.
+
+## While it runs
+
+A strip at the bottom of the window shows the file, which one of how many it is, the progress, and **Stop**; the app can be used meanwhile. Stop ends the file being made and forgets those that wait; the new files that are done stay.
+
+When all are done, the strip says how many new files there are, how much smaller they are, and what wasn't done and why. **Delete the originals…** puts the originals where Delete does, with Windows' own questions, and the new files get their names, so that subtitles beside them and media servers still find them. An original that changed, or whose new file did, is left alone; so is one with several new files, one that is a new file of the same run itself, and one that `ffmpeg` found a hole in, which the strip says.
+
+Closing the app while files are being made asks whether to stop; hiding it in the tray doesn't.
+
+## Remove tracks
+
+For videos in MKV, WebM, MP4, M4V, MOV and AVI. The dialog lists the sound tracks and subtitles, each with a tick: ticked ones stay. For a folder, files with the same tracks are one group, for which the choice is made once; a group where nothing is unticked gets no new files.
+
+`ffmpeg` copies what stays as it is (`-c copy`): the picture, the chosen tracks with their marks, chapters, tags, covers and attached fonts. Three things it wouldn't do by itself:
+
+- Left alone, it makes the first track of a kind the default one, so the marks are given to it one by one.
+- It reads the cover of an MKV as a picture and would write it as one more video track, so covers are taken out and attached again.
+- It is content with a file that breaks off, and with a cover or HDR data that got lost. So the new file is read with `ffprobe` and compared: it must have every track that was to stay, and be as long.
+
+A file with a track that its container can't take from `ffmpeg`, such as some cameras' data in MOV, isn't made, and the strip says so.
+
+`ffmpeg` is used and not `mkvmerge`, because it handles MP4 as well and converting will need it too.
 
 ## Modules
 
@@ -36,10 +58,4 @@ If tools from outside are needed later, the way is a description file that names
 
 ## What comes next
 
-The commands that show a plan, run it and follow the job come with the first tool, as its dialog decides what they carry. Until then the list is empty: "Tools" holds the custom actions, and Modules isn't shown.
-
-Each on its own: "Remove tracks" (`mkvmerge`, no re-encoding), then "Convert to a lower resolution" (`ffmpeg`). A long job may need a question before the app closes, instead of ending unseen.
-
-## Open
-
-- Whether "Remove tracks" needs to work on several files at once, such as a season with the same tracks.
+"Convert to a lower resolution", also with `ffmpeg`.

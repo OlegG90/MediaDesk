@@ -4,6 +4,7 @@ mod actions_cmds;
 mod agent;
 mod asked;
 mod catalogs;
+mod child;
 mod cli;
 mod console;
 mod dialogs;
@@ -17,7 +18,7 @@ mod open_with;
 mod open_with_cmds;
 mod programs_cmds;
 mod system_cmds;
-mod tools_cmds;
+mod tools;
 mod tray;
 mod upkeep;
 mod window;
@@ -62,6 +63,7 @@ pub fn run() {
         .manage(Asked::new(file))
         .manage(media::cmds::InfoCache::default())
         .manage(LastPlan::default())
+        .manage(tools::Runs::default())
         .on_window_event(on_window_event)
         .setup(|app| {
             window::open(app.handle())?;
@@ -90,9 +92,15 @@ pub fn run() {
             actions_cmds::add_action,
             actions_cmds::remove_action,
             actions_cmds::run_action,
-            tools_cmds::file_tools,
-            tools_cmds::modules,
-            tools_cmds::set_module,
+            tools::cmds::file_tools,
+            tools::cmds::modules,
+            tools::cmds::set_module,
+            tools::cmds::room_beside,
+            tools::cmds::run_tool,
+            tools::cmds::tool_progress,
+            tools::cmds::stop_tools,
+            tools::cmds::forget_tools,
+            tools::cmds::replace_originals,
             programs_cmds::programs,
             programs_cmds::set_program,
             programs_cmds::pick_program,
@@ -138,8 +146,8 @@ pub fn run() {
         .run(window::on_run_event);
 }
 
-/// Closing the window hides it in the tray while the setting is on, and waits
-/// for files being written. The agent's chat ends with the window it is in.
+/// Closing the window hides it in the tray while the setting is on, asks before
+/// it stops a tool, and waits for files being written. The agent's chat ends with the window it is in.
 fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() != LABEL {
         return;
@@ -148,7 +156,7 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
     match event {
         WindowEvent::CloseRequested { api, .. } => {
             let tray_on = app.state::<Desk>().store.read(|s| s.tray);
-            if tray::keep_open(window, tray_on) || tray::finish_writes(window) {
+            if tray::keep_open(window, tray_on) || tray::ask_about_tools(window) || tray::finish_writes(window) {
                 return api.prevent_close();
             }
             window::closing();

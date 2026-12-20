@@ -1,19 +1,17 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { el, whenReleased } from '../shared/dom'
-import { openFlyout, type FlyoutEntry } from '../shared/flyout'
+import type { FlyoutEntry, Point } from '../shared/flyout'
 import type { AskedFile, Entry, Source, Target } from '../shared/types'
 import { fileDetails } from './detail'
 import { DetailsPane } from './details'
-import { openFileMenu, openWithMenu, type ToolRunners } from './file-menu'
+import { openFileMenu, openFolderMenu, openWithMenu, type ToolRunners } from './file-menu'
 import { buildItems, isInside, isOffline, isPlayable, sourceNames, type Item } from './library'
 import { FileList } from './list'
 import { NetworkDialog } from './network-dialog'
+import { REMOVE_TRACKS, RemoveTracksDialog } from './remove-tracks'
 import { RenameDialog } from './rename'
 import './style.css'
-
-/** What opens the tools, by their ids. There are none yet. */
-const TOOLS: ToolRunners = {}
 
 /** Coming back to the window rescans the folders, but not more often than this. */
 const RESCAN_AFTER = 60_000
@@ -26,6 +24,8 @@ interface PageOptions {
   ask: (what: string, entries: Entry[]) => void
   /** Has the agent find places in the catalogs for the files. */
   put: (what: string, entries: Entry[]) => void
+  /** Hears that a tool has started. */
+  onToolStarted: () => void
   /** Hears which added folder is open, if one is. */
   onPlace: (source?: Source) => void
   /** Hears of the added folders, with their names, when they change. */
@@ -39,6 +39,11 @@ export class MediaPage {
   private readonly details: DetailsPane
   private readonly rename = new RenameDialog(() => this.rescan())
   private readonly network = new NetworkDialog()
+  private readonly removeTracks = new RemoveTracksDialog(() => this.options.onToolStarted())
+  /** What opens the tools, by their ids. */
+  private readonly tools: ToolRunners = {
+    [REMOVE_TRACKS]: (what, entries, isFolder) => this.removeTracks.show(what, entries, isFolder),
+  }
   private readonly options: PageOptions
   private items: Item[] = []
   /** The folders as last shown. */
@@ -58,17 +63,17 @@ export class MediaPage {
           onSaved: () => this.tagsSaved(entry),
           onFailed: (why) => void this.list.run(() => Promise.reject(why)),
         }),
-      tools: TOOLS,
+      tools: this.tools,
       onClose: () => this.list.select(null),
     })
     this.list = new FileList({
       onSelect: (item) => void this.showDetails(item),
-      onContextMenu: (item, at) => void openFileMenu(item, at, this.fileMenu(item), TOOLS),
-      onFolderMenu: (source, folder, at) => openFlyout(at, this.folderMenu(source, folder)),
+      onContextMenu: (item, at) => void openFileMenu(item, at, this.fileMenu(item), this.tools),
+      onFolderMenu: (source, folder, at) => void this.openFolderMenu(source, folder, at),
       onPlace: options.onPlace,
       onAddNetworkFolder: () => this.network.show(),
     })
-    this.element.append(this.list.element, this.details.element, this.rename.element, this.network.element)
+    this.element.append(this.list.element, this.details.element, this.rename.element, this.network.element, this.removeTracks.element)
     // Listening first: a change during the first read is then not missed.
     listen('library-changed', () => this.refreshNow()).then(() => this.refreshNow(), console.error)
     this.rescan()
@@ -84,6 +89,7 @@ export class MediaPage {
     this.details.hide()
     this.rename.hide()
     this.network.hide()
+    this.removeTracks.hide()
     this.list.open(this.folders.find(({ id }) => id === sourceId))
   }
 
@@ -154,20 +160,21 @@ export class MediaPage {
     ]
   }
 
-  private folderMenu(source: Source, folder: string[]): FlyoutEntry[] {
+  private openFolderMenu(source: Source, folder: string[], at: Point): Promise<void> {
     const targets: Target[] = [{ kind: 'folder', sourceId: source.id, folder: folder.join('/') }]
     const away = isOffline(source)
     const within = this.items.filter((item) => item.source.id === source.id && isInside(item, folder))
     const entries = within.map(({ entry }) => entry)
     const named = within.filter(isPlayable).map(({ entry }) => entry)
     const name = folder[folder.length - 1]
-    return [
+    const menu = [
       { label: 'Rename files…', run: () => this.rename.show(`the files in ${name}`, named), disabled: away || !named.length },
       { label: 'Put into a catalog…', run: () => this.options.put(name, named), disabled: away || !named.length },
       { label: 'Ask the agent…', run: () => this.options.ask(name, named), disabled: away || !named.length },
       { label: 'Copy to', run: () => {}, items: async () => this.copyMenu(targets, source.id), disabled: away },
       { label: 'Delete', run: () => this.remove(targets), disabled: away },
     ]
+    return openFolderMenu(name, entries.filter(isVideo), away, at, menu, this.tools)
   }
 
   /** Copies to a folder picked in one of the added folders, but the one the targets are `from`, or anywhere. */

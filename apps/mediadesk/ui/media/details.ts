@@ -213,8 +213,11 @@ function group(content: Group): HTMLElement {
   return el('section', '', title, ...(tracks.length ? [el('ul', 'tracks', ...tracks.map(trackRow))] : []))
 }
 
-function trackRow({ name, kind, marks, more, size }: Track): HTMLElement {
+const trackRow = (track: Track): HTMLElement => el('li', '', ...trackText(track))
+
+/** What a line for a track says. */
+export function trackText({ name, kind, marks, more, size }: Track): HTMLElement[] {
   const text = el('div', 'grow', el('b', '', name), ` · ${kind}`, ...marks.map((mark) => el('span', 'mark', mark)))
   if (more) text.append(el('div', 'note muted', more))
-  return el('li', '', text, ...(size ? [el('span', 'note muted', size)] : []))
+  return [text, ...(size ? [el('span', 'note muted', size)] : [])]
 }

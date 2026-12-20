@@ -1,7 +1,7 @@
 //! Carries a file to another folder, also on another disk or computer, where it
 //! has to be copied. A file half copied never has the name it is to get.
 
-use crate::library::{is_unchanged, modified};
+use crate::library::{is_unchanged, modified, PART};
 use crate::rename::move_file;
 use std::fs::OpenOptions;
 use std::io;
@@ -114,7 +114,7 @@ fn keep_created(_: &std::fs::File, _: &std::fs::Metadata) -> io::Result<()> {
 fn part_of(to: &Path) -> PathBuf {
     let name = to.file_name().unwrap_or_default().to_string_lossy();
     let start: String = name.chars().take(100).collect();
-    to.with_file_name(format!("{start}.mediadesk-part"))
+    to.with_file_name(format!("{start}{PART}"))
 }
 
 /// Copies the file with its times, over what an earlier copy left there.

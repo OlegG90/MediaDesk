@@ -1,6 +1,7 @@
 //! The app in the notification area: with the setting on, closing the window
 //! hides it behind a tray icon instead, and the app keeps running until Quit.
 
+use crate::tools::Runs;
 use crate::window;
 use media_core::busy;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,6 +9,7 @@ use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Window};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 const TRAY_ID: &str = "main";
 /// How often a closing app looks whether its writes are done.
@@ -40,6 +42,37 @@ pub(crate) fn finish_writes(window: &Window) -> bool {
             tokio::time::sleep(WRITES_CHECK).await;
         }
         let _ = window.close();
+    });
+    true
+}
+
+/// A tool may run for long: asks whether to stop it, and closes the window only
+/// then. False when none runs, or the user has stopped it.
+pub(crate) fn ask_about_tools(window: &Window) -> bool {
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    let app = window.app_handle().clone();
+    if !app.state::<Runs>().goes_on() {
+        return false;
+    }
+    // Quit in the tray: the question needs its window.
+    window::show(&app);
+    if ASKING.swap(true, Ordering::Relaxed) {
+        return true;
+    }
+    let question = app.dialog().message("New files are still being made. Closing the app stops that; those that are done stay.");
+    let question = question
+        .title(&app.package_info().name)
+        .parent(window)
+        .buttons(MessageDialogButtons::OkCancelCustom("Stop and close".into(), "Keep running".into()));
+    let window = window.clone();
+    question.show(move |stop| {
+        ASKING.store(false, Ordering::Relaxed);
+        if stop {
+            app.state::<Runs>().stop();
+            let _ = window.close();
+        } else {
+            forget_quit();
+        }
     });
     true
 }

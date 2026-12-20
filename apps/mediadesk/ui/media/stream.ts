@@ -3,6 +3,8 @@ import type { Track } from './details'
 
 /** A track of a video, as ffprobe describes it. */
 export interface StreamInfo {
+  /** Its number in the file. */
+  index: number
   codecType: string
   codecName?: string
   profile?: string
@@ -29,9 +31,12 @@ export interface StreamInfo {
 type Row = [string, string]
 
 /** What a track takes of the file: as stored, or by its bitrate. */
-function sizeOf({ sizeBytes, bitRate }: StreamInfo, secs?: number): number | undefined {
+export function sizeOf({ sizeBytes, bitRate }: StreamInfo, secs?: number): number | undefined {
   return sizeBytes ?? (bitRate && secs ? (bitRate * secs) / 8 : undefined)
 }
+
+/** Subtitles kept as text take next to nothing, so it doesn't matter that their size is mostly not stated. */
+export const isText = ({ codecType, codecName }: StreamInfo): boolean => codecType === 'subtitle' && !PICTURES.has(codecName ?? '')
 
 /** The picture's rows for the details. */
 export function pictureRows(stream: StreamInfo, secs?: number, fileSize?: number): Row[] {

@@ -37,11 +37,11 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 ### Layer 1 — optional modules
 
-`disabledModules` in the settings; a module that is off disappears from the menus and refuses its actions with `"<Label> is turned off in System > Modules"`. The only kind so far is a tool, an operation on a file such as removing tracks; how they plug in is in [tools.md](tools.md). There are none yet.
+`disabledModules` in the settings; a module that is off disappears from the menus and refuses its actions with `"<Label> is turned off in System > Modules"`. The only kind so far is a tool, an operation on a file such as removing tracks; how they plug in is in [tools.md](tools.md).
 
 ## The window
 
-The look is WinUI 3. The navigation pane, whose width is changed by dragging its edge, has three items: **Media**, which unfolds into the added folders, **Agent**, which opens and closes the agent's panel, and **System**, which unfolds into the panels of settings: General (tray, startup), File names, Catalogs (the services that keep media in libraries), Actions, Programs, Agent (the place of its panel, the databases), and Modules once there are any.
+The look is WinUI 3. The navigation pane, whose width is changed by dragging its edge, has three items: **Media**, which unfolds into the added folders, **Agent**, which opens and closes the agent's panel, and **System**, which unfolds into the panels of settings: General (tray, startup), File names, Catalogs (the services that keep media in libraries), Actions, Programs, Agent (the place of its panel, the databases), and Modules.
 
 ## Media
 
@@ -49,11 +49,12 @@ The look is WinUI 3. The navigation pane, whose width is changed by dragging its
 - **Add network folder** takes an address such as `\\computer\folder` and a name of the user's own. One that can't be opened isn't added. When the folder refuses who asks, Windows shows its own dialog for a name and password, and keeps them if the user lets it; Media Desk never gets them. **Sign in** does the same for an added folder that refuses later.
 - **An open folder** shows its subfolders and files: rows or icons with the extension and codec; search, sort by name, folder, date or size, both ways, and a filter by folder, kind (video, audio, subtitles), format and video codec. Any other file is listed too; files that aren't media can be hidden.
 - **Open with**, as in Windows: the apps registered for the file's extension, the one last chosen first, and Windows' own dialog for another.
-- **Details** beside the list, with every place the file is in, and a **Tools** button with the tools ([tools.md](tools.md), none yet) and the custom actions. While a source is unavailable its files are dimmed and can't be opened.
+- **Details** beside the list, with every place the file is in, and a **Tools** button with the tools ([tools.md](tools.md)) and the custom actions. While a source is unavailable its files are dimmed and can't be opened.
   - Of a video, via `ffprobe`: the picture (codec with profile and level, resolution, frame rate, bit depth, HDR, bitrate), a line for each sound track and each subtitles (language, codec, channels, bitrate, marks such as Default and Forced), and the container. A track's size is the one the file states, or its bitrate times the length; without either it isn't shown.
   - Of a sound file, via `lofty`: its tags (title, artist, album, track), codec, rate, channels, bitrate and lyrics. A format that `lofty` can't read, such as WMA, is shown by `ffprobe` like a video's tracks.
 - **Edit tags**: the title, artist, album, track and lyrics are changed in the details and saved to the file. An emptied field is taken out of the file.
 - **Copy to** and **Delete**, in the menu of a file and of a folder, done by Windows as Explorer does: its progress, its questions about files that are there already, the Recycle Bin. Copy to offers the other added folders, where a subfolder can be picked, and any folder at all, for a copy within the same one too. A delete asks only where Windows asks: on a network folder, which has no Recycle Bin, Windows warns that it is for good. The folders are rescanned after either. Neither is offered while the folder is offline.
+- **Remove tracks…**, in the menu of a video and of a folder: the sound tracks and subtitles to leave out are chosen, and a new file without them appears beside the original, with nothing re-encoded. For a folder, files with the same tracks are chosen for once. A strip at the bottom shows the progress, and at the end offers to delete the originals. How it works is in [tools.md](tools.md).
 - The folders are rescanned at the start and when the window is back in front, at most once a minute.
 
 ### Rename
@@ -102,7 +103,7 @@ They are a panel of System. A catalog is a service that keeps media in libraries
 
 ## Programs
 
-Two programs aren't a part of the app: ffprobe (the details and codecs of videos) and Pi Coding Agent (the agent).
+Three programs aren't a part of the app: ffprobe (the details and codecs of videos), ffmpeg (removing tracks) and Pi Coding Agent (the agent).
 
 - Each is looked for at the start: at the path chosen in the settings, on `PATH`, beside the app, then in the folders it is usually in. A chosen file's name must start with the program's, as in `ffprobe-arm64.exe`.
 - A notice at the top of the window names what is missing and what is off without it. Once closed, it returns only when something else is missing too.
@@ -124,7 +125,7 @@ The app runs once: a second start brings the first one's window to the front, an
 
 The release exe has no console of its own: it prints into the console it was started from, or into a pipe or a file. Started from Explorer or a shortcut, it shows the text in a message box instead. Bad arguments end with code 2, and a missing file, or settings that can't be read, with code 1; PowerShell and cmd wait for the exit code only when the output is redirected.
 
-An app that is closed while it writes tags or renames files finishes that first, out of sight.
+An app that is closed while it writes tags or renames files finishes that first, out of sight. While a tool makes new files it asks whether to stop.
 
 ## Repository and build
 
@@ -138,5 +139,5 @@ A Cargo workspace and one npm package:
 ## Out of scope (first version)
 
 - Books: Book Reader is an app of its own.
-- Removing tracks and converting; their place is ready ([tools.md](tools.md)).
+- Converting videos; its place is ready ([tools.md](tools.md)).
 - Playing from Jellyfin and Navidrome, and syncing their libraries.
