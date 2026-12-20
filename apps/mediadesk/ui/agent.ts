@@ -111,7 +111,7 @@ export class AgentPanel {
   /** Some of the files chosen have tags. */
   private hasTags = false
   private readonly places = new PlacesDialog((outcome, keep) => this.placed(outcome, keep))
-  /** How far the files that are moved back are. */
+  /** The file being changed or moved back now. */
   private progress: HTMLElement | null = null
   /** What can be undone. */
   private last: string | null = null
@@ -194,21 +194,24 @@ export class AgentPanel {
   }
 
   private propose(): void {
-    if (!this.hasTags) return void this.send('Propose names for the selected files.')
-    this.waiting = this.accepted && this.acceptedTags ? null : 'tags'
-    this.render()
-    if (!this.waiting) void this.send('Propose names and tags for the selected files.')
+    if (this.hasTags) this.request('tags', this.acceptedTags, 'Propose names and tags for the selected files.')
+    else void this.send('Propose names for the selected files.')
   }
 
   private findPlaces(): void {
+    this.request('places', this.acceptedCatalogs, 'Find places in my catalogs for the selected files.')
+  }
+
+  /** Sends the message, once the user has read what goes to the model with it. */
+  private request(what: 'places' | 'tags', accepted: boolean, message: string): void {
     if (this.busy) {
       this.error.textContent = 'The agent is answering. Wait until it is done, or stop it.'
       this.error.hidden = false
       return
     }
-    this.waiting = this.accepted && this.acceptedCatalogs ? null : 'places'
+    this.waiting = this.accepted && accepted ? null : what
     this.render()
-    if (!this.waiting) void this.send('Find places in my catalogs for the selected files.')
+    if (!this.waiting) void this.send(message)
   }
 
   private onClick(selector: string, run: () => unknown): void {

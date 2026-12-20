@@ -413,12 +413,13 @@ mod musicbrainz {
         list(&release["release-group"]["secondary-types"]).filter_map(Value::as_str).collect()
     }
 
-    /// The releases that fit the search first, and of those the usual: official
-    /// ones, then those that are nothing but an album.
-    fn order(release: &Value) -> (bool, bool, bool) {
+    /// The releases that fit the search first, then those of the year asked for, and
+    /// of those the usual: official ones, then those that are nothing but an album.
+    fn order(release: &Value, wanted: Option<u32>) -> (bool, bool, bool, bool) {
         const FITS: u64 = 90;
         let fits = release["score"].as_u64().is_none_or(|score| score >= FITS);
-        (!fits, release["status"] != "Official", !kinds(release).is_empty())
+        let other_year = wanted.is_some() && year(&release["date"]) != wanted.map(u64::from);
+        (!fits, other_year, release["status"] != "Official", !kinds(release).is_empty())
     }
 
     pub(super) fn search(query: &str, ask: &Ask, get: Get) -> Result<Vec<Value>, String> {
@@ -429,13 +430,13 @@ mod musicbrainz {
             search.push_str(&format!(" AND artist:({})", words(artist)?));
         }
         let found = get(&format!("/{what}"), &[("query", search), ("limit", FOUND.into()), ("fmt", "json".into())])?;
-        Ok(if is_track { tracks(&found["recordings"]) } else { albums(&found["releases"]) })
+        Ok(if is_track { tracks(&found["recordings"], ask.year) } else { albums(&found["releases"], ask.year) })
     }
 
     /// One release for each album and number of tracks.
-    fn albums(found: &Value) -> Vec<Value> {
+    fn albums(found: &Value, wanted: Option<u32>) -> Vec<Value> {
         let mut releases: Vec<_> = list(found).collect();
-        releases.sort_by_key(|release| order(release));
+        releases.sort_by_key(|release| order(release, wanted));
         let mut seen = HashSet::new();
         releases.retain(|release| seen.insert((release["release-group"]["id"].to_string(), release["track-count"].as_u64())));
         let album = |release: &Value| {
@@ -448,17 +449,19 @@ mod musicbrainz {
     }
 
     /// One recording for each title and artist, with the albums it is on.
-    fn tracks(found: &Value) -> Vec<Value> {
+    fn tracks(found: &Value, wanted: Option<u32>) -> Vec<Value> {
         let mut seen = HashSet::new();
         let first = list(found).filter(|one| seen.insert((one["title"].to_string().to_lowercase(), artist(one).to_lowercase())));
         let track = |one: &Value| {
             let mut on: Vec<_> = list(&one["releases"]).collect();
-            on.sort_by_key(|release| order(release));
+            on.sort_by_key(|release| order(release, wanted));
             let album = |release: &&Value| {
                 let disc = &release["media"][0];
+                // On vinyl it is like A1.
+                let number = disc["track"][0]["number"].as_str().and_then(|number| number.parse::<u32>().ok());
                 json!({
                     "id": release["id"], "title": release["title"], "year": year(&release["date"]),
-                    "disc": disc["position"], "track": disc["track"][0]["number"], "also": kinds(release),
+                    "disc": disc["position"], "track": number, "also": kinds(release),
                 })
             };
             json!({
@@ -557,7 +560,7 @@ fn get(source: &Database, key: Option<&str>, path: &str, query: Query) -> Result
     };
     match response.status().as_u16() {
         200 => {}
-        401 | 403 => return Err(format!("{name} refused the key")),
+        401 | 403 if source.kind.needs_key() => return Err(format!("{name} refused the key")),
         404 => return Err(format!("{name} has nothing there")),
         429 | 503 => return Err(format!("{name} has too much to do now; try again later")),
         status => return Err(format!("{name} answered with the error {status}")),
@@ -632,6 +635,7 @@ mod tests {
                 Ok(json!({ "releases": [
                     release("1", "g1", "Bootleg", json!([])), release("2", "g2", "Official", json!(["Live"])),
                     release("3", "g3", "Official", json!([])), release("4", "g3", "Official", json!([])),
+                    json!({ "id": "5", "title": "Dusk", "date": "1997", "track-count": 2, "release-group": { "id": "g3" } }),
                 ] }))
             }
             _ if path == format!("/release/{ID}") => Ok(json!({ "title": "Dusk", "artist-credit": [{ "name": "A" }], "media": [
@@ -643,6 +647,8 @@ mod tests {
         let found = answer(Kind::MusicBrainz, &ask(json!({ "source": "x", "query": "Dusk OR (Dawn): 2", "artist": "A/B" })), &get).unwrap();
         let ids: Vec<_> = list(&found["candidates"]).map(|one| one["id"].as_str().unwrap()).collect();
         assert_eq!((ids, &found["candidates"][0]["artist"]), (vec!["3", "2", "1"], &json!("A & B")));
+        let of_1997 = ask(json!({ "source": "x", "query": "dusk or dawn 2", "artist": "a b", "year": 1997 }));
+        assert_eq!(answer(Kind::MusicBrainz, &of_1997, &get).unwrap()["candidates"][0]["id"], "5");
         let found = answer(Kind::MusicBrainz, &ask(json!({ "source": "x", "id": ID })), &get).unwrap();
         assert_eq!(found["tracks"][0], json!({ "disc": 1, "track": 1, "title": "One", "seconds": 61 }));
         assert_eq!(found["tracks"][1]["artist"], "C");
@@ -666,7 +672,7 @@ mod tests {
         let found = answer(Kind::MusicBrainz, &ask(json!({ "source": "x", "query": "one", "kind": "track" })), &get).unwrap();
         assert_eq!(found["candidates"].as_array().unwrap().len(), 1);
         let album = &found["candidates"][0]["albums"][0];
-        assert_eq!((&album["title"], &album["track"], &album["year"]), (&json!("Dusk"), &json!("7"), &json!(2001)));
+        assert_eq!((&album["title"], &album["track"], &album["year"]), (&json!("Dusk"), &json!(7), &json!(2001)));
     }
 
     #[test]

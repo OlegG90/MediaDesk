@@ -195,7 +195,7 @@ impl Retag {
     /// Writes the tags, and keeps what the file says then.
     fn write(&mut self, path: &Path) -> io::Result<()> {
         self.after = tags::write(path, &self.after)?;
-        match self.after == self.before {
+        match self.after.is_like(&self.before) {
             true => Err(io::Error::new(io::ErrorKind::InvalidData, "its tags can't hold that")),
             false => Ok(()),
         }
@@ -463,7 +463,7 @@ pub async fn undo_last(
 }
 
 /// Runs work on files that ends by itself or is stopped by the user; `what` names it when it fails.
-async fn unhurried(what: &str, work: impl FnOnce() -> Result<Outcome, String> + Send + 'static) -> Result<Outcome, String> {
+pub(crate) async fn unhurried(what: &str, work: impl FnOnce() -> Result<Outcome, String> + Send + 'static) -> Result<Outcome, String> {
     let work = spawn_blocking(move || {
         let _write = Write::start();
         work()
@@ -473,15 +473,8 @@ async fn unhurried(what: &str, work: impl FnOnce() -> Result<Outcome, String> + 
 
 /// Runs renames where they may block; the app stays open until they end.
 async fn write(work: impl FnOnce() -> Result<Outcome, String> + Send + 'static) -> Result<Outcome, String> {
-    let work = spawn_blocking(move || {
-        let _write = Write::start();
-        work()
-    });
-    match timeout(TIMEOUT, work).await {
-        Ok(Ok(outcome)) => outcome,
-        Ok(Err(_)) => Err("the rename crashed".into()),
-        Err(_) => Err("the rename takes long and goes on by itself".into()),
-    }
+    let work = timeout(TIMEOUT, unhurried("the rename", work)).await;
+    work.unwrap_or_else(|_| Err("the rename takes long and goes on by itself".into()))
 }
 
 /// One file's renames with the first reason against them, or `None` when
@@ -593,7 +586,8 @@ fn move_together(moves: &[Moved], way: Way, watch: Watch) -> Result<(Vec<Moved>,
     for one in moves {
         let unchanged = match &one.tags {
             // What else is in the file doesn't matter, such as its lyrics.
-            Some(tags) => tags::read(&one.from).map(|now| now == tags.before),
+            // They are the new ones already if the app ended before it said so.
+            Some(tags) => tags::read(&one.from).map(|now| now.is_like(&tags.before) || now.is_like(&tags.after)),
             None => is_unchanged(&one.from, one.size, one.mtime),
         };
         if !unchanged.map_err(|e| failure(one, &e))? {
@@ -621,12 +615,13 @@ fn move_together(moves: &[Moved], way: Way, watch: Watch) -> Result<(Vec<Moved>,
             }
         }
     }
-    // Tags come last, when nothing else can fail: they needn't be put back then.
-    let tagged = if failed.is_none() { moves.iter().zip(&mut carried).find(|(one, _)| one.tags.is_some()) } else { None };
-    if let Some((one, (_, there))) = tagged {
-        match there.tags.as_mut().map_or(Ok(()), |tags| tags.write(&one.to)) {
-            Ok(()) => *there = arrived(there),
-            Err(e) => failed = Some((one, e)),
+    // Only the first file has tags. They come last, when nothing else can fail,
+    // and are written whole or not at all: they needn't be put back.
+    if let (None, Some((_, there))) = (&failed, carried.first_mut()) {
+        match there.tags.as_mut().map(|tags| tags.write(&there.to)) {
+            Some(Ok(())) => *there = arrived(there),
+            Some(Err(e)) => failed = Some((&moves[0], e)),
+            None => {}
         }
     }
     if let Some((one, e)) = failed {
@@ -644,7 +639,7 @@ fn move_together(moves: &[Moved], way: Way, watch: Watch) -> Result<(Vec<Moved>,
             if let Err(e) = undone {
                 failure.why.push_str(&format!("; {} could not be put back: {e}", file_name(&one.to)));
                 if how == Carried::Moved {
-                    failure.stuck.push(one);
+                    failure.stuck.push(Moved { tags: None, ..one });
                 }
             }
         }

@@ -1,7 +1,7 @@
 //! Carries a file to another folder, also on another disk or computer, where it
 //! has to be copied. A file half copied never has the name it is to get.
 
-use crate::library::is_unchanged;
+use crate::library::{is_unchanged, modified};
 use crate::rename::move_file;
 use std::fs::OpenOptions;
 use std::io;
@@ -72,6 +72,44 @@ pub(crate) fn is_stopped(error: &io::Error) -> bool {
     error.raw_os_error() == Some(STOPPED)
 }
 
+/// Changes a file through a copy beside it, which takes its place when `work`
+/// is done with it: the file is never there half written. Returns what `work` does.
+pub(crate) fn change<T>(path: &Path, work: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
+    const ACCESS_DENIED: i32 = 5;
+    let old = path.metadata()?;
+    if old.permissions().readonly() {
+        return Err(io::Error::from_raw_os_error(ACCESS_DENIED));
+    }
+    let part = part_of(path);
+    let changed = copy(path, &part, &|_, _, _| true).and_then(|()| work(&part)).and_then(|done| {
+        let file = OpenOptions::new().write(true).open(&part)?;
+        // Not every disk keeps it.
+        let _ = keep_created(&file, &old);
+        file.sync_all()?;
+        drop(file);
+        match is_unchanged(path, old.len(), modified(&old))? {
+            true => std::fs::rename(&part, path).map(|()| done),
+            false => Err(io::Error::other("it has changed in the meantime")),
+        }
+    });
+    if changed.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    changed
+}
+
+/// Gives the file the time the old one was made at.
+#[cfg(windows)]
+fn keep_created(file: &std::fs::File, old: &std::fs::Metadata) -> io::Result<()> {
+    use std::os::windows::fs::FileTimesExt;
+    file.set_times(std::fs::FileTimes::new().set_created(old.created()?))
+}
+
+#[cfg(not(windows))]
+fn keep_created(_: &std::fs::File, _: &std::fs::Metadata) -> io::Result<()> {
+    Ok(())
+}
+
 /// What the file is called until all of it is there: no service takes that for media.
 fn part_of(to: &Path) -> PathBuf {
     let name = to.file_name().unwrap_or_default().to_string_lossy();
@@ -125,7 +163,6 @@ fn copy(from: &Path, to: &Path, watch: Watch) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::modified;
     use std::cell::Cell;
     use std::fs;
 
@@ -150,6 +187,23 @@ mod tests {
         assert!(from.exists());
         remove_copied(&from, 300_000, time(&from)).unwrap();
         assert!(!from.exists());
+    }
+
+    #[test]
+    fn a_failed_change_leaves_the_file_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp3");
+        fs::write(&path, b"old").unwrap();
+        let created = path.metadata().unwrap().created().ok();
+        change(&path, |part| fs::write(part, b"half").and(Err::<(), _>(io::Error::other("full")))).unwrap_err();
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        change(&path, |part| fs::write(part, b"new one")).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new one");
+        assert_eq!(path.metadata().unwrap().created().ok(), created);
+        // Another program wrote to it meanwhile.
+        change(&path, |_| fs::write(&path, b"theirs")).unwrap_err();
+        assert_eq!(fs::read(&path).unwrap(), b"theirs");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

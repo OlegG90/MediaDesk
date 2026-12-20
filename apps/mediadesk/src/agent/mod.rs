@@ -20,6 +20,7 @@ use media_core::programs::PI;
 use media_core::rename::{LastPlan, Outcome, Preview, UndoLog};
 use media_core::scanner;
 use media_core::settings::Settings;
+use media_core::tags;
 use pi::{Pi, Told};
 use pipe::{Call, Pipe};
 use places::Places;
@@ -232,13 +233,19 @@ impl Agent {
         Ok(turn)
     }
 
+    /// Refuses a plan while files are being changed: it would be made for what they were.
+    fn is_still(&self) -> CmdResult<()> {
+        match self.moving.try_lock() {
+            Ok(_) => Ok(()),
+            Err(_) => Err("files of the plan before are being changed now; hand this over again when the user says so".into()),
+        }
+    }
+
     /// Checks a plan of places and shows it to the user. The answer is for the agent.
     async fn place(&self, app: &AppHandle, proposal: places::Proposal) -> CmdResult<String> {
         let desk = app.state::<Desk>();
         self.catch_up(&desk).await?;
-        if self.moving.try_lock().is_err() {
-            return Err("files of the plan before are being moved now; hand this over again when the user says so".into());
-        }
+        self.is_still()?;
         let shelves = self.shelves.lock().unwrap().clone();
         let now = desk.store.read(shelves::shelves);
         if !shelves.iter().all(|shelf| now.iter().any(|one| one.is(shelf))) {
@@ -304,6 +311,7 @@ impl Agent {
     async fn propose(&self, app: &AppHandle, proposal: Proposal) -> CmdResult<String> {
         let desk = app.state::<Desk>();
         self.catch_up(&desk).await?;
+        self.is_still()?;
         let Fitting { mut wanted, skipped, why } = self.selection.lock().unwrap().fit(proposal)?;
         if wanted.iter().any(|one| one.tags.is_some()) && !desk.store.read(Settings::may_send_tags) {
             return Err(NO_TAGS.into());
@@ -339,9 +347,11 @@ fn described(entries: &[media_core::library::Entry], mut files: Value, with_tags
         if !with_tags || entry.kind != FileKind::Audio || !has_tags(&entry.name) {
             continue;
         }
-        if let Ok(tags) = crate::media::audio::probe(&entry.path) {
-            file["tags"] = json!({ "artist": tags.artist, "album": tags.album, "title": tags.title, "track": tags.track });
-            file["seconds"] = json!(tags.duration_secs.map(f64::round));
+        if let Ok(([title, artist, album, track], seconds)) = tags::describe(&entry.path) {
+            let text = |text: String| Some(text).filter(|text| !text.is_empty());
+            let track = track.parse::<u32>().ok();
+            file["tags"] = json!({ "artist": text(artist), "album": text(album), "title": text(title), "track": track });
+            file["seconds"] = json!(seconds);
         }
     }
     files

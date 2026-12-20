@@ -1,7 +1,7 @@
 //! Sound files through lofty: their tags and the codec.
 
 use media_core::library::Content;
-use media_core::tags::system_error;
+use media_core::tags::{self, system_error};
 use serde::Serialize;
 use std::path::Path;
 
@@ -24,7 +24,6 @@ pub struct AudioInfo {
 /// Reads a file's tags and encoding properties with lofty.
 pub fn probe(path: &Path) -> Result<AudioInfo, String> {
     use lofty::prelude::*;
-    use lofty::tag::ItemKey;
 
     let tagged = lofty::read_from_path(path).map_err(|e| e.to_string())?;
     // A file may have only tags of an older kind.
@@ -35,7 +34,7 @@ pub fn probe(path: &Path) -> Result<AudioInfo, String> {
         artist: tag.and_then(|t| t.artist().map(|s| s.into_owned())),
         album: tag.and_then(|t| t.album().map(|s| s.into_owned())),
         track: tag.and_then(|t| t.track()),
-        lyrics: tag.and_then(|t| t.get_string(ItemKey::Lyrics).map(|s| s.to_owned())),
+        lyrics: tag.and_then(tags::lyrics).map(str::to_string),
         codec: codec_of(path, tagged.file_type())?,
         duration_secs: Some(properties.duration().as_secs_f64()),
         sample_rate: properties.sample_rate(),

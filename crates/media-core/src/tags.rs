@@ -1,10 +1,12 @@
 //! The title, artist, album and track number in the tags of sound files: read,
 //! changed, and put back as they were.
 
+use crate::carry::change;
 use lofty::config::{ParseOptions, WriteOptions};
-use lofty::file::TaggedFile;
+use lofty::file::{FileType, TaggedFile};
 use lofty::prelude::*;
-use lofty::tag::{ItemKey, ItemValue, Tag, TagItem};
+use lofty::probe::Probe;
+use lofty::tag::{ItemKey, ItemValue, Tag, TagItem, TagType};
 use serde::{Deserialize, Serialize};
 use std::error::Error;
 use std::io;
@@ -51,17 +53,29 @@ struct Fields {
 }
 
 /// The name of a tag's kind, as the record for undoing keeps it.
-fn kind(tag: &Tag) -> String {
-    format!("{:?}", tag.tag_type())
+fn kind(of: TagType) -> String {
+    format!("{of:?}")
+}
+
+fn kind_named(name: &str) -> Option<TagType> {
+    use TagType::*;
+    [Id3v2, Id3v1, Ape, VorbisComments, Mp4Ilst, RiffInfo, AiffText].into_iter().find(|&one| kind(one) == name)
 }
 
 impl Tags {
     fn of(file: &TaggedFile) -> Self {
         let values = |tag: &Tag| KEYS.map(|key| tag.get_strings(key).map(str::to_string).collect());
-        let mut tags: Vec<_> = file.tags().iter().map(|tag| Fields { kind: kind(tag), values: values(tag) }).collect();
-        let usual = format!("{:?}", file.primary_tag_type());
+        let mut tags: Vec<_> = file.tags().iter().map(|tag| Fields { kind: kind(tag.tag_type()), values: values(tag) }).collect();
+        tags.retain(|fields| fields.values.iter().any(|values: &Vec<String>| !values.is_empty()));
+        let usual = kind(file.primary_tag_type());
         tags.sort_by_key(|fields| fields.kind != usual);
         Tags { usual, tags }
+    }
+
+    /// Whether the window would show the same. The lesser tags may differ: they
+    /// don't hold every text.
+    pub(crate) fn is_like(&self, other: &Tags) -> bool {
+        self.texts() == other.texts()
     }
 
     /// The fields as the window shows them; empty where there is nothing.
@@ -84,71 +98,102 @@ impl Tags {
             tags.tags.insert(0, Fields { kind: tags.usual.clone(), values });
         }
         for fields in &mut tags.tags {
+            let old = fields.values[3].first().cloned();
+            let total = old.as_deref().and_then(|track| track.split_once('/'));
             for (values, text) in fields.values.iter_mut().zip(texts) {
                 if let Some(text) = text {
                     *values = if text.is_empty() { Vec::new() } else { vec![text.clone()] };
+                }
+            }
+            // A number that says of how many still does.
+            if let (Some((_, of)), [track]) = (total, &mut fields.values[3][..]) {
+                if !track.contains('/') {
+                    track.push_str(&format!("/{of}"));
                 }
             }
         }
         tags
     }
 
-    /// Writes them to the file, whose tags were read from `path`. A tag that
-    /// isn't among them is removed; all else in the file stays.
-    fn save(&self, mut file: TaggedFile, path: &Path, lyrics: Option<&str>) -> io::Result<()> {
-        let usual = file.primary_tag_type();
-        if self.tags.iter().any(|fields| fields.kind == self.usual) && file.primary_tag().is_none() {
-            let mut tag = file.first_tag().cloned().unwrap_or_else(|| Tag::new(usual));
-            tag.re_map(usual);
-            file.insert_tag(tag);
-            if file.primary_tag().is_none() {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "a file of this type has no tags"));
-            }
-        }
-        let mut gone = Vec::new();
-        for kind_of in file.tags().iter().map(Tag::tag_type).collect::<Vec<_>>() {
-            let Some(tag) = file.tag_mut(kind_of) else { continue };
-            let name = kind(tag);
-            let Some(fields) = self.tags.iter().find(|fields| fields.kind == name) else {
-                gone.push(kind_of);
+    /// Writes them to the file at `path`, which was read into `file`, and
+    /// returns what it says then. All else in its tags stays.
+    fn save(&self, mut file: TaggedFile, path: &Path, lyrics: Option<&str>) -> io::Result<Tags> {
+        for missing in self.tags.iter().filter_map(|fields| kind_named(&fields.kind)) {
+            if file.tag(missing).is_some() {
                 continue;
-            };
-            for (key, values) in KEYS.into_iter().zip(&fields.values) {
+            }
+            // The usual tag begins with what the others say.
+            let others = file.first_tag().filter(|_| missing == file.primary_tag_type()).cloned();
+            let mut tag = others.unwrap_or_else(|| Tag::new(missing));
+            tag.re_map(missing);
+            file.insert_tag(tag);
+        }
+        if file.tags().is_empty() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "a file of this type has no tags"));
+        }
+        for tag_type in file.tags().iter().map(Tag::tag_type).collect::<Vec<_>>() {
+            let Some(tag) = file.tag_mut(tag_type) else { continue };
+            let name = kind(tag_type);
+            let values = self.tags.iter().find(|fields| fields.kind == name).map(|fields| fields.values.clone()).unwrap_or_default();
+            for (key, values) in KEYS.into_iter().zip(values) {
                 if tag.get_strings(key).eq(values.iter().map(String::as_str)) {
                     continue;
                 }
                 tag.remove_key(key);
                 for value in values {
-                    tag.push(TagItem::new(key, ItemValue::Text(value.clone())));
+                    tag.push(TagItem::new(key, ItemValue::Text(value)));
                 }
             }
-            match lyrics {
-                Some("") => tag.remove_key(ItemKey::Lyrics),
-                Some(text) => drop(tag.insert_text(ItemKey::Lyrics, text.into())),
-                None => {}
+            if let Some(text) = lyrics {
+                set_lyrics(tag, text);
             }
         }
-        for &kind in &gone {
-            file.remove(kind);
-        }
-        file.save_to_path(path, WriteOptions::default()).map_err(failed)?;
-        gone.iter().try_for_each(|kind| kind.remove_from_path(path, WriteOptions::default()).map_err(failed))
+        change(path, |part| {
+            file.save_to_path(part, WriteOptions::default()).map_err(failed)?;
+            // The copy's name doesn't say of which type it is.
+            read_as(part, file.file_type())
+        })
+    }
+}
+
+/// The lyrics of a tag. ID3v2, which MP3 files have, keeps them under a name of its own.
+pub fn lyrics(tag: &Tag) -> Option<&str> {
+    tag.get_string(ItemKey::Lyrics).or_else(|| tag.get_string(ItemKey::UnsyncLyrics))
+}
+
+/// Writes the lyrics under the name the tag knows; an empty text takes them out.
+fn set_lyrics(tag: &mut Tag, text: &str) {
+    tag.remove_key(ItemKey::Lyrics);
+    tag.remove_key(ItemKey::UnsyncLyrics);
+    if !text.is_empty() && !tag.insert_text(ItemKey::Lyrics, text.into()) {
+        tag.insert_text(ItemKey::UnsyncLyrics, text.into());
     }
 }
 
 /// Reads the fields. An error that isn't the system's own says that the file
 /// makes no sense: it is `InvalidData`.
 pub fn read(path: &Path) -> io::Result<Tags> {
+    let file_type = FileType::from_path(path);
+    read_as(path, file_type.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "its type isn't known"))?)
+}
+
+fn read_as(path: &Path, file_type: FileType) -> io::Result<Tags> {
     let options = ParseOptions::new().read_properties(false).read_cover_art(false);
-    let file = lofty::probe::Probe::open(path).map_err(failed)?.options(options).read().map_err(failed)?;
-    Ok(Tags::of(&file))
+    let probe = Probe::open(path).map_err(failed)?.set_file_type(file_type).options(options);
+    Ok(Tags::of(&probe.read().map_err(failed)?))
+}
+
+/// The fields as the window shows them, and how many seconds the sound takes.
+pub fn describe(path: &Path) -> io::Result<([String; 4], u64)> {
+    let probe = Probe::open(path).map_err(failed)?.options(ParseOptions::new().read_cover_art(false));
+    let file = probe.read().map_err(failed)?;
+    Ok((Tags::of(&file).texts(), file.properties().duration().as_secs_f64().round() as u64))
 }
 
 /// Makes the fields in the file what `tags` says, and returns what they are
 /// then: not every kind of tag keeps all of a long text.
 pub(crate) fn write(path: &Path, tags: &Tags) -> io::Result<Tags> {
-    tags.save(lofty::read_from_path(path).map_err(failed)?, path, None)?;
-    read(path)
+    tags.save(lofty::read_from_path(path).map_err(failed)?, path, None)
 }
 
 /// Writes the given fields to every tag the file has. A file without the usual
@@ -156,7 +201,7 @@ pub(crate) fn write(path: &Path, tags: &Tags) -> io::Result<Tags> {
 pub fn set_tags(path: &Path, edit: &TagEdit) -> Result<(), String> {
     let file = lofty::read_from_path(path).map_err(|e| e.to_string())?;
     let tags = Tags::of(&file).with(&edit.texts());
-    tags.save(file, path, edit.lyrics.as_deref()).map_err(|e| e.to_string())
+    tags.save(file, path, edit.lyrics.as_deref()).map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// The system's own error behind one of lofty's, if there is one: only those
@@ -194,7 +239,6 @@ pub(crate) fn silence(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lofty::tag::TagType;
 
     fn edit(title: &str, artist: &str, track: u32) -> TagEdit {
         TagEdit { title: Some(title.into()), artist: Some(artist.into()), track: Some(track), ..TagEdit::default() }
@@ -227,10 +271,32 @@ mod tests {
         let file = lofty::read_from_path(&path).unwrap();
         assert_eq!(file.primary_tag().unwrap().genre().as_deref(), Some("Jazz"));
 
-        // A tag made for the fields goes again.
+        // One emptied by the change is there again; a tag made for it has nothing left.
+        write(&path, &before.with(&edit("", "", 0).texts())).unwrap();
+        assert_eq!(write(&path, &before).unwrap(), before);
         assert_eq!(write(&path, &none).unwrap(), none);
-        write(&path, &none.with(&edit("X", "Y", 1).texts())).unwrap();
-        assert_eq!(write(&path, &none).unwrap(), none);
+        assert_eq!(lofty::read_from_path(&path).unwrap().primary_tag().unwrap().genre().as_deref(), Some("Jazz"));
+    }
+
+    #[test]
+    fn undoing_keeps_what_was_added_since() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.wav");
+        silence(&path);
+        let before = read(&path).unwrap();
+        write(&path, &before.with(&edit("X", "Y", 1).texts())).unwrap();
+        set_tags(&path, &TagEdit { lyrics: Some("La".into()), ..TagEdit::default() }).unwrap();
+        assert_eq!(write(&path, &before).unwrap(), before);
+        assert_eq!(lyrics(lofty::read_from_path(&path).unwrap().primary_tag().unwrap()), Some("La"));
+    }
+
+    #[test]
+    fn the_number_of_tracks_stays() {
+        let of = |track: &str| Tags { usual: "X".into(), tags: vec![Fields { kind: "X".into(), values: [vec![], vec![], vec![], vec![track.into()]] }] };
+        assert_eq!(of("03/12").texts()[3], "3");
+        assert_eq!(of("03/12").with(&edit("", "", 4).texts()).tags[0].values[3], ["4/12"]);
+        assert!(of("03/12").with(&edit("", "", 0).texts()).tags[0].values[3].is_empty());
+        assert_eq!(of("3").with(&edit("", "", 4).texts()).tags[0].values[3], ["4"]);
     }
 
     #[test]
