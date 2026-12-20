@@ -100,13 +100,15 @@
 
 .agent-form p {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin: 0;
 }
 
 .agent-form .about {
-  flex: 1;
+  /* The buttons go below when there is little room. */
+  flex: 1 1 200px;
   min-width: 0;
   overflow-wrap: anywhere;
 }

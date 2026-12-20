@@ -1,6 +1,6 @@
 # Agent — how it works (M-06)
 
-A design from a check of Pi Coding Agent 1.10.0 and Олег's decisions, both on 2026-12-18. The names of videos and the places in catalogs are built; names and tags of audio are not (see the order of work). The agent proposes, the user confirms, the app writes.
+A design from a check of Pi Coding Agent 1.10.0 and Олег's decisions, both on 2026-12-18. All of it is built (see the order of work). The agent proposes, the user confirms, the app writes.
 
 ## What the check showed
 
@@ -71,14 +71,14 @@ A small Pi extension that ships with Media Desk. Its tools don't do the work: ea
 
 | Tool | What it does |
 |---|---|
-| `mediadesk_selection` | The selected files: an `id` per file and its path relative to the added folder, its size, and the tags of music once the notice about catalogs is accepted; and the names of the databases that can be searched |
-| `mediadesk_lookup` | A search in one of the sources from the settings: `{source, query, year?, kind?, season?, language?}` → up to five candidates, and the episodes of the season; `{source, id}` → the plot and the cast of one |
+| `mediadesk_selection` | The selected files: an `id` per file and its path relative to the added folder, its size, and the tags and length of music once the notice about tags or the one about catalogs is accepted; and the databases that can be searched, with what each is for |
+| `mediadesk_lookup` | A search in one of the sources from the settings: `{source, query, artist?, year?, kind?, season?, language?}` → up to five candidates, and the episodes of the season; `{source, id}` → the plot and the cast of one, or the tracks of an album |
 | `mediadesk_propose` | Hands Media Desk a plan (below). Media Desk checks it and opens the preview; the tool's answer says what passed |
 | `mediadesk_catalogs` | The libraries of the connected catalogs: a number, the name, the kind, what each is the main library for, and a few of its files as they are laid out; the templates for new folders |
 | `mediadesk_find` | `{query, kind?}` → folders and files in the libraries whose names have all the words, and what Jellyfin knows by that title; `{library, folder}` → what is in one folder |
 | `mediadesk_place` | Hands over places in the libraries (see Places in catalogs) |
 
-Media Desk makes the HTTP requests itself. The sources' API keys are in Windows Credential Manager; neither the extension nor the model sees them. A source is `{name, kind, url}`, its key is kept under its name, and the list can be changed in the settings. The kinds are TVmaze (series, no key), TMDb and OMDb *(planned: TVDB, MusicBrainz)*.
+Media Desk makes the HTTP requests itself. The sources' API keys are in Windows Credential Manager; neither the extension nor the model sees them. A source is `{name, kind, url}`, its key is kept under its name, and the list can be changed in the settings. The kinds are TVmaze (series, no key), TMDb, OMDb and MusicBrainz (music, no key) *(planned: TVDB)*. MusicBrainz wants at most one request a second: they wait for each other, and one it was too busy for is sent again up to three times.
 
 The ids hold for one selection only, and a new selection never uses the old ones again; Media Desk keeps which file each stands for. Neither keys nor full paths leave the app.
 
@@ -90,7 +90,7 @@ The ids hold for one selection only, and a new selection never uses the old ones
   "skipped": [{ "id": 1, "why": "no title in the name" }] }
 ```
 
-*(planned)* For audio a change can have `tags` (`title`, `artist`, `album`, `track`) instead of, or along with, `name`.
+For music a change can have `tags` (`title`, `artist`, `album`, `track`) instead of, or along with, `name`: those that are to change. An empty text or a track 0 takes the tag out.
 
 ### Checking the plan
 
@@ -100,15 +100,16 @@ The plan is untrusted input. The app, not the prompt, guarantees that:
 - an id that wasn't in the selection, or comes twice, fails the plan; a file the plan leaves out counts as skipped;
 - a name is a plain Windows file name: no separators or forbidden characters, no reserved name (`CON`, `NUL`), no dot or space at the end, the same extension;
 - a target that is taken, or proposed twice, is shown as a conflict and can't be ticked;
+- tags are for files whose tags the app can write, one line each and at most 500 characters; until the user has accepted the notice about tags, a plan with tags fails;
 - nothing in the plan deletes.
 
 ### Preview, apply, undo
 
-1. The first time, the panel says that names and relative paths go to the model's provider.
-2. The preview lists old → new and the reason, a tick for each change, and the skipped files. Nothing is ticked that has a conflict.
+1. The first time, the panel says that names and relative paths go to the model's provider. Before tags are first proposed it says that tags go there too.
+2. The preview lists old → new, for the name and each tag, and the reason, a tick for each change, and the skipped files. Nothing is ticked that has a conflict.
 3. Apply writes the ticked changes only, from the plan the app has kept; the window sends back ids, not names.
-4. Right before each write the file's size and time are compared with those at the preview; a file changed since is left alone and reported.
-5. Each apply is written to a log, `mediadesk.undo.json`, before the first file is touched: old and new path, folders created *(planned: tags before and after)*. Without the log nothing is renamed. "Undo last" moves the files back, restores the tags and removes the folders it created if they are empty. A file changed since the apply is left alone and reported; one whose disk or share is away can be tried again.
+4. Right before each write the file's size and time are compared with those at the preview; a file changed since is left alone and reported. For a file whose tags change, the tags are compared instead.
+5. Each apply is written to a log, `mediadesk.undo.json`, before the first file is touched: old and new path, folders created, tags before and after, in each kind of tag the file has. The name changes first, then the tags; if the tags can't be written, the file gets its name back. Without the log nothing is renamed. "Undo last" moves the files back, restores the tags and removes the folders it created if they are empty. A file changed since the apply is left alone and reported; one whose disk or share is away can be tried again.
 6. The folder is rescanned, and the result says what was done and what wasn't.
 
 ## Places in catalogs
@@ -142,11 +143,11 @@ After a move, also one undone, Jellyfin is told the paths (`/Library/Media/Updat
 
 ## What has to change in the code
 
-Done: `media_core::rename` checks a list of `(file, new name)`, keeps it as a plan and applies the ticked part. It never writes over a file, leaves changed ones alone, and renames the subtitles and sound tracks named after a video. The renames by template use it, and so does the agent, with the undo log. `media_core::placing` does the same for places in libraries.
+Done: `media_core::rename` checks a list of `(file, new name)`, keeps it as a plan and applies the ticked part. It never writes over a file, leaves changed ones alone, and renames the subtitles and sound tracks named after a video. The renames by template use it, and so does the agent, with the undo log. `media_core::placing` does the same for places in libraries, and `media_core::tags` reads and writes the tags, for the agent and for the editing by hand.
 
 ## Order of work
 
 1. The shared rename, with the rename by template on top. Done.
 2. The agent for **Video names**: the panel, Pi in RPC mode, Media Desk's extension and lookups, the checks, the preview, undo. Done.
 3. Places in catalogs, for video and audio. Done.
-4. Audio: names and tags.
+4. Audio: names and tags. Done.

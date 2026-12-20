@@ -1075,6 +1075,18 @@ input[type="radio"] {
   gap: 12px;
 }
 
+/* A file's tags, the old text and the new. */
+.change-tags {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 4px 0;
+}
+
+.change-tags dd {
+  margin: 0;
+}
+
 /* The places the agent found for files. */
 
 .places-dialog {

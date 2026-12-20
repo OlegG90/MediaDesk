@@ -3,7 +3,9 @@
 //! the disk in `media_core::rename`.
 
 use media_core::library::Entry;
+use media_core::media::has_tags;
 use media_core::rename::{Moved, Preview, Skipped, Wanted};
+use media_core::tags::TagEdit;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -19,7 +21,7 @@ pub(crate) struct Selection {
     first: usize,
 }
 
-/// New names as the agent hands them over.
+/// New names and tags as the agent hands them over.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Proposal {
     changes: Vec<Named>,
@@ -30,7 +32,11 @@ pub(crate) struct Proposal {
 #[derive(Debug, Deserialize)]
 struct Named {
     id: usize,
-    name: String,
+    /// Without one the file keeps its name.
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    tags: Option<TagEdit>,
     #[serde(default)]
     why: String,
 }
@@ -45,10 +51,10 @@ pub(super) struct Unnamed {
 /// A proposal that fits the selection.
 #[derive(Default)]
 pub(crate) struct Fitting {
-    pub(crate) entries: Vec<Entry>,
-    pub(crate) names: Vec<String>,
+    /// The changes to check on disk, without the files beside them yet.
+    pub(crate) wanted: Vec<Wanted>,
     pub(crate) skipped: Vec<Skipped>,
-    /// The reason for each new name, by the file's key.
+    /// The reason for each change, by the file's key.
     pub(crate) why: HashMap<String, String>,
 }
 
@@ -76,11 +82,19 @@ impl Selection {
     pub(crate) fn fit(&self, proposal: Proposal) -> Result<Fitting, String> {
         let mut finder = self.finder();
         let mut fitting = Fitting::default();
-        for Named { id, name, why } in proposal.changes {
+        for Named { id, name, tags, why } in proposal.changes {
             let entry = finder.find(id)?;
+            if name.is_none() && tags.is_none() {
+                return Err(format!("the change of {id} has neither a name nor tags"));
+            }
+            if tags.is_some() && !has_tags(&entry.name) {
+                return Err(format!("{id} is a file without tags"));
+            }
             fitting.why.insert(entry.key.clone(), why);
-            fitting.entries.push(entry.clone());
-            fitting.names.push(name);
+            let name = name.unwrap_or_else(|| entry.name.clone());
+            // Lyrics are for the user alone.
+            let tags = tags.map(|tags| TagEdit { lyrics: None, ..tags });
+            fitting.wanted.push(Wanted { entry: entry.clone(), name, tags, beside: Vec::new() });
         }
         for Unnamed { id, why } in proposal.skipped {
             fitting.skipped.push(Skipped { name: finder.find(id)?.name.clone(), why });
@@ -130,7 +144,7 @@ impl Selection {
             .iter()
             .filter_map(|change| Some(json!({ "id": id(&change.key), "name": change.new_name, "why": change.conflict.as_ref()? })))
             .collect();
-        let mut report = json!({ "shown": preview.changes.len() - conflicts.len(), "namedSoAlready": preview.unchanged });
+        let mut report = json!({ "shown": preview.changes.len() - conflicts.len(), "soAlready": preview.unchanged });
         if !conflicts.is_empty() {
             report["notPossible"] = json!(conflicts);
         }
@@ -159,14 +173,6 @@ impl<'a> Finder<'a> {
     pub(crate) fn left_out(self) -> impl Iterator<Item = &'a Entry> {
         let Selection { entries, first } = self.selection;
         entries.iter().enumerate().filter(move |(i, _)| !self.seen.contains(&(first + i))).map(|(_, entry)| entry)
-    }
-}
-
-impl Fitting {
-    /// The renames to check on disk, each with the files beside it.
-    pub(crate) fn wanted(entries: Vec<Entry>, names: Vec<String>, beside: Vec<Vec<Entry>>) -> Vec<Wanted> {
-        let files = entries.into_iter().zip(names).zip(beside);
-        files.map(|((entry, name), beside)| Wanted { entry, name, beside }).collect()
     }
 }
 
@@ -205,17 +211,29 @@ mod tests {
         let fitting = selection
             .fit(proposal(json!({ "changes": [{ "id": 1, "name": "B.mkv", "why": "TMDb" }], "skipped": [{ "id": 0, "why": "?" }] })))
             .unwrap();
-        assert_eq!((fitting.entries[0].name.as_str(), fitting.names[0].as_str()), ("2.mkv", "B.mkv"));
+        assert_eq!((fitting.wanted[0].entry.name.as_str(), fitting.wanted[0].name.as_str()), ("2.mkv", "B.mkv"));
         assert_eq!(fitting.why["s1:/2.mkv"], "TMDb");
         assert_eq!(fitting.skipped.iter().map(|one| one.name.as_str()).collect::<Vec<_>>(), ["1.mkv", "3.mkv"]);
         for wrong in [
             json!({ "changes": [{ "id": 3, "name": "x.mkv" }] }),
             json!({ "changes": [{ "id": 1, "name": "x.mkv" }, { "id": 1, "name": "y.mkv" }] }),
             json!({ "changes": [{ "id": 1, "name": "x.mkv" }], "skipped": [{ "id": 1 }] }),
+            json!({ "changes": [{ "id": 1 }] }),
+            json!({ "changes": [{ "id": 1, "tags": { "title": "x" } }] }),
         ] {
             assert!(selection.fit(proposal(wrong)).is_err());
         }
         assert!(serde_json::from_value::<Proposal>(json!({ "changes": [{ "id": -1, "name": "x.mkv" }] })).is_err());
+    }
+
+    #[test]
+    fn tags_may_change_without_the_name() {
+        let mut selection = Selection::default();
+        selection.set(vec![entry("", "1.mp3")]).unwrap();
+        let tags = json!({ "title": "One", "track": 1, "lyrics": "La" });
+        let fitting = selection.fit(proposal(json!({ "changes": [{ "id": 0, "tags": tags }] }))).unwrap();
+        let Wanted { name, tags: Some(tags), .. } = &fitting.wanted[0] else { panic!("no tags") };
+        assert_eq!((name.as_str(), tags.title.as_deref(), tags.track, &tags.lyrics), ("1.mp3", Some("One"), Some(1), &None));
     }
 
     #[test]

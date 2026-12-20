@@ -1,6 +1,6 @@
 //! Commands over media files: what they hold, their tags, and renames by template.
 
-use super::audio::{self, AudioInfo, TagEdit};
+use super::audio::{self, AudioInfo};
 use super::names::{self, Given};
 use super::video::{self, VideoInfo};
 use super::ffprobe;
@@ -11,6 +11,7 @@ use media_core::library::Entry;
 use media_core::media::{has_tags, FileKind};
 use media_core::rename::{LastPlan, Outcome, Preview, Skipped, Wanted};
 use media_core::settings::{NameTemplates, Settings};
+use media_core::tags::{self, TagEdit};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Mutex;
@@ -58,7 +59,7 @@ pub(crate) async fn set_tags(desk: State<'_, Desk>, cache: State<'_, InfoCache>,
     let path = desk.library.resolve(&key)?;
     in_time("the writing", move || {
         let _write = Write::start();
-        audio::set_tags(&path, &edit)
+        tags::set_tags(&path, &edit)
     })
     .await?;
     cache.0.lock().unwrap().remove(&key);
@@ -145,7 +146,7 @@ pub(crate) async fn rename_preview(
             match new_name(&entry, &templates, &given) {
                 Ok(name) => {
                     along.extend(beside.iter().map(|entry| entry.key.clone()));
-                    wanted.push(Wanted { entry, name, beside });
+                    wanted.push(Wanted { entry, name, tags: None, beside });
                 }
                 Err(why) => skipped.push(Skipped { name: entry.name, why }),
             }
@@ -169,7 +170,7 @@ fn new_name(entry: &Entry, templates: &NameTemplates, given: &Given) -> CmdResul
 /// Applies the renames of the preview `id` to the files with these keys.
 #[tauri::command(async)]
 pub(crate) async fn rename_apply(plan: State<'_, LastPlan>, id: u64, keys: Vec<String>) -> CmdResult<Outcome> {
-    plan.apply(id, keys, None).await
+    plan.apply(id, keys).await
 }
 
 /// The templates files are named by.

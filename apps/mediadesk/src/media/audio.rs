@@ -1,7 +1,8 @@
-//! Sound files through lofty: tags, tag editing and the codec.
+//! Sound files through lofty: their tags and the codec.
 
 use media_core::library::Content;
-use serde::{Deserialize, Serialize};
+use media_core::tags::system_error;
+use serde::Serialize;
 use std::path::Path;
 
 /// A sound file's tags and encoding.
@@ -18,18 +19,6 @@ pub struct AudioInfo {
     pub sample_rate: Option<u32>,
     pub channels: Option<u8>,
     pub bit_rate: Option<u32>,
-}
-
-/// The tag fields the window may edit; `None` leaves a field alone, an empty
-/// one or a track 0 is taken out.
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TagEdit {
-    pub title: Option<String>,
-    pub artist: Option<String>,
-    pub album: Option<String>,
-    pub track: Option<u32>,
-    pub lyrics: Option<String>,
 }
 
 /// Reads a file's tags and encoding properties with lofty.
@@ -76,14 +65,7 @@ pub fn read_content(path: &Path) -> Result<Content, String> {
 /// `None` for a file that makes no sense to lofty. One that couldn't be read, as
 /// when its share went away, is an error: it is worth another try.
 fn understood<T>(result: Result<T, lofty::error::FileParseError>) -> Result<Option<T>, String> {
-    use std::error::Error;
-
-    result.map(Some).or_else(|error| {
-        // Only the system's own errors have a number, not those lofty makes.
-        let causes = std::iter::successors(error.source(), |&error| error.source());
-        let system = causes.filter_map(|error| error.downcast_ref::<std::io::Error>()).find(|io| io.raw_os_error().is_some());
-        system.map_or(Ok(None), |io| Err(io.to_string()))
-    })
+    result.map(Some).or_else(|error| system_error(&error).map_or(Ok(None), |io| Err(io.to_string())))
 }
 
 /// The codec of a file of the given type; an MP4 container can hold several.
@@ -104,59 +86,10 @@ fn codec_of(path: &Path, file_type: lofty::file::FileType) -> Result<Option<Stri
     })
 }
 
-/// Writes the given fields to every tag the file has, so that no player shows
-/// the old ones. A file without the usual tag gets it, with what the others say.
-pub fn set_tags(path: &Path, edit: &TagEdit) -> Result<(), String> {
-    use lofty::prelude::*;
-    use lofty::tag::Tag;
-
-    let mut tagged = lofty::read_from_path(path).map_err(|e| e.to_string())?;
-    let usual = tagged.primary_tag_type();
-    if tagged.primary_tag().is_none() {
-        let mut tag = tagged.first_tag().cloned().unwrap_or_else(|| Tag::new(usual));
-        tag.re_map(usual);
-        tagged.insert_tag(tag);
-    }
-    if tagged.primary_tag().is_none() {
-        return Err("a file of this type has no tags".into());
-    }
-    let kinds: Vec<_> = tagged.tags().iter().map(Tag::tag_type).collect();
-    for kind in kinds {
-        if let Some(tag) = tagged.tag_mut(kind) {
-            change(tag, edit);
-        }
-    }
-    tagged.save_to_path(path, lofty::config::WriteOptions::default()).map_err(|e| e.to_string())
-}
-
-/// Changes the given fields of one tag.
-fn change(tag: &mut lofty::tag::Tag, edit: &TagEdit) {
-    use lofty::prelude::*;
-    use lofty::tag::ItemKey;
-
-    let texts = [
-        (ItemKey::TrackTitle, &edit.title),
-        (ItemKey::TrackArtist, &edit.artist),
-        (ItemKey::AlbumTitle, &edit.album),
-        (ItemKey::Lyrics, &edit.lyrics),
-    ];
-    for (key, text) in texts {
-        match text.as_deref() {
-            Some("") => drop(tag.take(key).count()),
-            Some(text) => drop(tag.insert_text(key, text.into())),
-            None => {}
-        }
-    }
-    match edit.track {
-        Some(0) => tag.remove_track(),
-        Some(track) => tag.set_track(track),
-        None => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use media_core::tags::{set_tags, TagEdit};
     use std::fs;
 
     #[test]

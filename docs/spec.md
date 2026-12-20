@@ -75,9 +75,10 @@ By template, of a file or of all the videos and sound files in a folder, from th
 ## Agent
 
 - A chat panel (right or bottom, a setting) over the installed **Pi Coding Agent** in RPC mode. Media Desk lists the models Pi has and remembers the one chosen; until then it is Pi's default.
-- Acts on the file or folder chosen with "Ask the agent…" in Media's menus (up to 200 videos): names for now; audio names and tags and moves into folders are *planned*. It never deletes.
-- Pi has only Media Desk's tools: the selection, lookups in the databases from the settings (TVmaze, TMDb, OMDb; *planned:* TVDB, MusicBrainz), and handing over a plan. No file tools, no shell.
-- **Safety contract**: the agent hands over a JSON plan and **never writes files itself** — the app checks it, shows a `preview` (old → new) → the user ticks → the app applies through the same code as ordinary operations, logs it, and can undo the last apply.
+- Acts on the file or folder chosen with "Ask the agent…" in Media's menus (up to 200): names for videos, names and tags for music, and places in the catalogs. It never deletes.
+- Pi has only Media Desk's tools: the selection, lookups in the databases from the settings (TVmaze, TMDb, OMDb, MusicBrainz; *planned:* TVDB), and handing over a plan. No file tools, no shell.
+- **Music**: **Propose names and tags** has the agent compare the title, artist, album and track number with the file's name, its folder and MusicBrainz, and propose what is missing or wrong, with a name by the template. The first time the panel says that tags go to the model's provider too. Covers and lyrics are left alone.
+- **Safety contract**: the agent hands over a JSON plan and **never writes files itself** — the app checks it, shows a `preview` (old → new, for names and for each tag) → the user ticks → the app applies through the same code as ordinary operations, logs it, and can undo the last apply.
 - The call, the JSON and the checks are in [agent.md](agent.md).
 
 ## Custom actions

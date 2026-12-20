@@ -1,7 +1,7 @@
 import { attempt, button, card, el, find } from './shared/dom'
 import { invoke } from '@tauri-apps/api/core'
 
-type Kind = 'tvmaze' | 'tmdb' | 'omdb'
+type Kind = 'tvmaze' | 'tmdb' | 'omdb' | 'musicbrainz'
 
 interface Source {
   name: string
@@ -11,11 +11,12 @@ interface Source {
   hasKey: boolean
 }
 
-const KINDS: Record<Kind, string> = { tvmaze: 'TVmaze', tmdb: 'TMDb', omdb: 'OMDb' }
+const KINDS: Record<Kind, string> = { tvmaze: 'TVmaze', tmdb: 'TMDb', omdb: 'OMDb', musicbrainz: 'MusicBrainz' }
 
 const TEMPLATE = `
   <p class="muted">The agent runs on Pi Coding Agent; models and their keys are set up in Pi. The names of the files you
-    select, with their folders inside the added ones, go to the provider of the chosen model.</p>
+    select, with their folders inside the added ones, go to the provider of the chosen model, and the tags of music once
+    you agree to that.</p>
   <p class="error" hidden></p>
   <label class="card setting">
     <span class="card-text">Place of the panel</span>
@@ -25,7 +26,7 @@ const TEMPLATE = `
     </select>
   </label>
   <h2>Databases</h2>
-  <p class="muted">Titles and episode names are looked up here. Keys are kept in Windows Credential Manager; the model doesn't see them.</p>
+  <p class="muted">Titles, episode names and albums are looked up here. Keys are kept in Windows Credential Manager; the model doesn't see them.</p>
   <ul class="sources cards"></ul>
   <form class="inline-form" autocomplete="off">
     <input class="name" type="text" placeholder="Name" aria-label="Name" />
