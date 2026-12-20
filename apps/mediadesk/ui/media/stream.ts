@@ -140,10 +140,26 @@ function share(size?: number, fileSize?: number): string | undefined {
   return fileSize ? `${text}, ${Math.min(100, Math.round((size / fileSize) * 100))}% of the file` : text
 }
 
+/** The languages a track can be given, by the codes that Matroska and MP4 both take. */
+const CODES = (
+  'afr alb ara arm aze baq bel ben bos bul cat chi cze dan dut eng est fin fre geo ger gle glg gre heb hin hrv hun ice ind ' +
+  'ita jpn kan kaz kor lat lav lit mac mal may mon nep nor per pol por pan rum rus slo slv spa srp swa swe tam tel tha tur ' +
+  'ukr urd uzb vie wel'
+).split(' ')
+
+/** The languages to choose from as codes and names, with the one the track has. */
+export function languages(now: string): [code: string, name: string][] {
+  const names = new Map(CODES.map((code) => [language(code), code]))
+  // `deu` is the same as `ger`, and a file may have either.
+  if (now !== 'und') names.set(language(now), now)
+  const sorted = [...names].sort(([a], [b]) => a.localeCompare(b))
+  return [['und', language()], ...sorted.map(([name, code]): [string, string] => [code, name])]
+}
+
 const LANGUAGES = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' })
 
 /** A language by its code in the file, e.g. `Ukrainian` for `ukr`. */
-function language(code?: string): string {
+export function language(code?: string): string {
   if (!code || code === 'und') return 'Language not set'
   try {
     return LANGUAGES.of(code) ?? code

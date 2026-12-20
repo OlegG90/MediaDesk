@@ -59,7 +59,7 @@ pub(crate) fn ask_about_tools(window: &Window) -> bool {
     if ASKING.swap(true, Ordering::Relaxed) {
         return true;
     }
-    let question = app.dialog().message("New files are still being made. Closing the app stops that; those that are done stay.");
+    let question = app.dialog().message("Files are still being worked on. Closing the app stops that; what is done stays, and the files that wait are left alone.");
     let question = question
         .title(&app.package_info().name)
         .parent(window)

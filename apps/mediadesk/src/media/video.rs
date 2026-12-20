@@ -198,8 +198,23 @@ pub fn read(ffprobe: &Path, path: &Path) -> Result<FfprobeOutput, String> {
     }
     let mut parsed: FfprobeOutput = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
     let size = parsed.size();
-    forget_old_sizes(parsed.streams.get_or_insert_default(), size);
+    let is_mp4 = parsed.format.as_ref().and_then(|format| format.format_name.as_ref()).is_some_and(|name| name.contains("mp4"));
+    let streams = parsed.streams.get_or_insert_default();
+    forget_old_sizes(streams, size);
+    if is_mp4 {
+        streams.iter_mut().for_each(name_as_title);
+    }
     Ok(parsed)
+}
+
+/// In MP4 ffprobe calls `name` what is the `title` of a track elsewhere, and
+/// what ffmpeg wants to be given as the `title` there too.
+fn name_as_title(stream: &mut FfStream) {
+    if stream.tag("title").is_none() {
+        if let Some(name) = stream.tag("name").map(String::from) {
+            stream.tags.insert("title".into(), name);
+        }
+    }
 }
 
 /// The codec of a file's picture, or of its sound when it has no picture, as

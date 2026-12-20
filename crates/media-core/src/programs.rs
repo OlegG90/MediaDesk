@@ -14,6 +14,8 @@ pub struct Program {
     pub folders: fn() -> Vec<PathBuf>,
     /// What is off without it, as a sentence.
     pub without: &'static str,
+    /// What it does can be done without it too, only not as well.
+    pub optional: bool,
 }
 
 pub const FFPROBE: Program = Program {
@@ -22,6 +24,7 @@ pub const FFPROBE: Program = Program {
     files: &["ffprobe.exe"],
     folders: Vec::new,
     without: "Codecs and tracks of videos aren't shown.",
+    optional: false,
 };
 
 pub const FFMPEG: Program = Program {
@@ -29,7 +32,18 @@ pub const FFMPEG: Program = Program {
     label: "ffmpeg (a part of FFmpeg)",
     files: &["ffmpeg.exe"],
     folders: Vec::new,
-    without: "Tracks can't be removed from videos.",
+    without: "Tracks of videos can't be removed or named.",
+    optional: false,
+};
+
+/// Changes the names and marks of tracks in a Matroska file itself.
+pub const MKVPROPEDIT: Program = Program {
+    id: "mkvpropedit",
+    label: "MKVToolNix",
+    files: &["mkvpropedit.exe"],
+    folders: || std::env::var_os("ProgramFiles").map(|folder| PathBuf::from(folder).join("MKVToolNix")).into_iter().collect(),
+    without: "With its mkvpropedit, tracks of an MKV are named in the file itself, without a new one.",
+    optional: true,
 };
 
 /// Runs the agent.
@@ -39,10 +53,11 @@ pub const PI: Program = Program {
     files: &["pi.exe", "pi.cmd"],
     folders: || pi_folder().into_iter().collect(),
     without: "The agent is off.",
+    optional: false,
 };
 
 /// Every program the app runs.
-pub const ALL: &[Program] = &[FFPROBE, FFMPEG, PI];
+pub const ALL: &[Program] = &[FFPROBE, FFMPEG, MKVPROPEDIT, PI];
 
 /// Where Pi's own installer puts it.
 fn pi_folder() -> Option<PathBuf> {
@@ -56,6 +71,7 @@ pub struct Found {
     id: &'static str,
     label: &'static str,
     without: &'static str,
+    optional: bool,
     /// Where it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<PathBuf>,
@@ -102,6 +118,7 @@ impl Program {
             id: self.id,
             label: self.label,
             without: self.without,
+            optional: self.optional,
             path: self.find(configured.as_deref()),
             configured,
         }

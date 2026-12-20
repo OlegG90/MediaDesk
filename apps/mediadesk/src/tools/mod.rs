@@ -2,7 +2,7 @@
 //! user does something else.
 
 pub(crate) mod cmds;
-mod remove_tracks;
+mod edit_tracks;
 
 use crate::file_ops::{self, Operation};
 use media_core::busy::Write;
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Every tool, in the order of the menu.
-pub(crate) const ALL: &[&dyn Tool] = &[&remove_tracks::RemoveTracks];
+pub(crate) const ALL: &[&dyn Tool] = &[&edit_tracks::EditTracks];
 
 /// A file waiting for its tool.
 pub(crate) struct Task {
@@ -53,6 +53,8 @@ struct State {
     /// How many are over, well or not.
     over: usize,
     made: Vec<Made>,
+    /// The names of the files that were changed themselves.
+    edited: Vec<String>,
     notes: Vec<String>,
     stopped: bool,
 }
@@ -80,6 +82,8 @@ pub(crate) enum Progress {
 pub(crate) struct Report {
     /// The names of the new files.
     made: Vec<String>,
+    /// The names of the files that were changed themselves.
+    edited: Vec<String>,
     /// What the originals take beyond the new files.
     saved: u64,
     /// What wasn't done, and why.
@@ -130,10 +134,14 @@ impl Runs {
         state.now = None;
         state.over += 1;
         match made {
-            Ok(tools::Made { path, doubt }) => {
-                let size = path.metadata().map_or(0, |meta| meta.len());
+            Ok(tools::Made { path, edited, doubt }) => {
                 let doubtful = doubt.is_some();
                 state.notes.extend(doubt.map(|why| format!("{}: {why}", original.name)));
+                if edited {
+                    state.edited.push(original.name);
+                    return;
+                }
+                let size = path.metadata().map_or(0, |meta| meta.len());
                 state.made.push(Made { original, path, size, doubtful });
             }
             Err(_) if cancelled => {}
@@ -178,6 +186,7 @@ impl Runs {
         let name = |made: &Made| made.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         Progress::Over(Report {
             made: state.made.iter().map(name).collect(),
+            edited: state.edited.clone(),
             saved: state.made.iter().map(|made| made.original.size.saturating_sub(made.size)).sum(),
             notes: state.notes.clone(),
             stopped: state.stopped,
@@ -313,6 +322,15 @@ mod tests {
             }
             std::fs::write(run.output, "x").map(|()| None).map_err(|e| e.to_string())
         }
+        fn editor(&self, _: &Entry) -> Option<&'static Program> {
+            Some(&media_core::programs::MKVPROPEDIT)
+        }
+        fn is_edit(&self, options: &Value) -> bool {
+            !options.is_null()
+        }
+        fn edit(&self, run: &Run) -> Result<Option<String>, String> {
+            self.run(run)
+        }
     }
 
     fn task(dir: &Path, name: &str) -> Task {
@@ -352,6 +370,23 @@ mod tests {
         assert_eq!(runs.made().unwrap().len(), 1);
         runs.forget();
         assert!(matches!(runs.progress(), Progress::Idle));
+    }
+
+    #[test]
+    fn tells_a_changed_file_from_a_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let edit = || Task { options: Value::Bool(true), ..task(dir.path(), "a.mkv") };
+        let runs = Runs::default();
+        runs.add(vec![edit()]);
+        runs.work(&|_| None, || {});
+        let Progress::Over(report) = runs.progress() else { panic!() };
+        assert!(report.edited.is_empty() && report.notes[0].contains("System > Programs"));
+
+        runs.add(vec![edit(), task(dir.path(), "b.mkv")]);
+        runs.work(&|_| Some("editor.exe".into()), || {});
+        let Progress::Over(report) = runs.progress() else { panic!() };
+        assert_eq!((report.edited, report.made, report.replaceable), (vec!["a.mkv".into()], vec!["b (2).mkv".to_string()], 1));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
     }
 
     #[test]

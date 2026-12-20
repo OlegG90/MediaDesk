@@ -1,8 +1,8 @@
 //! Tools: operations that make a new file out of one, such as a copy of a film
 //! without some of its tracks. Each describes itself and does the work; what
 //! holds for all of them is kept here, so that none can break it: the original
-//! is never touched, and a new file gets its name only once it is whole. The
-//! design is in `docs/tools.md`.
+//! isn't touched, unless the user chose a change to the file itself, and a new
+//! file gets its name only once it is whole. The design is in `docs/tools.md`.
 
 use crate::busy::Write;
 use crate::library::{is_unchanged, Entry, PART};
@@ -19,9 +19,9 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 pub trait Tool: Sync {
     /// `tool:<name>`, as the settings keep it.
     fn id(&self) -> &'static str;
-    /// Its name in the menu and among the modules, e.g. `Remove tracks`.
+    /// Its name in the menu and among the modules, e.g. `Edit tracks`.
     fn label(&self) -> &'static str;
-    /// What it is doing while it runs, e.g. `Removing tracks`.
+    /// What it is doing while it runs, e.g. `Editing tracks`.
     fn doing(&self) -> &'static str;
     /// What it does, for the list of modules.
     fn what(&self) -> &'static str;
@@ -34,15 +34,29 @@ pub trait Tool: Sync {
     /// Writes the new file, and ends early once the job is cancelled. Returns
     /// what speaks for keeping the original, if something does.
     fn run(&self, run: &Run) -> Result<Option<String>, String>;
+    /// The program that can make some changes to this file itself, without a new one.
+    fn editor(&self, _file: &Entry) -> Option<&'static Program> {
+        None
+    }
+    /// Whether the user chose a change to the file itself.
+    fn is_edit(&self, _options: &Value) -> bool {
+        false
+    }
+    /// Changes the file itself, for options that are such a change. The
+    /// programs are the editor, then those of `needs`. It isn't cancelled half
+    /// way. Returns what went wrong with a file that was changed all the same.
+    fn edit(&self, _run: &Run) -> Result<Option<String>, String> {
+        Err("this can't be done in the file itself".into())
+    }
 }
 
 /// What a tool is run with.
 pub struct Run<'a> {
     pub file: &'a Entry,
     pub options: &'a Value,
-    /// An empty file with another name until it is whole.
+    /// An empty file with another name until it is whole; for a change to the file itself, that one.
     pub output: &'a Path,
-    /// Where the programs are, in the order of `needs`.
+    /// Where the programs are, in the order of `needs`; for a change to the file itself, after the editor.
     pub programs: &'a [PathBuf],
     /// Hears how far it is.
     pub job: &'a Job,
@@ -110,8 +124,11 @@ fn is_on(tool: &dyn Tool, off: &[String]) -> bool {
 
 /// Where the programs of a tool are, or which of them is missing.
 fn programs(tool: &dyn Tool, find: Find) -> Result<Vec<PathBuf>, String> {
-    let place = |program: &Program| find(program).ok_or_else(|| format!("{} wasn't found: choose it in System > Programs", program.id));
-    tool.needs().iter().map(place).collect()
+    tool.needs().iter().map(|program| place(program, find)).collect()
+}
+
+fn place(program: &Program, find: Find) -> Result<PathBuf, String> {
+    find(program).ok_or_else(|| format!("{} wasn't found: choose it in System > Programs", program.id))
 }
 
 /// How far a run is, shared by the one who runs it and the one who waits.
@@ -139,25 +156,34 @@ impl Job {
     }
 }
 
-/// A new file beside the original.
+/// A new file beside the original, or the original with a change.
 #[derive(Debug)]
 pub struct Made {
     pub path: PathBuf,
-    /// What speaks for keeping the original.
+    /// It is the original.
+    pub edited: bool,
+    /// What speaks for keeping the original, or what went wrong with the change to it.
     pub doubt: Option<String>,
 }
 
-/// Makes the new file beside the original. Blocks until it is there, the tool
-/// fails, or the job is cancelled; nothing is left behind then.
+/// Makes the new file beside the original, or changes that one if the user chose
+/// so. Blocks until it is done, the tool fails, or the job is cancelled; no new
+/// file is left behind then.
 pub fn run(tool: &dyn Tool, file: &Entry, options: &Value, find: Find, job: &Job) -> Result<Made, String> {
     let _write = Write::start();
     let cancelled = || if job.is_cancelled() { Err("cancelled".to_string()) } else { Ok(()) };
     cancelled()?;
-    let programs = programs(tool, find)?;
+    let mut programs = programs(tool, find)?;
     if !tool.accepts(file) {
         return Err(format!("{} is not for this file", tool.label()));
     }
     unchanged(file)?;
+    if tool.is_edit(options) {
+        let editor = tool.editor(file).ok_or("this type of file can't be changed itself")?;
+        programs.insert(0, place(editor, find)?);
+        let doubt = tool.edit(&Run { file, options, output: &file.path, programs: &programs, job })?;
+        return Ok(Made { path: file.path.clone(), edited: true, doubt });
+    }
     let extension = tool.extension(file, options);
     let part = Part::claim(&file.path, &format!("{extension}{PART}"))?;
     let made = tool.run(&Run { file, options, output: &part.0, programs: &programs, job });
@@ -168,7 +194,7 @@ pub fn run(tool: &dyn Tool, file: &Entry, options: &Value, find: Find, job: &Job
     loop {
         let target = free(&file.path, &extension);
         match move_file(&part.0, &target) {
-            Ok(()) => return Ok(Made { path: target, doubt }),
+            Ok(()) => return Ok(Made { path: target, edited: false, doubt }),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e.to_string()),
         }
