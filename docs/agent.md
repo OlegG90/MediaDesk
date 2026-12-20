@@ -119,7 +119,7 @@ The agent is told in its system prompt to choose like this:
 
 1. A film, series, artist or album goes where it already is. In two libraries: the main one.
 2. What is new goes to the library of its kind that fits by its name: the country first, then the genre, otherwise the main library. A library of mixed kinds is taken only if it is the main one or the user asks for it.
-3. New folders are named the way the library's others are; where there is nothing to go by, by the templates on the Catalogs page.
+3. New folders are named the way the library's others are; where there is nothing to go by, by the templates in System, under Catalogs.
 4. When it isn't sure, it asks.
 
 ```json

@@ -18,8 +18,9 @@ import type { AskedFile, Source } from './shared/types'
 
 /** One panel of the settings, a page of its own. */
 interface Panel extends NavItem {
-  element: HTMLElement
+  page: HTMLElement
   load: () => Promise<void>
+  leave?: () => void
 }
 
 /** Opens and closes the panel beside the pages. */
@@ -64,31 +65,38 @@ const programs = new Programs(
 )
 const agentSettings = new AgentSettings(() => void agent.place().catch(console.error))
 const modules = new ModuleSettings()
-byId('content').prepend(programs.notice, media.element, catalogs.element)
+byId('content').prepend(programs.notice, media.element)
 
-const panels: Panel[] = [
-  { id: 'general', label: 'General', icon: 'monitor', element: general.element, load: () => general.load() },
-  { id: 'names', label: 'File names', icon: 'pencil', element: names.element, load: () => names.load() },
-  { id: 'actions', label: 'Actions', icon: 'bolt', element: actions.element, load: () => actions.load() },
-  { id: 'programs', label: 'Programs', icon: 'grid', element: programs.settings, load: () => programs.load() },
-  { id: 'agent-settings', label: 'Agent', icon: 'chat', element: agentSettings.element, load: () => agentSettings.load() },
-]
-const pages = new Map<string, HTMLElement>()
-panels.forEach(addPage)
-
-/** Puts the panel beside the other pages, under its name. */
-function addPage({ id, label, element }: Panel): void {
-  const page = el('section', 'page', el('h1', '', label), element)
-  page.hidden = true
-  pages.set(id, page)
-  byId('content').append(page)
+/** A page for the element, under the panel's name. */
+const titled = (item: NavItem, element: HTMLElement, load: () => Promise<void>): Panel => ({
+  ...item,
+  page: el('section', 'page', el('h1', '', item.label), element),
+  load,
+})
+const panels: Panel[] = []
+const addPanel = (panel: Panel): void => {
+  panel.page.hidden = true
+  panels.push(panel)
+  byId('content').append(panel.page)
 }
+addPanel(titled({ id: 'general', label: 'General', icon: 'monitor' }, general.element, () => general.load()))
+addPanel(titled({ id: 'names', label: 'File names', icon: 'pencil' }, names.element, () => names.load()))
+addPanel({
+  id: 'catalogs',
+  label: 'Catalogs',
+  icon: 'network',
+  page: catalogs.element,
+  load: () => catalogs.load(),
+  leave: () => catalogs.leave(),
+})
+addPanel(titled({ id: 'actions', label: 'Actions', icon: 'bolt' }, actions.element, () => actions.load()))
+addPanel(titled({ id: 'programs', label: 'Programs', icon: 'grid' }, programs.settings, () => programs.load()))
+addPanel(titled({ id: 'agent-settings', label: 'Agent', icon: 'chat' }, agentSettings.element, () => agentSettings.load()))
 
 const pane = new NavPane(
   byId('layout'),
   [
     mediaGroup,
-    { id: 'catalogs', label: 'Catalogs', icon: 'network' },
     { id: AGENT, label: 'Agent', icon: 'chat' },
     { id: 'system', label: 'System', icon: 'settings', items: panels },
   ],
@@ -100,9 +108,10 @@ function show(page: string): void {
   const [place, sourceId] = page.split(':')
   if (place === 'media') media.show(sourceId)
   else media.hide()
-  if (page === 'catalogs') catalogs.show()
-  else catalogs.hide()
-  for (const [id, element] of pages) element.hidden = id !== page
+  for (const panel of panels) {
+    if (panel.id !== page && !panel.page.hidden) panel.leave?.()
+    panel.page.hidden = panel.id !== page
+  }
   void panels.find(({ id }) => id === page)?.load().catch(console.error)
 }
 
@@ -122,9 +131,7 @@ void programs.load()
 // No panel for the modules while there are none.
 modules.load().then(() => {
   if (modules.element.hidden) return
-  const panel: Panel = { id: 'modules', label: 'Modules', icon: 'plug', element: modules.element, load: () => modules.load() }
-  panels.push(panel)
-  addPage(panel)
+  addPanel(titled({ id: 'modules', label: 'Modules', icon: 'plug' }, modules.element, () => modules.load()))
   pane.render()
 }, console.error)
 // Listening first: a file asked for in between is then not missed.
