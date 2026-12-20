@@ -54,7 +54,7 @@ The look is WinUI 3. The navigation pane, whose width is changed by dragging its
   - Of a sound file, via `lofty`: its tags (title, artist, album, track), codec, rate, channels, bitrate and lyrics. A format that `lofty` can't read, such as WMA, is shown by `ffprobe` like a video's tracks.
 - **Edit tags**: the title, artist, album, track and lyrics are changed in the details and saved to the file. An emptied field is taken out of the file.
 - **Copy to** and **Delete**, in the menu of a file and of a folder, done by Windows as Explorer does: its progress, its questions about files that are there already, the Recycle Bin. Copy to offers the other added folders, where a subfolder can be picked, and any folder at all, for a copy within the same one too. A delete asks only where Windows asks: on a network folder, which has no Recycle Bin, Windows warns that it is for good. The folders are rescanned after either. Neither is offered while the folder is offline.
-- **Remove tracks…**, in the menu of a video and of a folder: the sound tracks and subtitles to leave out are chosen, and a new file without them appears beside the original, with nothing re-encoded. For a folder, files with the same tracks are chosen for once. A strip at the bottom shows the progress, and at the end offers to delete the originals. How it works is in [tools.md](tools.md).
+- **Edit tracks…**, in the menu of a video and of a folder: sound tracks and subtitles are left out, or get another name, language, or the marks Default and Forced. A new file appears beside the original, with nothing re-encoded; with MKVToolNix, names and marks alone are changed in an MKV itself. For a folder, files with the same tracks are chosen for once. A strip at the bottom shows the progress, and at the end offers to delete the originals. How it works is in [tools.md](tools.md).
 - The folders are rescanned at the start and when the window is back in front, at most once a minute.
 
 ### Rename
@@ -103,10 +103,10 @@ They are a panel of System. A catalog is a service that keeps media in libraries
 
 ## Programs
 
-Three programs aren't a part of the app: ffprobe (the details and codecs of videos), ffmpeg (removing tracks) and Pi Coding Agent (the agent).
+Four programs aren't a part of the app: ffprobe (the details and codecs of videos), ffmpeg (editing tracks), mkvpropedit of MKVToolNix (naming tracks of an MKV in the file itself; optional) and Pi Coding Agent (the agent).
 
 - Each is looked for at the start: at the path chosen in the settings, on `PATH`, beside the app, then in the folders it is usually in. A chosen file's name must start with the program's, as in `ffprobe-arm64.exe`.
-- A notice at the top of the window names what is missing and what is off without it. Once closed, it returns only when something else is missing too.
+- A notice at the top of the window names what is missing and what is off without it, but for the optional one. Once closed, it returns only when something else is missing too.
 - System > **Programs** shows where each was found, and has a button to choose its file.
 
 ## Tray / autostart

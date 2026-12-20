@@ -9,7 +9,7 @@ import { openFileMenu, openFolderMenu, openWithMenu, type ToolRunners } from './
 import { buildItems, isInside, isOffline, isPlayable, sourceNames, type Item } from './library'
 import { FileList } from './list'
 import { NetworkDialog } from './network-dialog'
-import { REMOVE_TRACKS, RemoveTracksDialog } from './remove-tracks'
+import { EDIT_TRACKS, EditTracksDialog } from './edit-tracks'
 import { RenameDialog } from './rename'
 import './style.css'
 
@@ -39,10 +39,10 @@ export class MediaPage {
   private readonly details: DetailsPane
   private readonly rename = new RenameDialog(() => this.rescan())
   private readonly network = new NetworkDialog()
-  private readonly removeTracks = new RemoveTracksDialog(() => this.options.onToolStarted())
+  private readonly editTracks = new EditTracksDialog(() => this.options.onToolStarted())
   /** What opens the tools, by their ids. */
   private readonly tools: ToolRunners = {
-    [REMOVE_TRACKS]: (what, entries, isFolder) => this.removeTracks.show(what, entries, isFolder),
+    [EDIT_TRACKS]: (what, entries, isFolder) => this.editTracks.show(what, entries, isFolder),
   }
   private readonly options: PageOptions
   private items: Item[] = []
@@ -73,7 +73,7 @@ export class MediaPage {
       onPlace: options.onPlace,
       onAddNetworkFolder: () => this.network.show(),
     })
-    this.element.append(this.list.element, this.details.element, this.rename.element, this.network.element, this.removeTracks.element)
+    this.element.append(this.list.element, this.details.element, this.rename.element, this.network.element, this.editTracks.element)
     // Listening first: a change during the first read is then not missed.
     listen('library-changed', () => this.refreshNow()).then(() => this.refreshNow(), console.error)
     this.rescan()
@@ -89,7 +89,7 @@ export class MediaPage {
     this.details.hide()
     this.rename.hide()
     this.network.hide()
-    this.removeTracks.hide()
+    this.editTracks.hide()
     this.list.open(this.folders.find(({ id }) => id === sourceId))
   }
 

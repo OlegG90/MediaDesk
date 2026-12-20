@@ -11,7 +11,8 @@ On 2026-12-19 the idea changed: MediaHub, an umbrella over media apps, became **
 5. The agent puts files into a catalog: it finds the library and the folder, or proposes new ones, and the app moves them. Done.
 6. The agent works on every file in Media: audio names and tags, with MusicBrainz. Done.
 7. Removing sound tracks and subtitles from videos, one file or a folder. Done.
-8. Converting videos to a lower resolution.
+8. Names, languages and marks of tracks, in the same dialog. Done.
+9. Converting videos to a lower resolution.
 
 ## What was built as MediaHub
 

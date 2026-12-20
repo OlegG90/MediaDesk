@@ -72,9 +72,10 @@ export class RunStrip {
       this.bar.value = ((at - 1 + percent / 100) / total) * 100
       this.showNotes([])
     } else if (progress.state === 'over') {
-      const { made, notes, stopped, replaceable } = progress
+      const { made, edited, notes, stopped, replaceable } = progress
       this.text.textContent = outcome(progress)
-      this.note.textContent = stopped || !made.length ? 'The originals are as they were.' : 'The originals are still there.'
+      const originals = stopped || !made.length ? 'The originals are as they were.' : 'The originals are still there.'
+      this.note.textContent = edited.length ? '' : originals
       this.showNotes(notes)
       this.remove.hidden = stopped || !replaceable
       this.remove.textContent = replaceable === 1 ? 'Delete the original…' : 'Delete the originals…'

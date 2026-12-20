@@ -124,19 +124,66 @@
   font-weight: 600;
 }
 
-.tracks-dialog .tracks label {
+.tracks-dialog .tracks li {
+  display: block;
+}
+
+.tracks-dialog .changed .mark:last-of-type {
+  color: var(--accent);
+}
+
+.track-row {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.track-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  gap: 10px 12px;
+  margin: 4px 0 8px 26px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--hover);
+}
+
+.track-editor .field {
+  display: grid;
+  gap: 4px;
+}
+
+.track-marks {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 20px;
+}
+
+.track-marks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tracks-dialog .hint {
+  margin-top: 8px;
+}
+
+.tracks-dialog .track-row label {
   flex: 1;
   display: flex;
   gap: 10px;
   min-width: 0;
 }
 
-.tracks-dialog .tracks input {
+.tracks-dialog .tracks input[type='checkbox'] {
   flex: none;
   margin: 0;
 }
 
-.tracks-dialog .tracks label > .note {
+.tracks-dialog .track-row label > .note {
   flex: none;
   line-height: 20px;
 }

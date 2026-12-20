@@ -38,22 +38,37 @@ pub(crate) fn set_module(desk: State<Desk>, id: String, on: bool) -> CmdResult<(
     })
 }
 
-/// Where a new file would go.
+/// Where what a tool does would go.
 #[derive(Serialize)]
 pub(crate) struct Room {
+    /// The name of a new file beside the first one.
     name: String,
     /// The bytes free there, if Windows tells.
     free: Option<u64>,
+    /// The files that can be changed themselves.
+    editable: Vec<String>,
+    /// The program with which others could be too.
+    wanted: Option<&'static str>,
 }
 
-/// The name a new file beside this one would get, and the space there.
+/// What the tool would do with these files: the name a new one beside the first
+/// would get, the space there, and which of them need no new one.
 #[tauri::command(async)]
-pub(crate) async fn room_beside(desk: State<'_, Desk>, key: String) -> CmdResult<Room> {
-    let file = desk.library.entry(&key)?;
+pub(crate) async fn room_beside(desk: State<'_, Desk>, id: String, keys: Vec<String>) -> CmdResult<Room> {
+    let tool = tools::find(ALL, &id, &[])?;
+    let file = desk.library.entry(keys.first().ok_or("no file was chosen")?)?;
+    let (mut editable, mut wanted) = (Vec::new(), None);
+    for file in desk.library.entries_of(&keys).into_values() {
+        match tool.editor(&file) {
+            Some(editor) if desk.find(editor).is_some() => editable.push(file.key),
+            Some(editor) => wanted = Some(editor.label),
+            None => {}
+        }
+    }
     let room = move || {
         let extension = file.path.extension().unwrap_or_default().to_string_lossy().into_owned();
         let free = file.path.parent().and_then(tools::free_space);
-        Room { name: tools::new_name(&file, &extension), free }
+        Room { name: tools::new_name(&file, &extension), free, editable, wanted }
     };
     spawn_blocking(room).await.map_err(|e| e.to_string())
 }

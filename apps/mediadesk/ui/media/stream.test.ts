@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { pictureRows, trackLine, type StreamInfo } from './stream'
+import { languages, pictureRows, trackLine, type StreamInfo } from './stream'
 
 const stream = (more: Partial<StreamInfo>): StreamInfo => ({ index: 0, codecType: 'video', interlaced: false, marks: [], ...more })
 const picture = (more: Partial<StreamInfo>) => Object.fromEntries(pictureRows(stream(more)))
@@ -77,4 +77,14 @@ it('describes subtitles, and takes the size the file states', () => {
   })
   expect(subtitles({ codecName: 'hdmv_pgs_subtitle', language: 'und' })).toMatchObject({ name: 'Language not set', more: 'Pictures' })
   expect(subtitles({ language: 'Klingon (tlh)' }).name).toBe('Klingon (tlh)')
+})
+
+it('lists the languages by name, with the one the track has', () => {
+  const all = languages('und')
+  expect(all[0]).toEqual(['und', 'Language not set'])
+  // Each code is one the window has a name for.
+  expect(all.filter(([code, name]) => code === name)).toEqual([])
+  expect(languages('deu')).toHaveLength(all.length)
+  expect(languages('deu')).toContainEqual(['deu', 'German'])
+  expect(languages('Klingon')).toContainEqual(['Klingon', 'Klingon'])
 })
