@@ -3,6 +3,7 @@ import { formatBitRate, formatDuration, formatSampleRate } from '../shared/forma
 import type { Entry } from '../shared/types'
 import type { Details, Group } from './details'
 import { pictureRows, trackLine, type StreamInfo } from './stream'
+import type { VideoFile } from './tracks'
 import { TagsView, type Tags, type TagsOptions } from './tags'
 
 /** What ffprobe tells of a file. */
@@ -37,6 +38,14 @@ const CONTAINERS: Record<string, string> = {
 }
 
 const CHANNELS: Record<number, string> = { 1: 'Mono', 2: 'Stereo', 6: '5.1', 8: '7.1' }
+
+/** The sound tracks and subtitles of a video. */
+export async function readTracks(entry: Entry): Promise<VideoFile> {
+  const info = await invoke<Info>('file_details', { key: entry.key })
+  const streams = info.type === 'tracks' ? info.streams : []
+  const tracks = streams.filter(({ codecType }) => codecType === 'audio' || codecType === 'subtitle')
+  return { entry, tracks, secs: info.durationSecs }
+}
 
 /** What the file holds; `tags` hears how saving its tags went. */
 export async function fileDetails(entry: Entry, tags: TagsOptions): Promise<Details> {

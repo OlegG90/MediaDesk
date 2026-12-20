@@ -1,8 +1,8 @@
 //! Pi Coding Agent as a child process in RPC mode: JSON lines both ways.
 
+use crate::child::{Family, CREATE_NO_WINDOW};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -12,15 +12,9 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
-use windows::Win32::Foundation::HANDLE;
-use windows::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
-    TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-};
 
 /// The environment variable that names the pipe to the extension.
 pub(crate) const PIPE: &str = "MEDIADESK_PIPE";
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long Pi may take to end by itself.
 const END_TIMEOUT: Duration = Duration::from_secs(3);
@@ -40,7 +34,7 @@ pub(crate) struct Pi {
     waiting: Mutex<HashMap<String, oneshot::Sender<Value>>>,
     next: AtomicU64,
     stopping: AtomicBool,
-    job: Job,
+    family: Family,
 }
 
 impl Pi {
@@ -67,14 +61,14 @@ impl Pi {
             .stderr(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW);
         let mut child = command.spawn().map_err(|e| format!("Pi can't be started: {e}"))?;
-        let job = Job::of(&child).map_err(|e| format!("Pi can't be started: {e}"))?;
+        let family = Family::of(child.raw_handle()).map_err(|e| format!("Pi can't be started: {e}"))?;
         let (stdout, stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
         let started = Arc::new(Pi {
             stdin: tokio::sync::Mutex::new(child.stdin.take()),
             waiting: Mutex::default(),
             next: AtomicU64::new(1),
             stopping: AtomicBool::new(false),
-            job,
+            family,
         });
         tauri::async_runtime::spawn(started.clone().listen(child, stdout, stderr, told));
         Ok(started)
@@ -103,7 +97,7 @@ impl Pi {
         self.waiting.lock().unwrap().clear();
         self.stdin.lock().await.take();
         let _ = timeout(END_TIMEOUT, child.wait()).await;
-        self.job.end();
+        self.family.end();
         if !self.stopping.load(Ordering::SeqCst) {
             told(Told::Ended(last_words.await.unwrap_or_default()));
         }
@@ -144,7 +138,7 @@ impl Pi {
             drop(stdin);
             tokio::time::sleep(END_TIMEOUT).await;
         }
-        self.job.end();
+        self.family.end();
     }
 }
 
@@ -158,36 +152,4 @@ async fn last_words(stderr: ChildStderr) -> String {
     let text = String::from_utf8_lossy(&text);
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
     lines[lines.len().saturating_sub(5)..].join("\n")
-}
-
-/// Pi with all it starts. They end when this is dropped, also when Media Desk crashes.
-struct Job(OwnedHandle);
-
-impl Job {
-    fn of(child: &Child) -> windows::core::Result<Self> {
-        let process = child.raw_handle().ok_or_else(windows::core::Error::from_thread)?;
-        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        // SAFETY: the handles are open, and `limits` is what this class of information takes.
-        unsafe {
-            let job = Job(OwnedHandle::from_raw_handle(CreateJobObjectW(None, None)?.0));
-            SetInformationJobObject(
-                job.handle(),
-                JobObjectExtendedLimitInformation,
-                (&raw const limits).cast(),
-                size_of_val(&limits) as u32,
-            )?;
-            AssignProcessToJobObject(job.handle(), HANDLE(process))?;
-            Ok(job)
-        }
-    }
-
-    fn handle(&self) -> HANDLE {
-        HANDLE(self.0.as_raw_handle())
-    }
-
-    fn end(&self) {
-        // SAFETY: the handle is open while `self` lives.
-        let _ = unsafe { TerminateJobObject(self.handle(), 1) };
-    }
 }

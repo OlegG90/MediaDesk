@@ -87,3 +87,80 @@
 .tag-buttons button {
   flex: 1;
 }
+
+.tracks-dialog {
+  width: 600px;
+}
+
+.tracks-dialog h2 {
+  margin-bottom: 4px;
+}
+
+.tracks-dialog p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.tracks-dialog .groups {
+  max-height: 45vh;
+  margin: 12px 0;
+  padding-right: 8px;
+  overflow: auto;
+}
+
+.tracks-dialog h3 {
+  margin: 12px 0 8px;
+}
+
+.tracks-of {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--hover);
+  overflow-wrap: anywhere;
+}
+
+.tracks-dialog b {
+  font-weight: 600;
+}
+
+.tracks-dialog .tracks label {
+  flex: 1;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tracks-dialog .tracks input {
+  flex: none;
+  margin: 0;
+}
+
+.tracks-dialog .tracks label > .note {
+  flex: none;
+  line-height: 20px;
+}
+
+.tracks-dialog .gone {
+  color: var(--text2);
+  text-decoration: line-through;
+}
+
+.tracks-dialog .notice {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  color: var(--warn);
+}
+
+.tracks-dialog .result {
+  padding-top: 12px;
+  border-top: 1px solid var(--stroke);
+}
+
+.tracks-dialog .dialog-buttons {
+  margin-top: 16px;
+}
+
+.tracks-dialog .dialog-buttons button {
+  flex: 1;
+}

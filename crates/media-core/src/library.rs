@@ -239,6 +239,9 @@ pub fn try_folder(path: &Path) -> Status {
     }
 }
 
+/// What the name of a file ends in while the app still writes it. No list shows it.
+pub(crate) const PART: &str = ".mediadesk-part";
+
 fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String> {
     let read = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for item in read {
@@ -256,6 +259,9 @@ fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String>
                 walk(&path, source, out)?;
             }
         } else {
+            if name.ends_with(PART) {
+                continue;
+            }
             let kind = FileKind::of(&name);
             let meta = item.metadata().map_err(|e| e.to_string())?;
             if kind == FileKind::Other && (is_hidden(&meta) || name.starts_with('.')) {
@@ -491,6 +497,13 @@ impl Library {
     /// Resolves a file key back to its path, or fails when the key is unknown.
     pub fn resolve(&self, key: &str) -> Result<PathBuf, String> {
         self.entry(key).map(|e| e.path)
+    }
+
+    /// The entries with these keys, by key; those that are gone are left out.
+    pub fn entries_of(&self, keys: &[String]) -> HashMap<String, Entry> {
+        let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
+        let wanted = self.collect(|_, entry| keys.contains(entry.key.as_str()).then(|| (entry.key.clone(), entry.clone())));
+        wanted.into_iter().collect()
     }
 
     /// The entries with these keys that are in the sources within reach.

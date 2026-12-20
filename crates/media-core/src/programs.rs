@@ -24,6 +24,14 @@ pub const FFPROBE: Program = Program {
     without: "Codecs and tracks of videos aren't shown.",
 };
 
+pub const FFMPEG: Program = Program {
+    id: "ffmpeg",
+    label: "ffmpeg (a part of FFmpeg)",
+    files: &["ffmpeg.exe"],
+    folders: Vec::new,
+    without: "Tracks can't be removed from videos.",
+};
+
 /// Runs the agent.
 pub const PI: Program = Program {
     id: "pi",
@@ -34,7 +42,7 @@ pub const PI: Program = Program {
 };
 
 /// Every program the app runs.
-pub const ALL: &[Program] = &[FFPROBE, PI];
+pub const ALL: &[Program] = &[FFPROBE, FFMPEG, PI];
 
 /// Where Pi's own installer puts it.
 fn pi_folder() -> Option<PathBuf> {

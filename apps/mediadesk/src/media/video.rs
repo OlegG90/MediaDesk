@@ -1,9 +1,9 @@
 //! Video metadata through ffprobe: container, codecs, resolution, duration.
 
+use crate::child::command;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +23,8 @@ pub struct VideoInfo {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamInfo {
+    /// Its number in the file.
+    pub index: u32,
     pub codec_type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub codec_name: Option<String>,
@@ -69,16 +71,36 @@ pub struct StreamInfo {
     pub marks: Vec<&'static str>,
 }
 
+/// What ffprobe tells of a file.
 #[derive(Deserialize)]
-struct FfprobeOutput {
+pub struct FfprobeOutput {
     streams: Option<Vec<FfStream>>,
     format: Option<FfFormat>,
 }
 
-#[derive(Deserialize)]
-struct FfStream {
-    codec_type: String,
-    codec_name: Option<String>,
+impl FfprobeOutput {
+    pub fn streams(&self) -> &[FfStream] {
+        self.streams.as_deref().unwrap_or_default()
+    }
+
+    /// How many seconds the file lasts.
+    pub fn seconds(&self) -> Option<f64> {
+        self.format.as_ref()?.duration.as_ref()?.parse().ok()
+    }
+
+    fn size(&self) -> Option<u64> {
+        self.format.as_ref()?.size.as_ref()?.parse().ok()
+    }
+}
+
+#[derive(Clone, Default, Deserialize)]
+pub struct FfStream {
+    #[serde(default)]
+    pub index: u32,
+    pub codec_type: String,
+    pub codec_name: Option<String>,
+    pub codec_tag_string: Option<String>,
+    duration: Option<String>,
     profile: Option<String>,
     level: Option<i32>,
     width: Option<u32>,
@@ -87,7 +109,7 @@ struct FfStream {
     avg_frame_rate: Option<String>,
     field_order: Option<String>,
     pix_fmt: Option<String>,
-    color_transfer: Option<String>,
+    pub color_transfer: Option<String>,
     color_primaries: Option<String>,
     channels: Option<u32>,
     channel_layout: Option<String>,
@@ -96,12 +118,12 @@ struct FfStream {
     #[serde(default)]
     side_data_list: Vec<FfSideData>,
     #[serde(default)]
-    disposition: BTreeMap<String, i32>,
+    pub disposition: BTreeMap<String, i32>,
     #[serde(default)]
-    tags: BTreeMap<String, String>,
+    pub tags: BTreeMap<String, String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct FfSideData {
     dv_profile: Option<u32>,
 }
@@ -116,13 +138,31 @@ fn is_tag(key: &str, name: &str) -> bool {
 }
 
 impl FfStream {
-    fn is(&self, mark: &str) -> bool {
+    /// Whether ffprobe marks the track so, e.g. `forced`.
+    pub fn is(&self, mark: &str) -> bool {
         self.disposition.get(mark).is_some_and(|set| *set != 0)
     }
 
-    fn tag(&self, name: &str) -> Option<&str> {
+    pub fn tag(&self, name: &str) -> Option<&str> {
         let (_, value) = self.tags.iter().find(|(key, _)| is_tag(key, name))?;
         Some(value.trim()).filter(|value| !value.is_empty())
+    }
+
+    /// What it takes of the file, when the file states it.
+    pub fn bytes(&self) -> Option<u64> {
+        self.number(None, BYTES)
+    }
+
+    /// The profile of Dolby Vision, when the track has it.
+    pub fn dolby_vision(&self) -> Option<u32> {
+        self.side_data_list.iter().find_map(|data| data.dv_profile)
+    }
+
+    /// How many seconds it lasts, when the file states it. Matroska does in a tag,
+    /// as `1:02:03.5`; ffprobe's own number may be that of the whole file there.
+    pub fn seconds(&self) -> Option<f64> {
+        let text = self.tag("DURATION").or(self.duration.as_deref())?;
+        text.split(':').try_fold(0.0, |secs, part| part.parse::<f64>().ok().map(|part| secs * 60.0 + part))
     }
 
     /// A number above zero, from ffprobe or from a tag.
@@ -142,7 +182,13 @@ struct FfFormat {
 
 /// Reads a media file's container, codecs and tracks with ffprobe.
 pub fn probe(ffprobe: &Path, path: &str) -> Result<VideoInfo, String> {
-    let output = run(ffprobe)
+    Ok(into_info(read(ffprobe, Path::new(path))?))
+}
+
+/// Reads what ffprobe tells of a file, its covers and attachments too. Sizes
+/// that can't be this file's are left out.
+pub fn read(ffprobe: &Path, path: &Path) -> Result<FfprobeOutput, String> {
+    let output = command(ffprobe)
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(path)
         .output()
@@ -150,8 +196,10 @@ pub fn probe(ffprobe: &Path, path: &str) -> Result<VideoInfo, String> {
     if !output.status.success() {
         return Err("the file can't be read: it may be damaged or still downloading".into());
     }
-    let parsed: FfprobeOutput = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
-    Ok(into_info(parsed))
+    let mut parsed: FfprobeOutput = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
+    let size = parsed.size();
+    forget_old_sizes(parsed.streams.get_or_insert_default(), size);
+    Ok(parsed)
 }
 
 /// The codec of a file's picture, or of its sound when it has no picture, as
@@ -165,7 +213,7 @@ pub fn read_codec(ffprobe: &Path, path: &Path) -> Result<Option<String>, String>
 }
 
 fn first_codec(ffprobe: &Path, path: &Path, streams: &str) -> Result<Option<String>, String> {
-    let output = run(ffprobe)
+    let output = command(ffprobe)
         .args(["-v", "error", "-select_streams", streams, "-show_entries", "stream=codec_name"])
         .args(["-of", "default=noprint_wrappers=1:nokey=1"])
         .arg(path)
@@ -182,31 +230,17 @@ fn first_codec(ffprobe: &Path, path: &Path, streams: &str) -> Result<Option<Stri
     Ok(String::from_utf8_lossy(&output.stdout).lines().next().map(|line| line.trim().to_string()))
 }
 
-/// ffprobe without the console window Windows would flash for it.
-fn run(ffprobe: &Path) -> Command {
-    #[allow(unused_mut)]
-    let mut command = Command::new(ffprobe);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
-}
-
 fn into_info(parsed: FfprobeOutput) -> VideoInfo {
+    let (size_bytes, duration_secs) = (parsed.size(), parsed.seconds());
     let format = parsed.format;
-    let size_bytes = format.as_ref().and_then(|f| f.size.as_deref()).and_then(|s| s.parse().ok());
-    let mut streams = parsed.streams.unwrap_or_default();
-    forget_old_sizes(&mut streams, size_bytes);
+    let streams = parsed.streams.unwrap_or_default();
     VideoInfo {
         // "matroska,webm" → the first name.
         container: format
             .as_ref()
             .and_then(|f| f.format_name.clone())
             .map(|n| n.split(',').next().unwrap_or("").trim().to_string()),
-        duration_secs: format.as_ref().and_then(|f| f.duration.as_deref()).and_then(|s| s.parse().ok()),
+        duration_secs,
         size_bytes,
         bit_rate: format.as_ref().and_then(|f| f.bit_rate.as_deref()).and_then(|s| s.parse().ok()),
         // Cover art counts as a video stream, but is no part of the film.
@@ -217,7 +251,7 @@ fn into_info(parsed: FfprobeOutput) -> VideoInfo {
 /// Forgets the sizes and bitrates in the tags when they can't be this file's:
 /// a film that was cut may keep those of the whole one.
 fn forget_old_sizes(streams: &mut [FfStream], file: Option<u64>) {
-    let stated = streams.iter().filter_map(|s| s.number(None, BYTES)).fold(0, u64::saturating_add);
+    let stated = streams.iter().filter_map(FfStream::bytes).fold(0, u64::saturating_add);
     if file.is_some_and(|file| stated > file) {
         for stream in streams {
             stream.tags.retain(|key, _| !is_tag(key, BYTES) && !is_tag(key, BITS));
@@ -236,10 +270,11 @@ const MARKS: [(&str, &str); 5] = [
 
 fn into_stream(stream: FfStream) -> StreamInfo {
     StreamInfo {
+        index: stream.index,
         interlaced: matches!(stream.field_order.as_deref(), Some("tt" | "bb" | "tb" | "bt")),
-        dolby_vision: stream.side_data_list.iter().find_map(|data| data.dv_profile),
+        dolby_vision: stream.dolby_vision(),
         bit_rate: stream.number(stream.bit_rate.as_deref(), BITS),
-        size_bytes: stream.number(None, BYTES),
+        size_bytes: stream.bytes(),
         language: stream.tag("language").map(String::from),
         title: stream.tag("title").map(String::from),
         marks: MARKS.iter().filter(|(name, _)| stream.is(name)).map(|(_, mark)| *mark).collect(),
@@ -311,8 +346,10 @@ mod tests {
             {"codec_type": "audio", "bit_rate": "64", "tags": {"BPS": "70", "NUMBER_OF_BYTES": "200"}}
         ]}"#;
         let sizes = |json: &str| {
-            let streams = into_info(serde_json::from_str(json).unwrap()).streams;
-            streams.iter().map(|s| (s.bit_rate, s.size_bytes)).collect::<Vec<_>>()
+            let mut parsed: FfprobeOutput = serde_json::from_str(json).unwrap();
+            let size = parsed.size();
+            forget_old_sizes(parsed.streams.as_mut().unwrap(), size);
+            into_info(parsed).streams.iter().map(|s| (s.bit_rate, s.size_bytes)).collect::<Vec<_>>()
         };
         assert_eq!(sizes(json), [(None, None), (Some(64), None)]);
         assert_eq!(sizes(&json.replace("900", "1000")), [(Some(40000), Some(800)), (Some(64), Some(200))]);

@@ -10,13 +10,12 @@ interface Module {
   problem?: string
 }
 
-/** The tools, each with a switch; hidden while there are none. */
+/** The tools, each with a switch. */
 export class ModuleSettings {
   readonly element = el('div')
 
   async load(): Promise<void> {
     const modules = await invoke<Module[]>('modules')
-    this.element.hidden = !modules.length
     const note = el('p', 'muted', 'A module that is off disappears from the menus.')
     this.element.replaceChildren(note, ...modules.map((module) => this.row(module)))
   }
