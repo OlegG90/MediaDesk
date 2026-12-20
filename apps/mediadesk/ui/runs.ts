@@ -75,7 +75,8 @@ export class RunStrip {
       const { made, edited, notes, stopped, replaceable } = progress
       this.text.textContent = outcome(progress)
       const originals = stopped || !made.length ? 'The originals are as they were.' : 'The originals are still there.'
-      this.note.textContent = edited.length ? '' : originals
+      const ofNew = made.length && !stopped ? 'The originals of the new files are still there.' : ''
+      this.note.textContent = edited.length ? ofNew : originals
       this.showNotes(notes)
       this.remove.hidden = stopped || !replaceable
       this.remove.textContent = replaceable === 1 ? 'Delete the original…' : 'Delete the originals…'

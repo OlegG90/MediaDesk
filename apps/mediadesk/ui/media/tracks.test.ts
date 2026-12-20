@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { Entry } from '../shared/types'
 import type { StreamInfo } from './stream'
-import { abilities, chosen, groupFiles, planOf, setDefault, type VideoFile } from './tracks'
+import { abilities, chosen, groupFiles, planOf, setDefault, settled, type VideoFile } from './tracks'
 
 const track = (index: number, codecType: string, language: string, sizeBytes?: number): StreamInfo => ({
   index, codecType, codecName: 'ac3', language, sizeBytes, interlaced: false, marks: [],
@@ -67,4 +67,19 @@ it('keeps apart files that can be given different things', () => {
   expect(groupFiles([file('a.mkv', tracks), file('b.webm', tracks), file('c.mp4', tracks), file('d.mov', tracks)])).toHaveLength(3)
   expect(abilities('e.AVI', tracks[0])).toMatchObject({ name: true, language: false, default: false, forced: false })
   expect(abilities('e.avi', track(2, 'subtitle', 'eng')).name).toBe(false)
+})
+
+it('leaves an MP4 a default track of each kind', () => {
+  const tracks = [{ ...track(1, 'audio', 'eng'), marks: ['Default'] }, track(2, 'audio', 'ukr'), track(3, 'audio', 'ger')]
+  const [mp4] = groupFiles([file('a.mp4', tracks)])
+  setDefault(mp4, 2, true)
+  mp4.choices[2].kept = false
+  expect(settled(mp4).map((choice) => choice.default)).toEqual([true, false, true])
+  expect(planOf([mp4]).files[0]).toMatchObject({ without: [3], changes: [] })
+  mp4.choices[0].kept = false
+  expect(planOf([mp4]).files[0]).toMatchObject({ without: [1, 3], changes: [{ index: 2, default: true }] })
+
+  const [mkv] = groupFiles([file('a.mkv', tracks)])
+  mkv.choices[0].kept = false
+  expect(planOf([mkv]).files[0].changes).toEqual([])
 })

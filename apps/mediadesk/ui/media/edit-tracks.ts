@@ -6,9 +6,9 @@ import { icon } from '../shared/icons'
 import type { Entry } from '../shared/types'
 import { readTracks } from './detail'
 import { trackText } from './details'
-import { isText, language, languages, trackLine } from './stream'
+import { isText, languages, trackLine } from './stream'
 import {
-  abilities, changeOf, chosen, groupFiles, isMatroska, planOf, setDefault, type Plan, type TrackGroup, type VideoFile,
+  abilities, changeOf, chosen, groupFiles, isMatroska, planOf, setDefault, settled, type Plan, type TrackGroup, type VideoFile,
 } from './tracks'
 
 export const EDIT_TRACKS = 'tool:edit-tracks'
@@ -87,6 +87,10 @@ export class EditTracksDialog {
     this.element.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') this.hide()
     })
+    // On a tick it would start the work too.
+    this.list.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault()
+    })
     find(this.element, 'form').addEventListener('submit', (event) => {
       event.preventDefault()
       void this.start()
@@ -156,9 +160,9 @@ export class EditTracksDialog {
   private section(group: TrackGroup, number: number): HTMLElement {
     const { files, tracks } = group
     // A track that is the default one now takes the mark off another.
-    const redraws: (() => void)[] = []
+    const updates: (() => void)[] = []
     const changed = (): void => {
-      for (const redraw of redraws) redraw()
+      for (const update of updates) update()
       this.renderPlan()
     }
     const section = el('section')
@@ -173,8 +177,8 @@ export class EditTracksDialog {
     for (const [type, title] of [['audio', 'Audio'], ['subtitle', 'Subtitles']]) {
       const rows = tracks.flatMap((track, i) => {
         if (track.codecType !== type) return []
-        const [row, redraw] = this.row(group, i, changed)
-        redraws.push(redraw)
+        const [row, update] = this.row(group, i, changed)
+        updates.push(update)
         return [row]
       })
       const list = rows.length ? el('ul', 'tracks', ...rows) : el('p', 'note muted', 'None in the file')
@@ -183,7 +187,7 @@ export class EditTracksDialog {
     return section
   }
 
-  /** A track with its tick and what its pencil opens, and what draws it anew. */
+  /** A track with its tick and what its pencil opens, and what brings it up to date. */
   private row(group: TrackGroup, i: number, changed: () => void): [HTMLElement, () => void] {
     const { files, tracks, choices } = group
     const [track, choice] = [tracks[i], choices[i]]
@@ -212,19 +216,22 @@ export class EditTracksDialog {
     }
     editor.hidden = true
     pencil.setAttribute('aria-expanded', 'false')
-    pencil.setAttribute('aria-label', `Edit ${language(track.language)}`)
-    const redraw = (): void => {
-      const line = trackLine(chosen(track, choice))
-      const isChanged = choice.kept && !!changeOf(track, choice)
+    const update = (): void => {
+      const now = settled(group)[i]
+      const line = trackLine(chosen(track, now))
+      const isChanged = now.kept && !!changeOf(track, now)
       const marks = isChanged ? [...line.marks, 'Changed'] : line.marks
       const size = line.size ?? (isText(track) ? 'under 1 MB' : 'size unknown')
-      label.replaceChildren(tick, ...trackText({ ...line, marks, size }))
+      // The tick stays where it is, or it would lose the focus.
+      while (tick.nextSibling) tick.nextSibling.remove()
+      label.append(...trackText({ ...line, marks, size }))
+      pencil.setAttribute('aria-label', `Edit ${[line.name, line.kind, now.name.trim()].filter(Boolean).join(', ')}`)
       label.classList.toggle('gone', !choice.kept)
       label.classList.toggle('changed', isChanged)
       pencil.hidden = !choice.kept || !can.name
       if (pencil.hidden) editor.hidden = true
-      isDefault.checked = choice.default
-      isDefault.disabled = can.mustHaveDefault && choice.default
+      // Where one has to be, the last one can't be unticked.
+      isDefault.checked = now.default
     }
     tick.addEventListener('change', () => {
       choice.kept = tick.checked
@@ -248,13 +255,13 @@ export class EditTracksDialog {
     })
     editor.addEventListener('keydown', (event) => {
       // Enter would start the work, and Escape throw the whole choice away.
-      if (event.key !== 'Escape' && !(event.key === 'Enter' && event.target === name)) return
+      if (event.key !== 'Escape' && !(event.key === 'Enter' && event.target instanceof HTMLInputElement)) return
       event.preventDefault()
       event.stopPropagation()
       open(false)
     })
-    redraw()
-    return [el('li', '', el('div', 'track-row', label, pencil), editor), redraw]
+    update()
+    return [el('li', '', el('div', 'track-row', label, pencil), editor), update]
   }
 
   private renderPlan(): void {

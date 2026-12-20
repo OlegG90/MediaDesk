@@ -134,14 +134,14 @@ impl Runs {
         state.now = None;
         state.over += 1;
         match made {
-            Ok(tools::Made { edited: true, doubt, .. }) => {
-                state.notes.extend(doubt.map(|why| format!("{}: {why}", original.name)));
-                state.edited.push(original.name);
-            }
-            Ok(tools::Made { path, doubt, .. }) => {
-                let size = path.metadata().map_or(0, |meta| meta.len());
+            Ok(tools::Made { path, edited, doubt }) => {
                 let doubtful = doubt.is_some();
                 state.notes.extend(doubt.map(|why| format!("{}: {why}", original.name)));
+                if edited {
+                    state.edited.push(original.name);
+                    return;
+                }
+                let size = path.metadata().map_or(0, |meta| meta.len());
                 state.made.push(Made { original, path, size, doubtful });
             }
             Err(_) if cancelled => {}

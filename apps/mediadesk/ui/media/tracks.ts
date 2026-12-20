@@ -105,6 +105,18 @@ export function setDefault({ tracks, choices }: TrackGroup, track: number, on: b
   choices[track].default = on
 }
 
+/** The choices as they will come out: where a kind has to have a default track, the first that stays is it for want of another. */
+export function settled({ files, tracks, choices }: TrackGroup): Choice[] {
+  const result = choices.map((choice) => ({ ...choice }))
+  for (const kind of ['audio', 'subtitle']) {
+    const stay = result.filter((choice, i) => choice.kept && tracks[i].codecType === kind)
+    const first = tracks.find(({ codecType }) => codecType === kind)
+    const mustHave = first && abilities(files[0].entry.name, first).mustHaveDefault
+    if (mustHave && stay.length && !stay.some((choice) => choice.default)) stay[0].default = true
+  }
+  return result
+}
+
 /** Puts the files with the same tracks together, the biggest group first. */
 export function groupFiles(files: VideoFile[]): TrackGroup[] {
   const groups = new Map<string, VideoFile[]>()
@@ -130,7 +142,9 @@ function average(files: VideoFile[], track: number): number | undefined {
 /** What the choice comes to for all the files. `editable` has the keys of those that can be changed themselves. */
 export function planOf(groups: TrackGroup[], editable: string[] = []): Plan {
   const plan: Plan = { files: [], edited: 0, before: 0, after: 0, unsure: false, silent: false }
-  for (const { files, tracks, choices } of groups) {
+  for (const group of groups) {
+    const { files, tracks } = group
+    const choices = settled(group)
     const gone = tracks.flatMap((_, i) => (choices[i].kept ? [] : [i]))
     const changed = tracks.flatMap((track, i) => {
       const change = choices[i].kept && changeOf(track, choices[i])

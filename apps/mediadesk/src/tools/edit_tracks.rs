@@ -96,11 +96,11 @@ impl Tool for EditTracks {
         let said = ffmpeg_run(ffmpeg, &arguments, run.file.size.saturating_sub(gone), run.job)?;
 
         let after = video::read(ffprobe, run.output).map_err(|_| "the new file can't be read")?;
-        compare(&kept(streams, &without, format), after.streams())?;
-        is_whole(&kept(streams, &without, format), before.seconds(), after.seconds())?;
-        // Other tracks than these may have gone in between.
-        let moved: Vec<_> = kept(streams, &without, format).iter().map(|stream| stream.index).collect();
-        let place = |index: u32| moved.iter().filter(|other| is_editable(streams, **other)).position(|other| *other == index);
+        let kept = kept(streams, &without, format);
+        compare(&kept, after.streams())?;
+        is_whole(&kept, before.seconds(), after.seconds())?;
+        // Those left out don't count any more.
+        let place = |index: u32| editable(streams).filter(|stream| !without.contains(&stream.index)).position(|stream| stream.index == index);
         if let Some(what) = unmade(&changes, after.streams(), place) {
             return Err(format!("{what} can't be changed in this type of file, so the new file wasn't kept"));
         }
@@ -124,6 +124,10 @@ impl Tool for EditTracks {
         let before = video::read(ffprobe, &run.file.path)?;
         let streams = before.streams();
         check(streams, &without, &changes)?;
+        // For ffprobe these are subtitles; mkvpropedit counts them apart, and would change another track.
+        if editable(streams).any(|stream| stream.is("descriptions") || stream.is("metadata")) {
+            return Err("left alone, MKVToolNix counts its tracks in another way".into());
+        }
         mkvpropedit_run(mkvpropedit, &run.file.path, &edits(streams, &changes))?;
 
         let Ok(after) = video::read(ffprobe, &run.file.path) else { return Ok(Some("it was changed, but can't be read now".into())) };

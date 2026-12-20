@@ -56,7 +56,7 @@ pub struct Run<'a> {
     pub options: &'a Value,
     /// An empty file with another name until it is whole; for a change to the file itself, that one.
     pub output: &'a Path,
-    /// Where the programs are, in the order of `needs`.
+    /// Where the programs are, in the order of `needs`; for a change to the file itself, after the editor.
     pub programs: &'a [PathBuf],
     /// Hears how far it is.
     pub job: &'a Job,

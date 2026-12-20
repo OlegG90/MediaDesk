@@ -57,13 +57,12 @@ pub(crate) struct Room {
 pub(crate) async fn room_beside(desk: State<'_, Desk>, id: String, keys: Vec<String>) -> CmdResult<Room> {
     let tool = tools::find(ALL, &id, &[])?;
     let file = desk.library.entry(keys.first().ok_or("no file was chosen")?)?;
-    let (mut editable, mut wanted) = (Vec::new(), None);
-    for file in desk.library.entries_of(&keys).into_values() {
-        match tool.editor(&file) {
-            Some(editor) if desk.find(editor).is_some() => editable.push(file.key),
-            Some(editor) => wanted = Some(editor.label),
-            None => {}
-        }
+    let files = desk.library.entries_of(&keys).into_values().filter_map(|file| Some((tool.editor(&file)?, file.key)));
+    let (editors, mut editable): (Vec<_>, Vec<_>) = files.unzip();
+    // A tool has one editor; it is looked for once, however many files there are.
+    let wanted = editors.first().filter(|editor| desk.find(editor).is_none()).map(|editor| editor.label);
+    if wanted.is_some() {
+        editable.clear();
     }
     let room = move || {
         let extension = file.path.extension().unwrap_or_default().to_string_lossy().into_owned();
