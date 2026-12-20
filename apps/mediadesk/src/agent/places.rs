@@ -126,7 +126,7 @@ pub(super) async fn libraries(desk: &Desk) -> (Vec<Shelf>, Value) {
     }
     let mut answer = json!({ "libraries": listed, "newFolders": templates });
     if listed.is_empty() {
-        answer["note"] = json!("There is no library to put files into. The user connects one on the Catalogs page, and shows there where its folders are.");
+        answer["note"] = json!("There is no library to put files into. The user connects one in System, under Catalogs, and shows there where its folders are.");
     }
     (shelves, answer)
 }

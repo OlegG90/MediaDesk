@@ -77,12 +77,12 @@ export class CatalogsPage {
   private readonly mains = el('section')
   private readonly folders = new NewFolders()
   private readonly connect = new ConnectDialog((id) => void this.look(id, true))
-  private readonly place = new PlaceDialog(() => void this.load())
+  private readonly place = new PlaceDialog(() => void this.read())
   private shown: Catalogs = { catalogs: [], main: {} }
   private readonly news = new Map<string, News>()
 
   constructor() {
-    this.element.hidden = this.error.hidden = this.loadError.hidden = this.empty.hidden = true
+    this.error.hidden = this.loadError.hidden = this.empty.hidden = true
     const add = button('primary', ['Add catalog…'], () => this.connect.show())
     this.element.append(
       el('div', 'page-head', el('h1', '', 'Catalogs'), add),
@@ -103,22 +103,20 @@ export class CatalogsPage {
     )
   }
 
-  show(): void {
-    this.element.hidden = false
+  async load(): Promise<void> {
     this.error.hidden = true
     void this.folders.load()
-    void this.load().then(() => {
-      for (const { id } of this.shown.catalogs) void this.look(id)
-    })
+    await this.read()
+    for (const { id } of this.shown.catalogs) void this.look(id)
   }
 
-  hide(): void {
-    this.element.hidden = true
+  /** Closes what is open when another page is shown. */
+  leave(): void {
     this.connect.hide()
     this.place.hide()
   }
 
-  private load(): Promise<void> {
+  private read(): Promise<void> {
     return attempt(this.loadError, async () => {
       this.shown = await invoke<Catalogs>('catalogs')
       // One may have been removed while it was read.
@@ -134,14 +132,14 @@ export class CatalogsPage {
       if (!isNew) this.tell(id, { waiting: 'Connecting…' })
       if (isNew || (await invoke<boolean>('refresh_catalog', { id }))) {
         this.tell(id, { waiting: 'Looking for its folders…' })
-        await this.load()
+        await this.read()
         await invoke('locate_folders', { id })
       }
       this.news.delete(id)
     } catch (error) {
       this.news.set(id, { error: String(error) })
     }
-    await this.load()
+    await this.read()
   }
 
   private tell(id: string, news: News): void {
@@ -242,12 +240,12 @@ export class CatalogsPage {
 
   private async choose(kind: Kind, library: LibraryRef): Promise<void> {
     await attempt(this.error, () => invoke('set_main_library', { kind, library }))
-    await this.load()
+    await this.read()
   }
 
   private async remove(id: string): Promise<void> {
     await attempt(this.error, () => invoke('remove_catalog', { id }))
-    await this.load()
+    await this.read()
   }
 }
 
