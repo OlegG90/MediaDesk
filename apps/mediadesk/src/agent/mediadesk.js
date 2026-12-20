@@ -37,21 +37,22 @@ const TOOLS = [
   {
     name: 'mediadesk_selection',
     label: 'Selected files',
-    description: 'Lists the files the user selected: an id, a relative path and the size of each, and the tags of music.',
+    description: 'Lists the files the user selected: an id, a relative path and the size of each, and the tags and length of music; and the databases, with what each is for.',
     parameters: object({}),
   },
   {
     name: 'mediadesk_lookup',
     label: 'Lookup',
     description:
-      'Searches a film and series database. A query gives candidates with their ids; an id gives the plot and the cast of one. With a season it lists the episodes of that season too, of the best candidate or of the id.',
+      'Searches a database of films, series or music. A query gives candidates with their ids; an id gives the plot and the cast of a film or series, or all the tracks of an album. With a season it lists the episodes of that season too, of the best candidate or of the id.',
     parameters: object(
       {
         source: string('The name of the database, one of those in mediadesk_selection'),
-        query: string('The title alone, without the year'),
+        query: string('The title alone, without the year or the artist'),
+        artist: string('The artist, for music'),
         id: string('The id of a candidate from an earlier answer, in place of the query'),
-        year: integer('The year of the film, or of the first season'),
-        kind: { type: 'string', enum: ['film', 'series'] },
+        year: integer('The year of the film, of the first season or of the album'),
+        kind: { type: 'string', enum: ['film', 'series', 'album', 'track'] },
         season: integer('The season whose episodes are wanted'),
         language: string('The language of the titles, such as en-US or uk-UA; not every database has it'),
       },
@@ -60,22 +61,31 @@ const TOOLS = [
   },
   {
     name: 'mediadesk_propose',
-    label: 'Propose names',
+    label: 'Propose names and tags',
     description:
-      'Shows the user new names for the selected files. The user decides; nothing is renamed by this call. Put all the files in one call. A new call replaces the one before.',
+      'Shows the user new names for the selected files, and new tags for music. The user decides; nothing is changed by this call. Put all the files in one call. A new call replaces the one before.',
     parameters: object(
       {
         changes: list(
           object(
             {
               id: integer('The id from mediadesk_selection'),
-              name: string('The new file name with the same extension, without a folder'),
+              name: string('The new file name with the same extension, without a folder; leave it out to keep the name'),
+              tags: {
+                ...object({
+                  title: string('The title of the track'),
+                  artist: string('The artist of the track'),
+                  album: string('The title of the album'),
+                  track: integer('The number of the track on its disc'),
+                }),
+                description: 'For music: the tags that are to change, the others left out. An empty text or a track 0 removes the tag',
+              },
               why: string('The reason in a few words, such as the database and the title found'),
             },
-            ['id', 'name'],
+            ['id'],
           ),
         ),
-        skipped: list(object({ id: integer('The id from mediadesk_selection'), why: string('Why it gets no name') }, ['id', 'why'])),
+        skipped: list(object({ id: integer('The id from mediadesk_selection'), why: string('Why it stays as it is') }, ['id', 'why'])),
       },
       ['changes'],
     ),

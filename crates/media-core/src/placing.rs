@@ -2,13 +2,11 @@
 //! says where, the checks here hold: a place is made of plain names below the
 //! library's folder, and nothing is ever written over.
 
-use crate::busy::Write;
 use crate::library::{lower, Entry};
-use crate::rename::{self, check, is_taken, look_at, Moved, Outcome, UndoLog};
+use crate::rename::{self, check, is_taken, look_at, unhurried, Moved, Outcome, UndoLog};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tokio::task::spawn_blocking;
 
 /// The most folders below the library's own.
 const DEEPEST: usize = 6;
@@ -124,12 +122,11 @@ pub async fn apply(
     log: Arc<UndoLog>,
     watch: impl Fn(&Path, u64, u64) -> bool + Send + 'static,
 ) -> Result<Outcome, String> {
-    let work = spawn_blocking(move || {
-        let _write = Write::start();
+    let work = move || {
         let groups = places.iter().map(group).collect();
         if keep { Ok(log.copy(groups, &watch)) } else { log.record(groups, &watch) }
-    });
-    work.await.unwrap_or_else(|_| Err("the move crashed".into()))
+    };
+    unhurried("the move", work).await
 }
 
 /// The files of one place as they are to be moved, with the folders to make.

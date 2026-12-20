@@ -33,6 +33,8 @@ pub struct Settings {
     pub agent_accepted: bool,
     /// The user has read that it sends names from the catalogs' libraries too.
     pub agent_accepted_catalogs: bool,
+    /// The user has read that it sends the tags of music too.
+    pub agent_accepted_tags: bool,
     /// The model chosen for the agent; Pi's own until one is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent_model: Option<AgentModel>,
@@ -65,6 +67,12 @@ impl Settings {
         let found = taking.iter().find(|(_, library)| Some(library) == chosen);
         let found = found.or_else(|| taking.iter().find(|(service, _)| *service == Service::Navidrome));
         found.or(taking.first()).map(|(_, library)| library.clone())
+    }
+
+    /// Whether the tags of music may go to the model's provider: the notice
+    /// about the catalogs says so too.
+    pub fn may_send_tags(&self) -> bool {
+        self.agent_accepted_tags || self.agent_accepted_catalogs
     }
 
     /// The templates files are named by.

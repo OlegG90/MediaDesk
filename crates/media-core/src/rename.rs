@@ -6,6 +6,7 @@ use crate::busy::Write;
 use crate::carry::{carry, is_stopped, remove_copied, Carried, Watch};
 use crate::library::{is_unchanged, lower, modified, Entry};
 use crate::store::Store;
+use crate::tags::{self, TagEdit, Tags};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -17,18 +18,21 @@ use tokio::time::timeout;
 
 const TIMEOUT: Duration = Duration::from_secs(120);
 
-/// A new name for a file. Those in `beside` carry the file's name with more
-/// after it, like subtitles, and are renamed along.
+/// A new name for a file, or the one it has, and new tags if there are any.
+/// Those in `beside` carry the file's name with more after it, like subtitles,
+/// and are renamed along.
 pub struct Wanted {
     pub entry: Entry,
     pub name: String,
+    pub tags: Option<TagEdit>,
     pub beside: Vec<Entry>,
 }
 
 /// One file's renames, ready to be applied.
 struct Planned {
-    /// The file itself, then those beside it.
+    /// The file itself, then those beside it. It may keep its name when its tags change.
     moves: Vec<(Entry, String)>,
+    tags: Option<Retag>,
     conflict: Option<String>,
 }
 
@@ -40,6 +44,8 @@ pub struct Change {
     pub folder: String,
     pub old_name: String,
     pub new_name: String,
+    /// The tag fields that change.
+    pub tags: Vec<TagChange>,
     /// The new names of the files beside it.
     pub beside: Vec<String>,
     /// Why it can't be applied.
@@ -47,10 +53,18 @@ pub struct Change {
     pub conflict: Option<String>,
 }
 
+/// A tag field's old text and its new one.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TagChange {
+    pub field: &'static str,
+    pub old: String,
+    pub new: String,
+}
+
 /// What became of an applied plan.
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Outcome {
-    /// How many files got their new name or place, without those beside them.
+    /// How many files got their new name, tags or place, without those beside them.
     pub done: usize,
     /// What wasn't done, and why.
     pub notes: Vec<String>,
@@ -70,18 +84,31 @@ pub struct Moved {
     /// They go again when it is undone, if nothing else is in them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) made: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tags: Option<Retag>,
+}
+
+/// A change of a file's tags.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Retag {
+    before: Tags,
+    after: Tags,
+    /// The file's size and time before the tags were changed for the first time.
+    size: u64,
+    mtime: u64,
 }
 
 /// The same renames the other way round.
 fn back(groups: &[Vec<Moved>]) -> Vec<Vec<Moved>> {
-    let back = |one: &Moved| Moved { from: one.to.clone(), to: one.from.clone(), ..one.clone() };
+    let tags = |one: Retag| Retag { before: one.after, after: one.before, ..one };
+    let back = |one: &Moved| Moved { from: one.to.clone(), to: one.from.clone(), tags: one.tags.clone().map(tags), ..one.clone() };
     groups.iter().map(|group| group.iter().map(back).collect()).collect()
 }
 
 pub struct Plan(Vec<Planned>);
 
 impl Plan {
-    /// Checks the names and leaves out files that have theirs already. Looks at
+    /// Checks the names and tags and leaves out files that have theirs already. Looks at
     /// the disk, so it may block.
     pub fn new(mut wanted: Vec<Wanted>) -> Self {
         // One source may lie inside another: the same file is then there twice.
@@ -89,11 +116,11 @@ impl Plan {
         wanted.retain(|one| seen.insert(lower(&one.entry.path)));
         let mut all: Vec<Planned> = wanted.into_iter().filter_map(planned).collect();
         let mut targets: HashMap<String, usize> = HashMap::new();
-        for (entry, name) in all.iter().flat_map(|one| &one.moves) {
+        for (entry, name) in all.iter().flat_map(|one| &one.moves).filter(|(entry, name)| entry.name != *name) {
             *targets.entry(lower(&entry.path.with_file_name(name))).or_default() += 1;
         }
         for one in &mut all {
-            let twice = |(entry, name): &&(Entry, String)| targets[&lower(&entry.path.with_file_name(name))] > 1;
+            let twice = |(entry, name): &&(Entry, String)| targets.get(&lower(&entry.path.with_file_name(name))).is_some_and(|&n| n > 1);
             if one.conflict.is_none() {
                 one.conflict = one.moves.iter().find(twice).map(|(_, name)| format!("two files would be {name}"));
             }
@@ -110,6 +137,7 @@ impl Plan {
                 folder: entry.folder.clone(),
                 old_name: entry.name.clone(),
                 new_name: name.clone(),
+                tags: one.tags.as_ref().map(Retag::changes).unwrap_or_default(),
                 beside: one.moves[1..].iter().map(|(_, name)| name.clone()).collect(),
                 conflict: one.conflict.clone(),
             }
@@ -117,16 +145,16 @@ impl Plan {
         self.0.iter().map(change).collect()
     }
 
-    /// Renames the files with these keys, except those in conflict. A file that
+    /// Renames the files with these keys and changes their tags, except those in conflict. A file that
     /// changed since the plan was made is left alone, and so are all of a
     /// video's files when one of them can't be renamed. With a `log` the last
     /// renames can be undone; without its record nothing is renamed. Blocks
     /// until it ends.
-    pub fn apply(&self, keys: &[String], log: Option<&UndoLog>) -> Result<Outcome, String> {
+    pub fn apply(&self, keys: &[String], log: Option<(&UndoLog, Watch)>) -> Result<Outcome, String> {
         let chosen = self.0.iter().filter(|one| one.conflict.is_none() && keys.contains(&one.moves[0].0.key));
         let groups: Vec<Vec<Moved>> = chosen.map(Planned::moved).collect();
         match log {
-            Some(log) => log.record(groups, SILENT),
+            Some((log, watch)) => log.record(groups, watch),
             None => Ok(run(groups, Way::Forth, SILENT).0),
         }
     }
@@ -134,13 +162,49 @@ impl Plan {
 
 impl Planned {
     fn moved(&self) -> Vec<Moved> {
-        self.moves.iter().map(|(entry, name)| moved(entry, entry.path.with_file_name(name))).collect()
+        let mut moves: Vec<_> = self.moves.iter().map(|(entry, name)| moved(entry, entry.path.with_file_name(name))).collect();
+        moves[0].tags = self.tags.clone();
+        moves
+    }
+}
+
+impl Retag {
+    /// The change the edit makes to the file, if it makes one. Reads the file.
+    fn new(entry: &Entry, edit: &TagEdit) -> Result<Option<Self>, String> {
+        const MOST: usize = 500;
+        let before = tags::read(&entry.path).map_err(|e| format!("its tags can't be read: {e}"))?;
+        let mut texts = edit.texts().map(|text| text.map(|text| text.trim().to_string()));
+        if texts.iter().flatten().any(|text| text.chars().any(char::is_control) || text.chars().count() > MOST) {
+            return Err(format!("a tag can't have line breaks or more than {MOST} characters"));
+        }
+        for (text, old) in texts.iter_mut().zip(before.texts()) {
+            text.take_if(|text| *text == old);
+        }
+        if texts.iter().all(Option::is_none) {
+            return Ok(None);
+        }
+        let after = before.with(&texts);
+        Ok(Some(Retag { before, after, size: entry.size, mtime: entry.mtime }))
+    }
+
+    fn changes(&self) -> Vec<TagChange> {
+        let fields = tags::NAMES.into_iter().zip(self.before.texts()).zip(self.after.texts());
+        fields.filter(|((_, old), new)| old != new).map(|((field, old), new)| TagChange { field, old, new }).collect()
+    }
+
+    /// Writes the tags, and keeps what the file says then.
+    fn write(&mut self, path: &Path) -> io::Result<()> {
+        self.after = tags::write(path, &self.after)?;
+        match self.after.is_like(&self.before) {
+            true => Err(io::Error::new(io::ErrorKind::InvalidData, "its tags can't hold that")),
+            false => Ok(()),
+        }
     }
 }
 
 /// The move of a file as it is now.
 pub(crate) fn moved(entry: &Entry, to: PathBuf) -> Moved {
-    Moved { from: entry.path.clone(), to, size: entry.size, mtime: entry.mtime, made: Vec::new() }
+    Moved { from: entry.path.clone(), to, size: entry.size, mtime: entry.mtime, made: Vec::new(), tags: None }
 }
 
 /// For renames, which take no time.
@@ -185,8 +249,8 @@ fn run(groups: Vec<Vec<Moved>>, way: Way, watch: Watch) -> (Outcome, Vec<Vec<Mov
                 later.push(group);
                 later.extend(groups.by_ref());
                 outcome.notes.push(match later.len() {
-                    1 => "stopped: 1 file was left where it is".into(),
-                    left => format!("stopped: {left} files were left where they are"),
+                    1 => "stopped: 1 file was left as it is".into(),
+                    left => format!("stopped: {left} files were left as they are"),
                 });
             }
             Err(failure) => {
@@ -253,7 +317,7 @@ impl UndoLog {
         run(groups, Way::Copy, watch).0
     }
 
-    /// Gives the files of the last apply their old names and places back. One
+    /// Gives the files of the last apply their old names, tags and places back. One
     /// that changed, is gone or has its old name taken is left alone for good;
     /// one that is in use or whose disk or share is away can be tried again.
     /// Blocks until it ends.
@@ -261,8 +325,22 @@ impl UndoLog {
         let _turn = self.turn.lock().unwrap();
         let last = self.store.read(|applied| applied.0.last().cloned()).ok_or("there is nothing to undo")?;
         let (mut outcome, _, later) = run(back(&last), Way::Back, watch);
+        self.follow(&outcome.moved);
         self.settle(back(&later), &mut outcome);
         Ok(outcome)
+    }
+
+    /// The applies before this one knew the files by the size and time they had
+    /// until their tags were changed. With the old tags back these are others.
+    fn follow(&self, undone: &[Moved]) {
+        self.store.update(|Applied(applied)| {
+            for (one, tags) in undone.iter().filter_map(|one| Some((one, one.tags.as_ref()?))) {
+                let same = |other: &&mut Moved| other.to == one.to && (other.size, other.mtime) == (tags.size, tags.mtime);
+                for other in applied.iter_mut().flatten().flatten().filter(same) {
+                    (other.size, other.mtime) = (one.size, one.mtime);
+                }
+            }
+        });
     }
 
     /// Puts `left` in place of the last apply; with nothing left it goes.
@@ -334,9 +412,22 @@ impl LastPlan {
     /// Applies the plan of the preview `id` to the files with these keys; a
     /// plan is applied once. The folders are to be scanned again afterwards,
     /// also when it fails: some files may have their new names.
-    pub async fn apply(&self, id: u64, keys: Vec<String>, log: Option<Arc<UndoLog>>) -> Result<Outcome, String> {
+    pub async fn apply(&self, id: u64, keys: Vec<String>) -> Result<Outcome, String> {
         let plan = self.take(id)?;
-        write(move || plan.apply(&keys, log.as_deref())).await
+        write(move || plan.apply(&keys, None)).await
+    }
+
+    /// The same so that it can be undone, however long it takes: tags are
+    /// written into the files.
+    pub async fn apply_logged(
+        &self,
+        id: u64,
+        keys: Vec<String>,
+        log: Arc<UndoLog>,
+        watch: impl Fn(&Path, u64, u64) -> bool + Send + 'static,
+    ) -> Result<Outcome, String> {
+        let plan = self.take(id)?;
+        unhurried("the change", move || plan.apply(&keys, Some((&log, &watch)))).await
     }
 
     /// Counts a new preview, which makes the one before out of date.
@@ -368,31 +459,37 @@ pub async fn undo_last(
     log: Arc<UndoLog>,
     watch: impl Fn(&Path, u64, u64) -> bool + Send + 'static,
 ) -> Result<Outcome, String> {
-    let work = spawn_blocking(move || {
-        let _write = Write::start();
-        log.undo_last(&watch)
-    });
-    work.await.unwrap_or_else(|_| Err("the undo crashed".into()))
+    unhurried("the undo", move || log.undo_last(&watch)).await
 }
 
-/// Runs renames where they may block; the app stays open until they end.
-async fn write(work: impl FnOnce() -> Result<Outcome, String> + Send + 'static) -> Result<Outcome, String> {
+/// Runs work on files that ends by itself or is stopped by the user; `what` names it when it fails.
+pub(crate) async fn unhurried(what: &str, work: impl FnOnce() -> Result<Outcome, String> + Send + 'static) -> Result<Outcome, String> {
     let work = spawn_blocking(move || {
         let _write = Write::start();
         work()
     });
-    match timeout(TIMEOUT, work).await {
-        Ok(Ok(outcome)) => outcome,
-        Ok(Err(_)) => Err("the rename crashed".into()),
-        Err(_) => Err("the rename takes long and goes on by itself".into()),
-    }
+    work.await.unwrap_or_else(|_| Err(format!("{what} crashed")))
+}
+
+/// Runs renames where they may block; the app stays open until they end.
+async fn write(work: impl FnOnce() -> Result<Outcome, String> + Send + 'static) -> Result<Outcome, String> {
+    let work = timeout(TIMEOUT, unhurried("the rename", work)).await;
+    work.unwrap_or_else(|_| Err("the rename takes long and goes on by itself".into()))
 }
 
 /// One file's renames with the first reason against them, or `None` when
-/// nothing would change.
-fn planned(Wanted { entry, name, beside }: Wanted) -> Option<Planned> {
+/// nothing would change. Reads the tags if they are to be others.
+fn planned(Wanted { mut entry, name, tags, beside }: Wanted) -> Option<Planned> {
+    // The scan may be old; what counts is the file the user sees changed.
+    let read = look_at(&mut entry);
+    let tags = match tags.filter(|_| read.is_ok()).map(|edit| Retag::new(&entry, &edit)) {
+        Some(Err(why)) => return Some(Planned { moves: vec![(entry, name)], tags: None, conflict: Some(why) }),
+        Some(Ok(tags)) => tags,
+        None => None,
+    };
     if name == entry.name {
-        return None;
+        let conflict = read.err();
+        return (tags.is_some() || conflict.is_some()).then(|| Planned { moves: vec![(entry, name)], tags, conflict });
     }
     let (old_stem, new_stem) = (stem(&entry.name).len(), stem(&name).to_string());
     let checked = check(&name).and_then(|()| match extension(&name) == extension(&entry.name) {
@@ -405,13 +502,12 @@ fn planned(Wanted { entry, name, beside }: Wanted) -> Option<Planned> {
         let rest = other.name.get(old_stem..).unwrap_or_default().to_string();
         moves.push((other, format!("{new_stem}{rest}")));
     }
-    // The scan may be old; what counts is the file the user sees renamed.
-    let read = moves.iter_mut().try_for_each(|(entry, _)| look_at(entry));
+    let read = read.and_then(|()| moves[1..].iter_mut().try_for_each(|(entry, _)| look_at(entry)));
     let conflict = checked.and(read).err().or_else(|| {
         let taken = moves.iter().find(|(entry, name)| is_taken(&entry.path, &entry.path.with_file_name(name)));
         taken.map(|(_, name)| format!("{name} is there already"))
     });
-    Some(Planned { moves, conflict })
+    Some(Planned { moves, tags, conflict })
 }
 
 /// Reads the file's present size and time.
@@ -483,12 +579,18 @@ fn move_together(moves: &[Moved], way: Way, watch: Watch) -> Result<(Vec<Moved>,
     let failure = |one: &Moved, e: &io::Error| Failure {
         why: format!("{}: {e}", file_name(&one.from)),
         // Windows says so of a file that is gone and of a share that is away.
-        may_pass: e.kind() != io::ErrorKind::NotFound || is_away(&one.from) || is_away(&one.to),
+        may_pass: ![io::ErrorKind::NotFound, io::ErrorKind::InvalidData].contains(&e.kind()) || is_away(&one.from) || is_away(&one.to),
         stopped: is_stopped(e),
         stuck: Vec::new(),
     };
     for one in moves {
-        if !is_unchanged(&one.from, one.size, one.mtime).map_err(|e| failure(one, &e))? {
+        let unchanged = match &one.tags {
+            // What else is in the file doesn't matter, such as its lyrics.
+            // They are the new ones already if the app ended before it said so.
+            Some(tags) => tags::read(&one.from).map(|now| now.is_like(&tags.before) || now.is_like(&tags.after)),
+            None => is_unchanged(&one.from, one.size, one.mtime),
+        };
+        if !unchanged.map_err(|e| failure(one, &e))? {
             let why = format!("{}: left alone, it has changed in the meantime", file_name(&one.from));
             return Err(Failure { why, ..Failure::default() });
         }
@@ -501,14 +603,28 @@ fn move_together(moves: &[Moved], way: Way, watch: Watch) -> Result<(Vec<Moved>,
     };
     make_folders(&folders)?;
     let mut carried = Vec::new();
+    let mut failed = None;
     for one in moves {
-        let e = match carry(&one.from, &one.to, way == Way::Copy, watch) {
-            Ok(how) => {
-                carried.push((how, arrived(one)));
-                continue;
+        // One whose tags alone change stays where it is.
+        let went = if one.from == one.to { Ok(Carried::Moved) } else { carry(&one.from, &one.to, way == Way::Copy, watch) };
+        match went {
+            Ok(how) => carried.push((how, arrived(one))),
+            Err(e) => {
+                failed = Some((one, e));
+                break;
             }
-            Err(e) => e,
-        };
+        }
+    }
+    // Only the first file has tags. They come last, when nothing else can fail,
+    // and are written whole or not at all: they needn't be put back.
+    if let (None, Some((_, there))) = (&failed, carried.first_mut()) {
+        match there.tags.as_mut().map(|tags| tags.write(&there.to)) {
+            Some(Ok(())) => *there = arrived(there),
+            Some(Err(e)) => failed = Some((&moves[0], e)),
+            None => {}
+        }
+    }
+    if let Some((one, e)) = failed {
         let mut failure = failure(one, &e);
         if e.kind() == io::ErrorKind::AlreadyExists {
             failure.why = format!("{}: left alone, {} is there already", file_name(&one.from), file_name(&one.to));
@@ -516,13 +632,14 @@ fn move_together(moves: &[Moved], way: Way, watch: Watch) -> Result<(Vec<Moved>,
         }
         for (how, one) in carried {
             let undone = match how {
+                Carried::Moved if one.to == one.from => Ok(()),
                 Carried::Moved => move_file(&one.to, &one.from),
                 Carried::Copied => remove_copied(&one.to, one.size, one.mtime),
             };
             if let Err(e) = undone {
                 failure.why.push_str(&format!("; {} could not be put back: {e}", file_name(&one.to)));
                 if how == Carried::Moved {
-                    failure.stuck.push(one);
+                    failure.stuck.push(Moved { tags: None, ..one });
                 }
             }
         }
@@ -660,7 +777,7 @@ mod tests {
     }
 
     fn wanted(entry: &Entry, name: &str) -> Wanted {
-        Wanted { entry: entry.clone(), name: name.into(), beside: vec![] }
+        Wanted { entry: entry.clone(), name: name.into(), tags: None, beside: vec![] }
     }
 
     /// Applies all of the plan; how many were done, and how many notes.
@@ -677,7 +794,7 @@ mod tests {
     fn renames_a_file_with_those_beside_it() {
         let dir = tempfile::tempdir().unwrap();
         let found = files(dir.path(), &["a.mkv", "A.ukr.srt"]);
-        let plan = Plan::new(vec![Wanted { entry: found[0].clone(), name: "B.(2010).mkv".into(), beside: vec![found[1].clone()] }]);
+        let plan = Plan::new(vec![Wanted { entry: found[0].clone(), name: "B.(2010).mkv".into(), tags: None, beside: vec![found[1].clone()] }]);
         assert_eq!(plan.changes()[0].beside, ["B.(2010).ukr.srt"]);
         assert!(plan.apply(&[], None).unwrap().done == 0 && dir.path().join("a.mkv").exists());
         assert_eq!(apply(&plan), (1, 0));
@@ -705,7 +822,7 @@ mod tests {
     fn leaves_a_changed_file_and_those_beside_it() {
         let dir = tempfile::tempdir().unwrap();
         let found = files(dir.path(), &["a.mkv", "a.srt"]);
-        let plan = Plan::new(vec![Wanted { entry: found[0].clone(), name: "b.mkv".into(), beside: vec![found[1].clone()] }]);
+        let plan = Plan::new(vec![Wanted { entry: found[0].clone(), name: "b.mkv".into(), tags: None, beside: vec![found[1].clone()] }]);
         fs::write(dir.path().join("a.mkv"), b"longer than before").unwrap();
         assert_eq!(apply(&plan), (0, 1));
         assert!(dir.path().join("a.mkv").exists() && dir.path().join("a.srt").exists());
@@ -715,7 +832,7 @@ mod tests {
     fn renames_all_of_a_videos_files_or_none() {
         let dir = tempfile::tempdir().unwrap();
         let found = files(dir.path(), &["a.mkv", "a.en.srt", "a.uk.srt"]);
-        let plan = Plan::new(vec![Wanted { entry: found[0].clone(), name: "b.mkv".into(), beside: found[1..].to_vec() }]);
+        let plan = Plan::new(vec![Wanted { entry: found[0].clone(), name: "b.mkv".into(), tags: None, beside: found[1..].to_vec() }]);
         fs::write(dir.path().join("b.uk.srt"), b"late").unwrap();
         assert_eq!(apply(&plan), (0, 1));
         assert!(["a.mkv", "a.en.srt", "a.uk.srt"].iter().all(|name| dir.path().join(name).exists()));
@@ -780,11 +897,11 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let log = || UndoLog::load(state.path().join("undo.json"));
         let found = files(dir.path(), &["a.mkv", "a.srt", "b.mkv", "c.mkv"]);
-        let beside = Wanted { entry: found[0].clone(), name: "A1.mkv".into(), beside: vec![found[1].clone()] };
+        let beside = Wanted { entry: found[0].clone(), name: "A1.mkv".into(), tags: None, beside: vec![found[1].clone()] };
         let plan = Plan::new(vec![beside, wanted(&found[2], "B1.mkv")]);
-        assert_eq!(plan.apply(&keys(&plan), Some(&log())).unwrap().moved.len(), 3);
+        assert_eq!(plan.apply(&keys(&plan), Some((&log(), SILENT))).unwrap().moved.len(), 3);
         let plan = Plan::new(vec![wanted(&found[3], "C1.mkv")]);
-        plan.apply(&keys(&plan), Some(&log())).unwrap();
+        plan.apply(&keys(&plan), Some((&log(), SILENT))).unwrap();
 
         let log = log();
         assert_eq!(log.undo_last(SILENT).unwrap().done, 1);
@@ -803,7 +920,7 @@ mod tests {
         let log = UndoLog::load(dir.path().join("undo.json"));
         let found = files(dir.path(), &["a.mkv"]);
         let plan = Plan::new(vec![wanted(&found[0], "b.mkv")]);
-        plan.apply(&keys(&plan), Some(&log)).unwrap();
+        plan.apply(&keys(&plan), Some((&log, SILENT))).unwrap();
         fs::write(dir.path().join("a.mkv"), b"another").unwrap();
         assert_eq!(log.undo_last(SILENT).unwrap().done, 0);
         assert_eq!(fs::read(dir.path().join("a.mkv")).unwrap(), b"another");
@@ -818,13 +935,13 @@ mod tests {
         let found = files(dir.path(), &["a.mkv"]);
         let free = ('D'..='Z').map(|letter| PathBuf::from(format!("{letter}:\\"))).find(|disk| !disk.exists()).unwrap();
         let Entry { path, size, mtime, .. } = &found[0];
-        let from_away = Moved { from: free.join("old/a.mkv"), to: path.clone(), size: *size, mtime: *mtime, made: vec![] };
+        let from_away = Moved { from: free.join("old/a.mkv"), to: path.clone(), size: *size, mtime: *mtime, made: vec![], tags: None };
         log.store.update(|applied| applied.0.push(vec![vec![from_away]]));
         assert_eq!(log.undo_last(SILENT).unwrap().done, 0);
         assert!(path.exists() && !log.is_empty());
 
         // A file deleted with its folder is gone: it isn't in the way of the rest.
-        let gone = Moved { from: path.clone(), to: dir.path().join("gone/a.mkv"), size: 1, mtime: 1, made: vec![] };
+        let gone = Moved { from: path.clone(), to: dir.path().join("gone/a.mkv"), size: 1, mtime: 1, made: vec![], tags: None };
         log.store.update(|applied| applied.0 = vec![vec![vec![gone]]]);
         assert_eq!(log.undo_last(SILENT).unwrap().done, 0);
         assert!(log.is_empty());
@@ -837,7 +954,7 @@ mod tests {
         // A folder can't be made where a file is.
         let log = UndoLog::load(dir.path().join("x.srt").join("undo.json"));
         let plan = Plan::new(vec![wanted(&found[0], "b.mkv")]);
-        assert!(plan.apply(&keys(&plan), Some(&log)).is_err());
+        assert!(plan.apply(&keys(&plan), Some((&log, SILENT))).is_err());
         assert!(dir.path().join("a.mkv").exists() && log.is_empty());
     }
 
@@ -851,5 +968,88 @@ mod tests {
         assert!(last.take(first).is_err());
         assert!(last.take(second).is_ok());
         assert!(last.take(second).is_err());
+    }
+
+    /// A change of tags alone, or with a name.
+    fn tagged(entry: &Entry, name: &str, title: &str) -> Wanted {
+        let tags = TagEdit { title: Some(title.into()), track: Some(2), ..TagEdit::default() };
+        Wanted { tags: Some(tags), ..wanted(entry, name) }
+    }
+
+    fn sound(dir: &Path, name: &str) -> Entry {
+        let entry = files(dir, &[name]).remove(0);
+        tags::silence(&entry.path);
+        entry
+    }
+
+    #[test]
+    fn changes_tags_with_the_name_or_without_and_undoes_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let log = UndoLog::load(state.path().join("undo.json"));
+        let path = |name: &str| dir.path().join(name);
+        let title = |name: &str| tags::read(&path(name)).unwrap().texts()[0].clone();
+        let entry = sound(dir.path(), "a.wav");
+        let do_all = |plan: Plan| plan.apply(&keys(&plan), Some((&log, SILENT))).unwrap();
+
+        // A name first, then tags alone, then both.
+        do_all(Plan::new(vec![wanted(&entry, "b.wav")]));
+        let entry = Entry { path: path("b.wav"), name: "b.wav".into(), ..entry };
+        let plan = Plan::new(vec![tagged(&entry, "b.wav", "One")]);
+        let change = |field, new: &str| TagChange { field, old: String::new(), new: new.into() };
+        assert_eq!(plan.changes()[0].tags, [change("Title", "One"), change("Track", "2")]);
+        assert_eq!(do_all(plan).done, 1);
+        assert!(Plan::new(vec![tagged(&entry, "b.wav", " One ")]).changes().is_empty());
+        do_all(Plan::new(vec![tagged(&entry, "c.wav", "Two")]));
+        assert_eq!(title("c.wav"), "Two");
+
+        let log = UndoLog::load(state.path().join("undo.json"));
+        assert_eq!(log.undo_last(SILENT).unwrap().done, 1);
+        assert_eq!(title("b.wav"), "One");
+        assert_eq!(log.undo_last(SILENT).unwrap().done, 1);
+        assert_eq!(title("b.wav"), "");
+        // The file isn't the one that was renamed, to the byte, but it is known again.
+        assert_eq!(log.undo_last(SILENT).unwrap().notes, [""; 0]);
+        assert!(path("a.wav").exists() && log.is_empty());
+    }
+
+    #[test]
+    fn tags_changed_since_are_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let log = UndoLog::load(state.path().join("undo.json"));
+        let entry = sound(dir.path(), "a.wav");
+        let plan = Plan::new(vec![tagged(&entry, "a.wav", "One")]);
+        let edit = |title: &str| TagEdit { title: Some(title.into()), ..TagEdit::default() };
+        tags::set_tags(&entry.path, &edit("Mine")).unwrap();
+        assert_eq!(apply(&plan), (0, 1));
+        let plan = Plan::new(vec![tagged(&entry, "a.wav", "One")]);
+        plan.apply(&keys(&plan), Some((&log, SILENT))).unwrap();
+        tags::set_tags(&entry.path, &edit("Mine again")).unwrap();
+        assert_eq!(log.undo_last(SILENT).unwrap().done, 0);
+        assert_eq!(tags::read(&entry.path).unwrap().texts()[0], "Mine again");
+        assert!(log.is_empty());
+    }
+
+    #[test]
+    fn a_file_whose_tags_cannot_be_written_keeps_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = UndoLog::load(dir.path().join("undo.json"));
+        let entry = sound(dir.path(), "a.wav");
+        let plan = Plan::new(vec![tagged(&entry, "b.wav", "One")]);
+        let read_only = |yes| {
+            let mut permissions = fs::metadata(&entry.path).unwrap().permissions();
+            permissions.set_readonly(yes);
+            fs::set_permissions(&entry.path, permissions).unwrap();
+        };
+        read_only(true);
+        let outcome = plan.apply(&keys(&plan), Some((&log, SILENT))).unwrap();
+        assert_eq!((outcome.done, outcome.notes.len()), (0, 1));
+        assert!(entry.path.exists() && log.is_empty());
+        read_only(false);
+
+        let bad = files(dir.path(), &["bad.flac"]).remove(0);
+        let changes = Plan::new(vec![tagged(&bad, "b.flac", "One"), tagged(&entry, "c.wav", "a\nb")]).changes();
+        assert!(changes.iter().all(|change| change.conflict.is_some()));
     }
 }

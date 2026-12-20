@@ -147,7 +147,7 @@ export class MediaPage {
       ...(entry.tags ? [{ label: 'Edit tags', run: () => void this.editTags(item), disabled: away }] : []),
       ...(hasName(entry) ? [{ label: 'Rename…', run: () => this.rename.show(name, [entry]), disabled: away }] : []),
       ...(hasName(entry) ? [{ label: 'Put into a catalog…', run: () => this.options.put(name, [entry]), disabled: away }] : []),
-      ...(isVideo(entry) ? [{ label: 'Ask the agent…', run: () => this.options.ask(name, [entry]), disabled: away }] : []),
+      ...(hasName(entry) ? [{ label: 'Ask the agent…', run: () => this.options.ask(name, [entry]), disabled: away }] : []),
       ...(hasName(entry) ? ['separator' as const] : []),
       { label: 'Copy to', run: () => {}, items: async () => this.copyMenu(targets, sourceId), disabled: away },
       { label: 'Delete', run: () => this.remove(targets), disabled: away },
@@ -160,12 +160,11 @@ export class MediaPage {
     const within = this.items.filter((item) => item.source.id === source.id && isInside(item, folder))
     const entries = within.map(({ entry }) => entry)
     const named = within.filter(isPlayable).map(({ entry }) => entry)
-    const videos = entries.filter(isVideo)
     const name = folder[folder.length - 1]
     return [
       { label: 'Rename files…', run: () => this.rename.show(`the files in ${name}`, named), disabled: away || !named.length },
       { label: 'Put into a catalog…', run: () => this.options.put(name, named), disabled: away || !named.length },
-      { label: 'Ask the agent…', run: () => this.options.ask(name, videos), disabled: away || !videos.length },
+      { label: 'Ask the agent…', run: () => this.options.ask(name, named), disabled: away || !named.length },
       { label: 'Copy to', run: () => {}, items: async () => this.copyMenu(targets, source.id), disabled: away },
       { label: 'Delete', run: () => this.remove(targets), disabled: away },
     ]

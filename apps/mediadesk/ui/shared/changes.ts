@@ -4,7 +4,7 @@ import type { Change, Outcome, Preview } from './types'
 /** `1 file`, `2 files`. */
 export const files = (count: number): string => `${count} ${count === 1 ? 'file' : 'files'}`
 
-/** The renames of a preview, old name and new, with a tick for each that can be applied. */
+/** The changes of a preview, old names and tags and new ones, with a tick for each that can be applied. */
 export class ChangeList {
   readonly element = el('ul', 'changes')
   private readonly onTick: () => void
@@ -25,7 +25,7 @@ export class ChangeList {
     )
   }
 
-  /** The files to rename. */
+  /** The files to change. */
   ticked(): string[] {
     return this.changes.filter(({ key, conflict }) => !conflict && !this.unticked.has(key)).map(({ key }) => key)
   }
@@ -53,7 +53,7 @@ export class ChangeList {
     this.element.replaceChildren(...notes.map((note) => el('li', '', note)))
   }
 
-  private row({ key, folder, oldName, newName, beside, conflict }: Change, why?: string): HTMLElement {
+  private row({ key, folder, oldName, newName, tags, beside, conflict }: Change, why?: string): HTMLElement {
     const tick = el('input')
     tick.type = 'checkbox'
     tick.checked = !conflict && !this.unticked.has(key)
@@ -63,7 +63,15 @@ export class ChangeList {
       else this.unticked.add(key)
       this.onTick()
     })
-    const text = el('div', '', el('div', 'muted', folder ? `${folder}/${oldName}` : oldName), el('div', '', newName))
+    const text = el('div', '', el('div', 'muted', folder ? `${folder}/${oldName}` : oldName))
+    if (newName !== oldName) text.append(el('div', '', newName))
+    if (tags.length) {
+      const row = (tag: Change['tags'][number]): HTMLElement[] => [
+        el('dt', 'muted', tag.field),
+        el('dd', '', el('span', 'muted', tag.old || 'none'), ' → ', tag.new || 'none'),
+      ]
+      text.append(el('dl', 'change-tags', ...tags.flatMap(row)))
+    }
     if (beside.length) text.append(el('div', 'note muted', `With ${beside.join(', ')}`))
     if (why) text.append(el('div', 'note muted', why))
     if (conflict) text.append(el('div', 'note warn', conflict))

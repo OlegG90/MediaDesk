@@ -1,6 +1,6 @@
 //! Commands over media files: what they hold, their tags, and renames by template.
 
-use super::audio::{self, AudioInfo, TagEdit};
+use super::audio::{self, AudioInfo};
 use super::names::{self, Given};
 use super::video::{self, VideoInfo};
 use super::ffprobe;
@@ -11,6 +11,7 @@ use media_core::library::Entry;
 use media_core::media::{has_tags, FileKind};
 use media_core::rename::{LastPlan, Outcome, Preview, Skipped, Wanted};
 use media_core::settings::{NameTemplates, Settings};
+use media_core::tags::{self, TagEdit};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Mutex;
@@ -20,6 +21,8 @@ use tauri::State;
 use tokio::time::timeout;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// Tags are written into a copy of the whole file.
+const TO_WRITE: Duration = Duration::from_secs(120);
 
 /// What a file holds: tracks as ffprobe tells them, or tags and sound.
 #[derive(Clone, Serialize)]
@@ -56,18 +59,22 @@ pub(crate) async fn file_details(desk: State<'_, Desk>, cache: State<'_, InfoCac
 #[tauri::command(async)]
 pub(crate) async fn set_tags(desk: State<'_, Desk>, cache: State<'_, InfoCache>, key: String, edit: TagEdit) -> CmdResult<()> {
     let path = desk.library.resolve(&key)?;
-    in_time("the writing", move || {
+    within(TO_WRITE, "the writing", move || {
         let _write = Write::start();
-        audio::set_tags(&path, &edit)
+        tags::set_tags(&path, &edit)
     })
     .await?;
     cache.0.lock().unwrap().remove(&key);
     Ok(())
 }
 
-/// Runs `work` on a background thread; `what` names it when it fails.
+/// Runs a reading on a background thread; `what` names it when it fails.
 async fn in_time<T: Send + 'static>(what: &str, work: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
-    match timeout(TIMEOUT, spawn_blocking(work)).await {
+    within(TIMEOUT, what, work).await
+}
+
+async fn within<T: Send + 'static>(time: Duration, what: &str, work: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
+    match timeout(time, spawn_blocking(work)).await {
         Ok(Ok(result)) => result,
         Ok(Err(_)) => Err(format!("{what} crashed")),
         Err(_) => Err(format!("{what} timed out")),
@@ -145,7 +152,7 @@ pub(crate) async fn rename_preview(
             match new_name(&entry, &templates, &given) {
                 Ok(name) => {
                     along.extend(beside.iter().map(|entry| entry.key.clone()));
-                    wanted.push(Wanted { entry, name, beside });
+                    wanted.push(Wanted { entry, name, tags: None, beside });
                 }
                 Err(why) => skipped.push(Skipped { name: entry.name, why }),
             }
@@ -169,7 +176,7 @@ fn new_name(entry: &Entry, templates: &NameTemplates, given: &Given) -> CmdResul
 /// Applies the renames of the preview `id` to the files with these keys.
 #[tauri::command(async)]
 pub(crate) async fn rename_apply(plan: State<'_, LastPlan>, id: u64, keys: Vec<String>) -> CmdResult<Outcome> {
-    plan.apply(id, keys, None).await
+    plan.apply(id, keys).await
 }
 
 /// The templates files are named by.

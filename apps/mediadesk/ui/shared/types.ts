@@ -48,12 +48,14 @@ export type AskedFile = { name: string } & (
 /** A file or a folder of the library, for the commands that copy and delete. */
 export type Target = { kind: 'file'; key: string } | { kind: 'folder'; sourceId: string; folder: string }
 
-/** A file's new name in a preview of renames. */
+/** A file's new name and tags in a preview of changes. */
 export interface Change {
   key: string
   folder: string
   oldName: string
   newName: string
+  /** The tag fields that change. */
+  tags: { field: string; old: string; new: string }[]
   /** The new names of its sound tracks and subtitles. */
   beside: string[]
   /** Why it can't be applied. */

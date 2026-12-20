@@ -19,6 +19,8 @@ const TEMPLATE = `
       chosen above. Titles go to the databases in the settings. The files themselves stay here.</p>
     <p class="agent-notice-catalogs">To find places in your catalogs, the names of their libraries and of folders and
       files in them go to that provider too, and so do the tags of the music you select.</p>
+    <p class="agent-notice-tags">To find names and tags for music, the title, artist, album and track number in the files
+      you select go to that provider too. Artists and albums go to the databases in the settings.</p>
     <button type="button" class="accept primary">I understand</button>
   </div>
   <div class="agent-log" role="log"></div>
@@ -56,6 +58,7 @@ interface Settings {
   dock: 'right' | 'bottom'
   accepted: boolean
   acceptedCatalogs: boolean
+  acceptedTags: boolean
   undo: string | null
 }
 
@@ -69,7 +72,7 @@ type News =
 const DOES: Record<string, string> = {
   mediadesk_selection: 'Looks at the selected files',
   mediadesk_lookup: 'Searches',
-  mediadesk_propose: 'Proposes names',
+  mediadesk_propose: 'Proposes changes',
   mediadesk_catalogs: 'Looks at your catalogs',
   mediadesk_find: 'Looks in the libraries',
   mediadesk_place: 'Proposes places',
@@ -101,10 +104,14 @@ export class AgentPanel {
   private accepted = false
   /** Names from the catalogs may go to the model too. */
   private acceptedCatalogs = false
-  /** The user asked for places: that waits until they have read the notice. */
-  private putting = false
+  /** The tags of music may. */
+  private acceptedTags = false
+  /** What the user asked for, while it waits until they have read the notice. */
+  private waiting: 'places' | 'tags' | null = null
+  /** Some of the files chosen have tags. */
+  private hasTags = false
   private readonly places = new PlacesDialog((outcome, keep) => this.placed(outcome, keep))
-  /** How far the files that are moved back are. */
+  /** The file being changed or moved back now. */
   private progress: HTMLElement | null = null
   /** What can be undone. */
   private last: string | null = null
@@ -134,7 +141,7 @@ export class AgentPanel {
     this.onClick('.new', () => this.startAnew())
     this.onClick('.undo', () => (this.undoing ? attempt(this.error, () => invoke('place_stop')) : this.undo()))
     this.onClick('.accept', () => this.accept())
-    this.onClick('.propose', () => this.send('Propose names for the selected files.'))
+    this.onClick('.propose', () => this.propose())
     this.onClick('.put', () => this.findPlaces())
     this.onClick('.stop', () => attempt(this.error, () => invoke('agent_abort')))
     this.model.addEventListener('change', () => void this.switchModel())
@@ -159,10 +166,11 @@ export class AgentPanel {
 
   /** Puts the panel where the settings say. */
   async place(): Promise<void> {
-    const { dock, accepted, acceptedCatalogs, undo } = await invoke<Settings>('agent_settings')
+    const { dock, accepted, acceptedCatalogs, acceptedTags, undo } = await invoke<Settings>('agent_settings')
     this.element.parentElement?.classList.toggle('agent-below', dock === 'bottom')
     this.accepted = accepted
     this.acceptedCatalogs = acceptedCatalogs
+    this.acceptedTags = acceptedTags
     this.last = undo
     this.render()
   }
@@ -185,15 +193,25 @@ export class AgentPanel {
     })
   }
 
+  private propose(): void {
+    if (this.hasTags) this.request('tags', this.acceptedTags, 'Propose names and tags for the selected files.')
+    else void this.send('Propose names for the selected files.')
+  }
+
   private findPlaces(): void {
+    this.request('places', this.acceptedCatalogs, 'Find places in my catalogs for the selected files.')
+  }
+
+  /** Sends the message, once the user has read what goes to the model with it. */
+  private request(what: 'places' | 'tags', accepted: boolean, message: string): void {
     if (this.busy) {
       this.error.textContent = 'The agent is answering. Wait until it is done, or stop it.'
       this.error.hidden = false
       return
     }
-    this.putting = !this.accepted || !this.acceptedCatalogs
+    this.waiting = this.accepted && accepted ? null : what
     this.render()
-    if (!this.putting) void this.send('Find places in my catalogs for the selected files.')
+    if (!this.waiting) void this.send(message)
   }
 
   private onClick(selector: string, run: () => unknown): void {
@@ -202,8 +220,9 @@ export class AgentPanel {
 
   private choose(what: string, entries: Entry[]): void {
     this.chosen = entries.map(({ key }) => key)
-    this.putting = false
+    this.waiting = null
     this.hasFiles = entries.length > 0
+    this.hasTags = entries.some(({ tags }) => tags)
     this.about.textContent = this.hasFiles
       ? `About ${what}${entries.length > 1 ? `: ${files(entries.length)}` : ''}`
       : 'Choose files with “Ask the agent…” in the menu of a file or a folder in Media.'
@@ -264,14 +283,16 @@ export class AgentPanel {
   }
 
   private async accept(): Promise<void> {
+    const { waiting } = this
+    let done = false
     await attempt(this.error, async () => {
-      const catalogs = this.putting
-      await invoke('accept_agent', { catalogs })
-      this.accepted = true
-      this.acceptedCatalogs ||= catalogs
+      await invoke('accept_agent', { catalogs: waiting === 'places', tags: waiting === 'tags' })
+      await this.place()
+      done = true
     })
-    if (this.putting) this.findPlaces()
-    else this.render()
+    if (!done || waiting !== this.waiting) return
+    if (waiting === 'places') this.findPlaces()
+    if (waiting === 'tags') this.propose()
   }
 
   /** Gives Pi the model picked, and keeps it for the next starts. */
@@ -314,22 +335,25 @@ export class AgentPanel {
   }
 
   private render(): void {
-    this.notice.hidden = this.accepted && !this.putting
-    find(this.notice, '.agent-notice-catalogs').hidden = !this.putting
+    this.notice.hidden = this.accepted && !this.waiting
+    find(this.notice, '.agent-notice-catalogs').hidden = this.waiting !== 'places'
+    find(this.notice, '.agent-notice-tags').hidden = this.waiting !== 'tags'
     const can = this.ready && this.accepted && !this.busy && !this.switching
     this.model.disabled = !this.ready || this.switching
     find<HTMLButtonElement>(this.form, '.send').hidden = this.busy
     find<HTMLButtonElement>(this.form, '.send').disabled = !can
     find<HTMLButtonElement>(this.form, '.stop').hidden = !this.busy
-    find<HTMLButtonElement>(this.form, '.propose').hidden = !this.hasFiles
-    find<HTMLButtonElement>(this.form, '.propose').disabled = !can
+    const propose = find<HTMLButtonElement>(this.form, '.propose')
+    propose.textContent = this.hasTags ? 'Propose names and tags' : 'Propose names'
+    propose.hidden = !this.hasFiles
+    propose.disabled = !can && this.accepted
     find<HTMLButtonElement>(this.form, '.put').hidden = !this.hasFiles
     find<HTMLButtonElement>(this.form, '.put').disabled = !can && this.accepted
     find<HTMLButtonElement>(this.element, '.new').disabled = !this.ready
     const undo = find<HTMLButtonElement>(this.element, '.undo')
     undo.textContent = this.undoing ? 'Stop undoing' : 'Undo last'
     undo.disabled = !this.undoing && !this.last
-    undo.title = this.last ? `Give ${this.last} the old name and place back` : ''
+    undo.title = this.last ? `Give ${this.last} the old name, tags and place back` : ''
   }
 
   private async send(message: string): Promise<void> {
@@ -405,17 +429,18 @@ export class AgentPanel {
     this.log.scrollTop = this.log.scrollHeight
   }
 
-  /** Shows the names the agent proposes, with the ticks and the button to apply them. */
+  /** Shows the names and tags the agent proposes, with the ticks and the button to apply them. */
   private showNames(preview: Preview, why: Record<string, string>): void {
     this.retire()
-    const apply = button('primary', [], () => void this.apply(preview.id, list, apply, summary))
+    const apply = button('primary', [], () => void this.apply(preview.id, list, summary))
+    const does = preview.changes.some(({ tags }) => tags.length) ? 'Change' : 'Rename'
     const list = new ChangeList(() => label())
     const label = (): void => {
       const { length } = list.ticked()
-      apply.textContent = `Rename ${files(length)}`
+      apply.textContent = `${does} ${files(length)}`
       apply.disabled = !length
     }
-    const summary = el('p', 'note muted', preview.unchanged ? `${files(preview.unchanged)} named so already.` : '')
+    const summary = el('p', 'note muted', preview.unchanged ? `${files(preview.unchanged)} as proposed already.` : '')
     list.show(preview, why)
     label()
     this.retire = () => {
@@ -426,16 +451,19 @@ export class AgentPanel {
     this.add(el('div', 'agent-names', list.element, summary, apply))
   }
 
-  private async apply(id: number, list: ChangeList, apply: HTMLElement, summary: HTMLElement): Promise<void> {
+  private async apply(id: number, list: ChangeList, summary: HTMLElement): Promise<void> {
     const keys = list.ticked()
     // A plan is applied once.
     this.retire()
+    // Tags are written into the files, which may take a while on a share.
+    const stop = button('', ['Stop'], () => void attempt(this.error, () => invoke('place_stop')))
+    summary.after(stop)
     await this.rename(async () => {
       const outcome = await invoke<Outcome>('agent_apply', { id, keys })
-      summary.textContent = `${files(outcome.done)} renamed.${outcome.notes.length ? ' Not done:' : ''}`
+      summary.textContent = `${files(outcome.done)} changed.${outcome.notes.length ? ' Not done:' : ''}`
       if (outcome.notes.length) summary.after(notes(outcome))
     })
-    apply.remove()
+    stop.remove()
   }
 
   private async undo(): Promise<void> {
@@ -448,8 +476,6 @@ export class AgentPanel {
     })
     this.undoing = false
     this.render()
-    this.progress?.remove()
-    this.progress = null
   }
 
   /** Says what became of the files the user put into catalogs. */
@@ -471,15 +497,18 @@ export class AgentPanel {
     if (outcome.notes.length) this.add(notes(outcome))
   }
 
-  /** Files are moved from the dialog, or back from here. */
+  /** Files are moved from the dialog; from here they are moved back or changed. */
   private showProgress(progress: Progress): void {
     if (!this.places.element.hidden) return this.places.hear(progress)
     this.progress ??= this.add(el('div', 'note muted'))
-    this.progress.textContent = `${progress.name} · ${progress.percent}%`
+    // A change of name or tags has no steps.
+    this.progress.textContent = progress.percent ? `${progress.name} · ${progress.percent}%` : progress.name
   }
 
   private async rename(change: () => Promise<void>): Promise<void> {
     await attempt(this.error, change)
+    this.progress?.remove()
+    this.progress = null
     this.onRenamed()
     await this.place().catch(console.error)
   }

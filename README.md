@@ -12,7 +12,7 @@ An app for work on the media files on your computer: video, audio and subtitles,
 - Tag editing, and renaming by templates for films, episodes and audio, with a preview.
 - Open with any app registered for the file, custom actions.
 - Copy to another folder and delete, done by Windows as in Explorer.
-- An agent over [Pi Coding Agent](https://pi.dev) that proposes names for videos; nothing changes until you confirm.
+- An agent over [Pi Coding Agent](https://pi.dev) that proposes names for videos, names and tags for music, and places in your catalogs; nothing changes until you confirm.
 - A command line: open a file, or print the library (`--print-library --json`).
 
 The app was MediaHub before; its settings are taken over at the first start. What is planned is in [docs/roadmap.md](docs/roadmap.md), the whole product in [docs/spec.md](docs/spec.md).

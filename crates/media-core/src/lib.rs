@@ -20,4 +20,5 @@ pub mod scanner;
 pub mod settings;
 pub mod split;
 pub mod store;
+pub mod tags;
 pub mod tools;

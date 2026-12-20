@@ -9,11 +9,12 @@ pub enum Kind {
     Tvmaze,
     Tmdb,
     Omdb,
+    MusicBrainz,
 }
 
 impl Kind {
     pub fn needs_key(self) -> bool {
-        self != Kind::Tvmaze
+        matches!(self, Kind::Tmdb | Kind::Omdb)
     }
 
     pub fn usual_url(self) -> &'static str {
@@ -21,6 +22,16 @@ impl Kind {
             Kind::Tvmaze => "https://api.tvmaze.com",
             Kind::Tmdb => "https://api.themoviedb.org/3",
             Kind::Omdb => "https://www.omdbapi.com",
+            Kind::MusicBrainz => "https://musicbrainz.org/ws/2",
+        }
+    }
+
+    /// What can be looked up there.
+    pub fn holds(self) -> &'static str {
+        match self {
+            Kind::Tvmaze => "series",
+            Kind::Tmdb | Kind::Omdb => "films and series",
+            Kind::MusicBrainz => "music",
         }
     }
 }
@@ -36,5 +47,5 @@ pub struct Database {
 /// The databases until the user changes the list.
 pub fn usual() -> Vec<Database> {
     let database = |name: &str, kind: Kind| Database { name: name.into(), kind, url: kind.usual_url().into() };
-    vec![database("TVmaze", Kind::Tvmaze), database("TMDb", Kind::Tmdb), database("OMDb", Kind::Omdb)]
+    vec![database("TVmaze", Kind::Tvmaze), database("TMDb", Kind::Tmdb), database("OMDb", Kind::Omdb), database("MusicBrainz", Kind::MusicBrainz)]
 }
