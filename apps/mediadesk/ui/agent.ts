@@ -186,7 +186,7 @@ export class AgentPanel {
     void this.open().then(() => {
       if (!this.ready) return
       if (entries.length > MOST_FILES) {
-        this.error.textContent = `${what} has ${files(entries.length)}: the most at once is ${MOST_FILES}. Choose a folder inside it.`
+        this.error.textContent = `${what} has ${files(entries.length)}: the most at once is ${MOST_FILES}. Choose fewer.`
         this.error.hidden = false
         return
       }
