@@ -240,7 +240,7 @@ input[type="radio"] {
 }
 
 .side-tabs {
-  flex: none;
+  flex: 0 1 auto;
   display: flex;
   gap: 4px;
   /* They begin where the panel does; the button that hides it follows. */
@@ -482,7 +482,6 @@ input[type="radio"] {
 /* The file list. */
 
 .library-view {
-  position: relative;
   display: flex;
   height: 100%;
 }

@@ -29,6 +29,10 @@ describe('widths', () => {
     expect(now(800, null, 360)).toEqual([0, 360, false])
   })
 
+  it('covers neither the left panel nor all of the content while there is room', () => {
+    expect(now(700, 240, 640)).toEqual([240, 400, true])
+  })
+
   it('keeps the right panel inside the narrowest window', () => {
     expect(now(260, null, 360)).toEqual([0, 260, true])
   })

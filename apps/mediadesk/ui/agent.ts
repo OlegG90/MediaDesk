@@ -103,6 +103,8 @@ export class AgentPanel {
   private used = ''
   /** Pi is being started. */
   private opening = false
+  /** Pi has ended by itself; the log says so, and offers to start again. */
+  private ended = false
   /** Pi runs and can be asked. */
   private ready = false
   private busy = false
@@ -179,9 +181,11 @@ export class AgentPanel {
     this.render()
   }
 
-  /** The panel came in sight: Pi starts with it, unless a chat that has ended is still there to read. */
+  /** The panel came in sight: Pi starts with it, unless the log still has to say why it ended. */
   shown(): void {
-    if (!this.opening && !this.log.childElementCount) void this.open()
+    // What was added out of sight didn't scroll.
+    this.follow()
+    if (!this.opening && !this.ended) void this.open()
   }
 
   /** Opens the panel for these files; `what` says which they are. With `put` the agent looks for their places in the catalogs. */
@@ -244,15 +248,16 @@ export class AgentPanel {
     if (this.hasFiles) this.text.focus()
   }
 
-  /** Starts Pi if that was tried before without success, such as when it wasn't found. */
+  /** Starts Pi if the panel is in sight without it, such as when it wasn't found; one out of sight does so when shown. */
   retry(): void {
-    if (this.turn) void this.open()
+    if (this.element.checkVisibility()) void this.open()
   }
 
   private async open(): Promise<void> {
     if (this.ready) return
     const turn = ++this.turn
     this.opening = true
+    this.ended = false
     this.empty()
     await attempt(this.error, async () => {
       await this.load()
@@ -426,6 +431,7 @@ export class AgentPanel {
         break
       case 'ended':
         this.end()
+        this.ended = true
         this.add(el('div', 'agent-message error', ['Pi has ended.', news.error].filter(Boolean).join('\n')))
         this.add(button('', ['Start again'], () => void this.open()))
         this.render()

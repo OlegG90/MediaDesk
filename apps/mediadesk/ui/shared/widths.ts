@@ -9,6 +9,8 @@ export const LEFT: Range = { min: 160, max: 400, usual: 240 }
 export const RIGHT: Range = { min: 280, max: 640, usual: 360 }
 /** Room the content keeps between the panels. */
 const CONTENT = 420
+/** What stays in sight of it under a right panel that covers it, where possible. */
+const STRIP = 60
 
 interface Widths {
   left: number
@@ -30,7 +32,7 @@ export function widths(all: number, wanted: { left: number | null; right: number
   // The right one gives way first, down to its narrowest.
   const leftMost = between(LEFT.min, room - (right === null || over ? 0 : RIGHT.min), LEFT.max)
   const leftNow = left === null ? 0 : between(LEFT.min, left, leftMost)
-  const rightMost = between(Math.min(RIGHT.min, all), over ? all : room - leftNow, RIGHT.max)
+  const rightMost = between(Math.min(RIGHT.min, all), over ? all - leftNow - STRIP : room - leftNow, RIGHT.max)
   const rightNow = right === null ? 0 : between(Math.min(RIGHT.min, all), right, rightMost)
   return { left: leftNow, leftMost, right: rightNow, rightMost, over }
 }

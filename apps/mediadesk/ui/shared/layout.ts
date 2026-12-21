@@ -17,17 +17,15 @@ const STEP = 10
 /** One of the panels beside the content, as chosen; kept on this PC. */
 class Side {
   private readonly name: string
-  private readonly widthKey: string
   readonly range: Range
   open: boolean
   width: number
 
-  constructor(name: string, widthKey: string, range: Range) {
+  constructor(name: string, range: Range) {
     this.name = name
-    this.widthKey = widthKey
     this.range = range
     this.open = kept(`${name}-open`, true, (value) => typeof value === 'boolean')
-    this.width = kept(widthKey, range.usual, (value) => typeof value === 'number')
+    this.width = kept(`${name}-width`, range.usual, (value) => typeof value === 'number')
   }
 
   /** The width asked for, `null` while the panel is closed. */
@@ -41,7 +39,7 @@ class Side {
   }
 
   keepWidth(): void {
-    keep(this.widthKey, this.width)
+    keep(`${this.name}-width`, this.width)
   }
 }
 
@@ -51,8 +49,8 @@ class Side {
  */
 export class Layout {
   private readonly layout: HTMLElement
-  private readonly left = new Side('pane', 'pane-width', LEFT)
-  private readonly right = new Side('side', 'side-width', RIGHT)
+  private readonly left = new Side('pane', LEFT)
+  private readonly right = new Side('side', RIGHT)
   private readonly nav: HTMLElement
   private readonly side = el('aside', 'side')
   private readonly views: SideView[]
@@ -130,10 +128,10 @@ export class Layout {
   }
 
   private edge(side: Side, at: 'left' | 'right', label: string): Edge {
-    return new Edge(at, label, side.range, (width, done) => {
+    return new Edge(at, label, side.range, (width) => {
       side.width = width
       this.fit()
-      if (done) side.keepWidth()
+      side.keepWidth()
     })
   }
 
@@ -177,9 +175,14 @@ class Edge {
   private width = 0
   private most = 0
 
-  /** `choose` hears the width asked for, and whether the user is done with it. */
-  constructor(at: 'left' | 'right', label: string, { min, usual }: Range, choose: (width: number, done: boolean) => void) {
+  /** `choose` hears the width asked for. */
+  constructor(at: 'left' | 'right', label: string, { min, usual }: Range, choose: (width: number) => void) {
     const { element } = this
+    // The width wanted may be more than there is room for now: it stays until the panel really gets another.
+    const ask = (to: number): void => {
+      const width = Math.round(Math.max(min, Math.min(to, this.most)))
+      if (width !== this.width) choose(width)
+    }
     element.classList.add(`at-${at}`)
     element.tabIndex = 0
     element.title = "Drag to change the panel's width; double-click for the usual one"
@@ -194,26 +197,22 @@ class Edge {
       element.setPointerCapture(event.pointerId)
       const from = event.clientX
       const { width } = this
-      const move = (to: PointerEvent): void => choose(width + (at === 'left' ? to.clientX - from : from - to.clientX), false)
+      const move = (to: PointerEvent): void => ask(width + (at === 'left' ? to.clientX - from : from - to.clientX))
       element.addEventListener('pointermove', move)
       // Released, cancelled or taken away: the capture is lost in every case.
       element.addEventListener(
         'lostpointercapture',
-        () => {
-          element.removeEventListener('pointermove', move)
-          // A mere click changes nothing: the width wanted may be more than there is room for now.
-          if (this.width !== width) choose(this.width, true)
-        },
+        () => element.removeEventListener('pointermove', move),
         { once: true },
       )
     })
-    element.addEventListener('dblclick', () => choose(usual, true))
+    element.addEventListener('dblclick', () => choose(usual))
     element.addEventListener('keydown', (event) => {
       const step = at === 'left' ? STEP : -STEP
       const to: Record<string, number> = { ArrowLeft: this.width - step, ArrowRight: this.width + step, Home: min, End: this.most }
       if (!(event.key in to)) return
       event.preventDefault()
-      choose(Math.min(this.most, Math.max(min, to[event.key])), true)
+      ask(to[event.key])
     })
   }
 

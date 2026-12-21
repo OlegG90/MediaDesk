@@ -63,7 +63,7 @@ pi --mode rpc --no-session --no-approve --no-extensions -e <Media Desk's extensi
 - **Chat:** `prompt` sends a message, the event stream shows the answer as it is written, `abort` is the Stop button.
 - **Tools:** `--no-extensions` turns off the user's own Pi extensions; `-e` still loads Media Desk's, and `--tools 'mediadesk_*'` declares only its tools. Built-in `read`, `bash`, `edit` and `write` are not declared.
 - **The working folder is `C:\`.** Pi tells the model which folder it runs in, so it must not be one with the user's name.
-- Pi is looked for at the path chosen in System > Programs, on `PATH`, then in `~/.pi/agent/bin`. No console window. Closing the window ends Pi and what it started; a Windows job object sees to it even if Media Desk crashes.
+- Pi is looked for at the path chosen in System > Programs, on `PATH`, then in `~/.pi/agent/bin`. No console window. Closing the window, unless that only hides it in the tray, ends Pi and what it started; a Windows job object sees to it even if Media Desk crashes.
 
 ### Media Desk's tools
 
