@@ -30,6 +30,8 @@ export class TagsView {
   /** Runs when the editing ends. */
   onClosed = (): unknown => undefined
   private form: HTMLFormElement | null = null
+  private isChanged = (): boolean => false
+  private readonly reminder = el('p', 'note warn', 'Save or cancel these changes first.')
   private readonly entry: Entry
   private readonly tags: Tags
   private readonly options: TagsOptions
@@ -43,6 +45,17 @@ export class TagsView {
 
   get editing(): boolean {
     return !!this.form
+  }
+
+  /** Something was typed that isn't in the file. */
+  get unsaved(): boolean {
+    return this.editing && this.isChanged()
+  }
+
+  /** Says, or no longer says, that something else waits for the editing to end. */
+  remind(waits: boolean): void {
+    this.reminder.hidden = !waits
+    if (waits) this.reminder.scrollIntoView({ block: 'nearest' })
   }
 
   /** Shows the facts again after the fields. */
@@ -74,6 +87,8 @@ export class TagsView {
       return { key, field, before: field.value }
     })
     const changed = () => fields.filter(({ field, before }) => field.value.trim() !== before.trim())
+    this.isChanged = () => changed().length > 0
+    this.reminder.hidden = true
     const error = el('p', 'error')
     error.hidden = true
     const save = el('button', 'primary', 'Save to the file')
@@ -83,12 +98,13 @@ export class TagsView {
       'tag-form',
       ...fields.map(({ key, field }) => el('label', '', el('span', 'note muted', LABELS[key]), field)),
       error,
+      this.reminder,
       el('div', 'tag-buttons', save, cancel),
     )
     form.autocomplete = 'off'
     form.addEventListener('submit', (event) => {
       event.preventDefault()
-      if (!changed().length) return this.close()
+      if (!this.isChanged()) return this.close()
       // An empty one is taken out of the file; a track has the number 0 then.
       const edit = Object.fromEntries(
         changed().map(({ key, field }) => [key, key === 'track' ? Number(field.value) : field.value.trim()]),
@@ -108,7 +124,7 @@ export class TagsView {
     form.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return
       event.stopPropagation()
-      if (!changed().length) this.close()
+      if (!this.isChanged()) this.close()
     })
     this.form = form
     this.element.replaceChildren(el('h3', '', 'Tags'), form)

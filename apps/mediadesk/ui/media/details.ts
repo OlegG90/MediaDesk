@@ -52,8 +52,8 @@ export class DetailsPane {
   private details: Details | null = null
   private error = ''
   private tools: FlyoutEntry[] = []
-  /** The file as it is now, kept until the tags being edited are done with. */
-  private later: Item | null = null
+  /** What is shown once the tags being edited are done with: a file, or none; undefined while nothing waits. */
+  private later: Item | null | undefined
   /** The file whose tags are to be edited once it was read. */
   private toEdit: string | null = null
   /** Stays the same: its menu gives the focus back to it. */
@@ -72,12 +72,9 @@ export class DetailsPane {
 
   async show(item: Item): Promise<void> {
     const again = this.key === item.entry.key
-    if (again && this.editing) {
-      this.later = item
-      return
-    }
+    if (again ? this.editing : this.unsaved) return this.wait(item)
     this.item = item
-    this.later = null
+    this.later = undefined
     // What is known of the file stays until it is read again.
     if (!again || isOffline(item.source)) this.details = null
     if (!again) {
@@ -100,12 +97,12 @@ export class DetailsPane {
     // Cleared, or shown for another file, in the meantime.
     if (this.item?.entry !== item.entry) return
     if (this.editing) {
-      this.later = item
+      if (this.later === undefined) this.wait(item)
       return
     }
     this.details = details
     this.error = error
-    if (details?.tags) details.tags.onClosed = () => this.later && void this.show(this.later)
+    if (details?.tags) details.tags.onClosed = () => this.goOn()
     this.render()
     if (this.toEdit) details?.tags?.edit()
     this.toEdit = null
@@ -115,9 +112,32 @@ export class DetailsPane {
     return !!this.details?.tags?.editing
   }
 
+  private get unsaved(): boolean {
+    return !!this.details?.tags?.unsaved
+  }
+
+  /** Leaves the tags being edited where they are; the file, or none, is shown after them. */
+  private wait(item: Item | null): void {
+    this.later = item
+    this.toEdit = null
+    this.details?.tags?.remind(item?.entry.key !== this.key)
+  }
+
+  /** The tags are done with: shows what waited for that. */
+  private goOn(): void {
+    const { later, toEdit } = this
+    if (later === null) return this.drop()
+    if (!later) return
+    void this.show(later)
+    this.toEdit = toEdit
+  }
+
   /** Opens the tags for editing, now or once the file was read. */
   editTags({ key }: Entry): void {
-    if (this.key !== key) return
+    if (this.key !== key) {
+      if (this.later?.entry.key === key) this.toEdit = key
+      return
+    }
     if (this.details?.tags) this.details.tags.edit()
     else if (!this.error) this.toEdit = key
   }
@@ -135,15 +155,21 @@ export class DetailsPane {
     const before = this.item
     if (!before) return
     const now = items.find(({ entry }) => entry.key === before.entry.key)
+    const { later } = this
+    if (later) this.later = items.find(({ entry }) => entry.key === later.entry.key) ?? null
     if (!now) {
-      this.clear()
+      // Its tags can't be saved any more.
+      this.details = null
+      if (this.later) void this.show(this.later)
+      else this.drop()
       return
     }
     const same =
       now.entry.size === before.entry.size &&
       now.entry.mtime === before.entry.mtime &&
       isOffline(now.source) === isOffline(before.source)
-    if (!same) {
+    // What waits was brought up to date above.
+    if (!same && this.later === undefined) {
       void this.show(now)
       if (!this.editing) return
     }
@@ -152,10 +178,16 @@ export class DetailsPane {
     if (looks(now) !== looks(before)) this.render()
   }
 
-  /** Shows no file. */
+  /** Shows no file, once the tags being edited are done with. */
   clear(): void {
+    if (this.unsaved) this.wait(null)
+    else this.drop()
+  }
+
+  private drop(): void {
     if (!this.item) return
-    this.item = null
+    this.item = this.details = null
+    this.later = undefined
     this.render()
     this.options.onClear()
   }
