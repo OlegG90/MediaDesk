@@ -1,32 +1,10 @@
-.work {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-}
-
-.work.agent-below {
-  flex-direction: column;
-}
-
-.work > .content {
-  min-height: 0;
-}
-
 .agent {
-  flex: none;
-  width: min(380px, 50%);
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--stroke);
-  border-width: 1px 0 0 1px;
-  background: var(--layer);
-}
-
-.agent-below .agent {
-  width: auto;
-  height: 45%;
+  padding: 12px 16px;
 }
 
 .agent-head {
@@ -36,19 +14,9 @@
   gap: 4px;
 }
 
-.agent-head h2 {
-  flex: 1;
-}
-
 .agent-head .model {
-  order: 1;
-  flex: 1 0 100%;
+  flex: 1 1 140px;
   min-width: 0;
-}
-
-.agent-below .agent-head .model {
-  order: 0;
-  flex: 0 1 260px;
 }
 
 .agent-notice {

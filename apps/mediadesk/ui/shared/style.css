@@ -228,7 +228,51 @@ input[type="radio"] {
   line-height: 16px;
 }
 
-/* The navigation pane and the content beside it. */
+/* The bar over the panels: it turns them on and off, and has the tabs of the right one. */
+
+.bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 8px;
+}
+
+.side-tabs {
+  flex: 0 1 auto;
+  display: flex;
+  gap: 4px;
+  /* They begin where the panel does; the button that hides it follows. */
+  width: calc(var(--side-width) - 44px);
+}
+
+.side-tab {
+  position: relative;
+  padding: 0 8px;
+}
+
+.side-tab:not([aria-selected="true"]) span {
+  display: none;
+}
+
+.side-tab[aria-selected="true"] {
+  padding: 0 10px;
+  font-weight: 600;
+}
+
+.side-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  right: 10px;
+  bottom: 0;
+  left: 10px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* The navigation pane, the content, and the right panel beside it. */
 
 .layout {
   display: flex;
@@ -299,10 +343,18 @@ input[type="radio"] {
   z-index: 1;
   top: 0;
   bottom: 0;
-  left: calc(var(--pane-width) - 3px);
   width: 6px;
   cursor: col-resize;
   touch-action: none;
+}
+
+.pane-edge.at-left {
+  left: calc(var(--pane-width) - 3px);
+}
+
+.pane-edge.at-right {
+  z-index: 3;
+  right: calc(var(--side-width) - 3px);
 }
 
 .pane-edge:hover,
@@ -382,6 +434,27 @@ input[type="radio"] {
   flex-direction: column;
 }
 
+.side {
+  flex: none;
+  width: var(--side-width);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--stroke);
+  border-width: 1px 0 0 1px;
+  background: var(--layer);
+  overflow: hidden;
+}
+
+/* No room for both: the panel covers a part of the content. */
+.side-over .side {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  box-shadow: var(--shadow);
+}
+
 .content > * {
   flex: 1;
   min-height: 0;
@@ -409,7 +482,6 @@ input[type="radio"] {
 /* The file list. */
 
 .library-view {
-  position: relative;
   display: flex;
   height: 100%;
 }
@@ -763,17 +835,15 @@ input[type="radio"] {
   text-align: center;
 }
 
-/* The details beside the list. */
+/* The details in the right panel. */
 
 .details {
-  flex: none;
-  width: 360px;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 24px 20px;
-  border-left: 1px solid var(--stroke);
-  background: var(--layer);
+  padding: 20px;
   overflow: auto;
 }
 
@@ -781,14 +851,7 @@ input[type="radio"] {
   flex: none;
 }
 
-.details-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
 .details-head h2 {
-  padding-top: 5px;
   font-size: 16px;
   line-height: 22px;
   overflow-wrap: anywhere;
@@ -895,18 +958,6 @@ input[type="radio"] {
 
 .places li > div {
   min-width: 0;
-}
-
-/* No room for both: the details cover the list. */
-@media (max-width: 860px) {
-  .details {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    max-width: 100%;
-    box-shadow: var(--shadow);
-  }
 }
 
 /* Settings. */

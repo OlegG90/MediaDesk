@@ -104,7 +104,7 @@ export class TagsView {
         if (!error.hidden && !form.isConnected) this.options.onFailed(`${this.entry.name}: ${error.textContent}`)
       })
     })
-    // Escape would close the whole pane, with what was typed.
+    // Escape leaves the form, but not with what was typed; the list mustn't hear it.
     form.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return
       event.stopPropagation()

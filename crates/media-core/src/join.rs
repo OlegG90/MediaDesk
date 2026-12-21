@@ -117,7 +117,6 @@ fn add_music(settings: &mut Settings, cache: &mut Cache, music: Settings, music_
 mod tests {
     use super::*;
     use crate::desk::Desk;
-    use crate::settings::Dock;
 
     /// The old apps' files in a folder, and where the new one goes.
     fn files(dir: &Path) -> (Old, PathBuf) {
@@ -168,7 +167,7 @@ mod tests {
         assert_eq!(actions, [("action-1", "Tag"), ("action-2", "Gain")]);
         assert_eq!((settings.last_apps["mkv"].as_str(), settings.last_apps["mp3"].as_str()), ("VLC", "foobar2000"));
         assert_eq!((settings.programs["ffprobe"].as_str(), settings.programs["pi"].as_str()), ("C:/ffprobe.exe", "C:/pi.exe"));
-        assert!(settings.agent_accepted && settings.agent_dock == Dock::Bottom);
+        assert!(settings.agent_accepted);
         // The folder out of reach still shows its files, as audio, with what was read of them.
         let entries = desk.library.entries();
         let track = entries.iter().find(|e| e.key == "source-3:x/b.mp3").unwrap();
@@ -176,7 +175,7 @@ mod tests {
         assert!(entries.iter().any(|e| e.key == "source-1:a.mkv"));
 
         let all: Value = serde_json::from_slice(&std::fs::read(&new).unwrap()).unwrap();
-        assert_eq!((&all["tray"], &all["agentDock"], &all["agentAccepted"]), (&true.into(), &"bottom".into(), &true.into()));
+        assert_eq!((&all["tray"], &all["agentAccepted"]), (&true.into(), &true.into()));
         assert_eq!(std::fs::read_to_string(store::undo_file(&new)).unwrap(), "[[]]");
         assert_eq!(std::fs::read_to_string(&old.video).unwrap(), VIDEO);
         assert_eq!(std::fs::read_to_string(&old.music).unwrap(), MUSIC);
@@ -200,7 +199,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (old, new) = files(dir.path());
         std::fs::write(&old.video, VIDEO).unwrap();
-        std::fs::write(&old.app, r#"{"agentDock": "left"}"#).unwrap();
+        std::fs::write(&old.app, r#"{"agentAccepted": "maybe"}"#).unwrap();
 
         assert!(join(&old, &new).unwrap_err().contains("mediahub.json"));
         assert!(!new.exists());

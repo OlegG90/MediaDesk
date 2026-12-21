@@ -25,6 +25,9 @@ const PATHS = {
   right: 'm9 18 6-6-6-6',
   check: 'M20 6 9 17l-5-5',
   select: 'm3 6 2 2 4-4M3 17l2 2 4-4M13 6h8M13 12h8M13 18h8',
+  info: 'M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18zM12 11v5M12 8v.01',
+  panelLeft: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16',
+  panelRight: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM15 4v16',
   close: 'M6 6l12 12M18 6L6 18',
   warning: 'M12 4l9 16H3zM12 10v4M12 17v.01',
 }

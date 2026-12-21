@@ -8,11 +8,9 @@ import type { Entry, Outcome, Preview } from './shared/types'
 
 const TEMPLATE = `
   <header class="agent-head">
-    <h2>Agent</h2>
     <select class="model" aria-label="Model" hidden></select>
     <button type="button" class="new quiet">New chat</button>
     <button type="button" class="undo quiet">Undo last</button>
-    <button type="button" class="close quiet">Close</button>
   </header>
   <p class="error" hidden></p>
   <div class="agent-notice" hidden>
@@ -56,7 +54,6 @@ interface Opened {
 }
 
 interface Settings {
-  dock: 'right' | 'bottom'
   accepted: boolean
   acceptedCatalogs: boolean
   acceptedTags: boolean
@@ -79,9 +76,16 @@ const DOES: Record<string, string> = {
   mediadesk_place: 'Proposes places',
 }
 
+interface PanelOptions {
+  /** Brings the panel in sight. */
+  reveal: () => void
+  /** Runs when files may have other names. */
+  onRenamed: () => void
+}
+
 /** The agent's panel: a chat with Pi about the files chosen in Media, and the names and places it proposes. */
 export class AgentPanel {
-  readonly element = el('aside', 'agent')
+  readonly element = el('section', 'agent')
   private readonly error: HTMLElement
   private readonly notice: HTMLElement
   private readonly log: HTMLElement
@@ -89,14 +93,18 @@ export class AgentPanel {
   private readonly about: HTMLElement
   private readonly text: HTMLTextAreaElement
   private readonly model: HTMLSelectElement
-  private readonly onRenamed: () => void
+  private readonly options: PanelOptions
   /** The files chosen since the last message; `null` when they are the same. */
   private chosen: string[] | null = null
   private hasFiles = false
-  /** Counts the openings and closings, so that a late answer to an earlier one is dropped. */
+  /** Counts the starts and ends of Pi, so that a late answer to an earlier one is dropped. */
   private turn = 0
   /** The model Pi uses, as the picker's value. */
   private used = ''
+  /** Pi is being started. */
+  private opening = false
+  /** Pi has ended by itself; the log says so, and offers to start again. */
+  private ended = false
   /** Pi runs and can be asked. */
   private ready = false
   private busy = false
@@ -124,13 +132,11 @@ export class AgentPanel {
   /** Lets go of the names shown: others took their place. */
   private retire: () => void = () => {}
 
-  /** `onRenamed` runs when files may have other names. */
-  constructor(onRenamed: () => void) {
-    this.onRenamed = onRenamed
-    this.element.hidden = true
-    this.element.setAttribute('aria-label', 'Agent')
+  constructor(options: PanelOptions) {
+    this.options = options
     this.element.innerHTML = TEMPLATE
-    this.element.append(this.places.element)
+    // Places may be proposed while the panel is out of sight.
+    document.body.append(this.places.element)
     this.error = find(this.element, '.error')
     this.notice = find(this.element, '.agent-notice')
     this.log = find(this.element, '.agent-log')
@@ -138,7 +144,6 @@ export class AgentPanel {
     this.about = find(this.element, '.about')
     this.text = find<HTMLTextAreaElement>(this.element, 'textarea')
     this.model = find<HTMLSelectElement>(this.element, '.model')
-    this.onClick('.close', () => this.close())
     this.onClick('.new', () => this.startAnew())
     this.onClick('.undo', () => (this.undoing ? attempt(this.error, () => invoke('place_stop')) : this.undo()))
     this.onClick('.accept', () => this.accept())
@@ -166,10 +171,9 @@ export class AgentPanel {
     this.chosen = null
   }
 
-  /** Puts the panel where the settings say. */
-  async place(): Promise<void> {
-    const { dock, accepted, acceptedCatalogs, acceptedTags, undo } = await invoke<Settings>('agent_settings')
-    this.element.parentElement?.classList.toggle('agent-below', dock === 'bottom')
+  /** Reads what the user has agreed to, and what can be undone. */
+  private async load(): Promise<void> {
+    const { accepted, acceptedCatalogs, acceptedTags, undo } = await invoke<Settings>('agent_settings')
     this.accepted = accepted
     this.acceptedCatalogs = acceptedCatalogs
     this.acceptedTags = acceptedTags
@@ -177,13 +181,18 @@ export class AgentPanel {
     this.render()
   }
 
-  toggle(): void {
-    void (this.element.hidden ? this.open() : this.close())
+  /** The panel came in sight: Pi starts with it, unless the log still has to say why it ended. */
+  shown(): void {
+    // What was added out of sight didn't scroll.
+    this.follow()
+    if (!this.opening && !this.ended) void this.open()
   }
 
   /** Opens the panel for these files; `what` says which they are. With `put` the agent looks for their places in the catalogs. */
   ask(what: string, entries: Entry[], put = false): void {
-    void this.open().then(() => {
+    const opened = this.open()
+    this.options.reveal()
+    void opened.then(() => {
       if (!this.ready) return
       if (entries.length > MOST_FILES) {
         this.error.textContent = `${what} has ${files(entries.length)}: the most at once is ${MOST_FILES}. Choose fewer.`
@@ -239,18 +248,19 @@ export class AgentPanel {
     if (this.hasFiles) this.text.focus()
   }
 
-  /** Starts Pi if the panel is open without it, such as when it wasn't found. */
+  /** Starts Pi if the panel is in sight without it, such as when it wasn't found; one out of sight does so when shown. */
   retry(): void {
-    if (!this.element.hidden) void this.open()
+    if (this.element.checkVisibility()) void this.open()
   }
 
   private async open(): Promise<void> {
-    this.element.hidden = false
     if (this.ready) return
     const turn = ++this.turn
+    this.opening = true
+    this.ended = false
     this.empty()
     await attempt(this.error, async () => {
-      await this.place()
+      await this.load()
       if (turn !== this.turn) return
       const { installed, models, model } = await invoke<Opened>('agent_open')
       if (turn !== this.turn) return
@@ -258,20 +268,14 @@ export class AgentPanel {
       this.showModels(models, model)
       this.ready = true
     })
+    if (turn === this.turn) this.opening = false
     this.render()
-  }
-
-  private async close(): Promise<void> {
-    this.element.hidden = true
-    this.end()
-    await attempt(this.error, () => invoke('agent_close'))
   }
 
   /** Pi is gone, and the chat with it. */
   private end(): void {
     this.turn++
-    this.ready = false
-    this.busy = false
+    this.opening = this.ready = this.busy = false
     this.empty()
   }
 
@@ -304,7 +308,7 @@ export class AgentPanel {
     let done = false
     await attempt(this.error, async () => {
       await invoke('accept_agent', { catalogs: waiting === 'places', tags: waiting === 'tags' })
-      await this.place()
+      await this.load()
       done = true
     })
     if (!done || waiting !== this.waiting) return
@@ -427,6 +431,7 @@ export class AgentPanel {
         break
       case 'ended':
         this.end()
+        this.ended = true
         this.add(el('div', 'agent-message error', ['Pi has ended.', news.error].filter(Boolean).join('\n')))
         this.add(button('', ['Start again'], () => void this.open()))
         this.render()
@@ -505,8 +510,8 @@ export class AgentPanel {
         this.chosen = null
       }
     }
-    this.onRenamed()
-    void this.place().catch(console.error)
+    this.options.onRenamed()
+    void this.load().catch(console.error)
   }
 
   private report(text: string, outcome: Outcome): void {
@@ -526,8 +531,8 @@ export class AgentPanel {
     await attempt(this.error, change)
     this.progress?.remove()
     this.progress = null
-    this.onRenamed()
-    await this.place().catch(console.error)
+    this.options.onRenamed()
+    await this.load().catch(console.error)
   }
 }
 

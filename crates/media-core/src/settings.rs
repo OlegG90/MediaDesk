@@ -29,7 +29,6 @@ pub struct Settings {
     /// How new folders in a library are named; the usual way until it is set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folder_templates: Option<FolderTemplates>,
-    pub agent_dock: Dock,
     /// The user has read that the agent sends names to the model's provider.
     pub agent_accepted: bool,
     /// The user has read that it sends names from the catalogs' libraries too.
@@ -129,15 +128,6 @@ impl Default for FolderTemplates {
 pub struct AgentModel {
     pub provider: String,
     pub id: String,
-}
-
-/// Where the agent's panel is.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Dock {
-    #[default]
-    Right,
-    Bottom,
 }
 
 #[cfg(test)]

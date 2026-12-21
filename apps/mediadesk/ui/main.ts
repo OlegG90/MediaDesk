@@ -14,6 +14,7 @@ import { NameSettings } from './names'
 import { Programs } from './programs'
 import { RunStrip } from './runs'
 import { el, find } from './shared/dom'
+import { Layout } from './shared/layout'
 import { loadModules } from './shared/modules'
 import { NavPane, type NavGroup, type NavItem } from './shared/pane'
 import type { AskedFile, Source } from './shared/types'
@@ -25,7 +26,8 @@ interface Panel extends NavItem {
   leave?: () => void
 }
 
-/** Opens and closes the panel beside the pages. */
+/** The views of the right panel. */
+const DETAILS = 'details'
 const AGENT = 'agent'
 
 const byId = (id: string): HTMLElement => find(document, `#${id}`)
@@ -33,7 +35,7 @@ const byId = (id: string): HTMLElement => find(document, `#${id}`)
 const runs = new RunStrip()
 const watchRuns = (): void => void runs.watch().catch(console.error)
 byId('layout').after(runs.element)
-const agent = new AgentPanel(() => media.rescan())
+const agent = new AgentPanel({ reveal: () => layout.show(AGENT), onRenamed: () => media.rescan() })
 const catalogs = new CatalogsPage()
 /** Each added folder is an item under Media. */
 const mediaGroup: NavGroup = { id: 'media', label: 'Media', icon: 'video', items: [], isPage: true }
@@ -41,6 +43,7 @@ const folderItem = (source: Source): string => `media:${source.id}`
 const media = new MediaPage({
   ask: (what, entries) => agent.ask(what, entries),
   put: (what, entries) => agent.ask(what, entries, true),
+  revealDetails: () => layout.show(DETAILS),
   onToolStarted: watchRuns,
   onPlace: (source) => {
     if (!media.element.hidden) pane.select(source ? folderItem(source) : 'media')
@@ -56,7 +59,6 @@ const media = new MediaPage({
     pane.render()
   },
 })
-byId('work').append(agent.element)
 
 const general = new GeneralSettings()
 const names = new NameSettings()
@@ -69,7 +71,7 @@ const programs = new Programs(
     else media.rescan()
   },
 )
-const agentSettings = new AgentSettings(() => void agent.place().catch(console.error))
+const agentSettings = new AgentSettings()
 const modules = new ModuleSettings()
 byId('content').prepend(programs.notice, media.element)
 
@@ -101,14 +103,13 @@ addPanel(titled({ id: 'agent-settings', label: 'Agent', icon: 'chat' }, agentSet
 addPanel(titled({ id: 'modules', label: 'Modules', icon: 'plug' }, modules.element, () => modules.load()))
 
 const pane = new NavPane(
-  byId('layout'),
-  [
-    mediaGroup,
-    { id: AGENT, label: 'Agent', icon: 'chat' },
-    { id: 'system', label: 'System', icon: 'settings', items: panels },
-  ],
-  (id) => (id === AGENT ? agent.toggle() : show(id)),
+  [mediaGroup, { id: 'system', label: 'System', icon: 'settings', items: panels }],
+  (id) => show(id),
 )
+const layout = new Layout(byId('layout'), pane.element, [
+  { id: DETAILS, label: 'Details', icon: 'info', element: media.details.element },
+  { id: AGENT, label: 'Agent', icon: 'chat', element: agent.element, onShow: () => agent.shown() },
+])
 
 function show(page: string): void {
   pane.select(page)

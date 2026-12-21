@@ -18,13 +18,6 @@ const TEMPLATE = `
     select, with their folders inside the added ones, go to the provider of the chosen model, and the tags of music once
     you agree to that.</p>
   <p class="error" hidden></p>
-  <label class="card setting">
-    <span class="card-text">Place of the panel</span>
-    <select class="dock">
-      <option value="right">Right</option>
-      <option value="bottom">Bottom</option>
-    </select>
-  </label>
   <h2>Databases</h2>
   <p class="muted">Titles, episode names and albums are looked up here. Keys are kept in Windows Credential Manager; the model doesn't see them.</p>
   <ul class="sources cards"></ul>
@@ -36,29 +29,20 @@ const TEMPLATE = `
   </form>
 `
 
-/** The agent's part of the app's settings: the place of its panel and the databases it may search. */
+/** The agent's part of the app's settings: the databases it may search. */
 export class AgentSettings {
   readonly element = el('div')
   private readonly error: HTMLElement
-  private readonly dock: HTMLSelectElement
   private readonly list: HTMLElement
 
-  /** `onDock` runs when the panel gets another place. */
-  constructor(onDock: () => void) {
+  constructor() {
     this.element.innerHTML = TEMPLATE
     this.error = find(this.element, '.error')
-    this.dock = find<HTMLSelectElement>(this.element, '.dock')
     this.list = find(this.element, '.sources')
     const name = find<HTMLInputElement>(this.element, '.name')
     const kind = find<HTMLSelectElement>(this.element, '.kind')
     const url = find<HTMLInputElement>(this.element, '.url')
     kind.append(...Object.entries(KINDS).map(([value, label]) => new Option(label, value)))
-    this.dock.addEventListener('change', () => {
-      void this.run(async () => {
-        await invoke('set_agent_dock', { dock: this.dock.value })
-        onDock()
-      })
-    })
     find(this.element, 'form').addEventListener('submit', (event) => {
       event.preventDefault()
       void this.run(async () => {
@@ -77,7 +61,6 @@ export class AgentSettings {
   private run(change: () => Promise<unknown>): Promise<void> {
     return attempt(this.error, async () => {
       await change()
-      this.dock.value = (await invoke<{ dock: string }>('agent_settings')).dock
       this.list.replaceChildren(...(await invoke<Source[]>('lookup_sources')).map((source) => this.row(source)))
     })
   }
