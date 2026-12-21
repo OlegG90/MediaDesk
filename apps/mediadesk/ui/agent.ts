@@ -285,8 +285,16 @@ export class AgentPanel {
   }
 
   private startAnew(): Promise<void> {
+    // Until the new chat has the model shown, nothing is sent.
+    this.switching = true
+    this.render()
     return attempt(this.error, async () => {
-      await invoke('agent_new')
+      try {
+        await invoke('agent_new')
+      } finally {
+        this.switching = false
+        this.render()
+      }
       this.empty()
     })
   }
