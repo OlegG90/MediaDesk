@@ -65,7 +65,7 @@ For new files `ffmpeg` is used and not `mkvmerge`, because it handles MP4 as wel
 
 ## Modules
 
-Each tool is a module of layer 1 in [spec.md](spec.md); the settings keep those that are off. One that is off in System > Modules is not in the menus, and its commands refuse with `"<Label> is turned off in System > Modules"`. One that is on but lacks its program stays in the menu, dimmed, with the reason.
+Each tool is a module of layer 1 in [spec.md](spec.md), beside Edit tags and the services of catalogs; the settings keep those that are off. One that is off in System > Modules is not in the menus, and its commands refuse with `"<Label> is turned off in System > Modules"`. One that is on but lacks its program stays in the menu, dimmed, with the reason.
 
 **Built in, not loaded.** A tool is compiled into the app. Plugins loaded from files would need a stable interface and trust in foreign code that runs with the user's rights, for tools nobody has written yet. Custom actions already cover "run my own program on this file": they stay as they are and are listed in the same menu after the tools.
 

@@ -74,8 +74,8 @@ A small Pi extension that ships with Media Desk. Its tools don't do the work: ea
 | `mediadesk_selection` | The selected files: an `id` per file and its path relative to the added folder, its size, and the tags and length of music once the notice about tags or the one about catalogs is accepted; and the databases that can be searched, with what each is for |
 | `mediadesk_lookup` | A search in one of the sources from the settings: `{source, query, artist?, year?, kind?, season?, language?}` → up to five candidates, and the episodes of the season; `{source, id}` → the plot and the cast of one, or the tracks of an album |
 | `mediadesk_propose` | Hands Media Desk a plan (below). Media Desk checks it and opens the preview; the tool's answer says what passed |
-| `mediadesk_catalogs` | The libraries of the connected catalogs: a number, the name, the kind, what each is the main library for, and a few of its files as they are laid out; the templates for new folders |
-| `mediadesk_find` | `{query, kind?}` → folders and files in the libraries whose names have all the words, and what Jellyfin knows by that title; `{library, folder}` → what is in one folder |
+| `mediadesk_catalogs` | The libraries of the connected catalogs, but those of services turned off in System, under Modules: a number, the name, the kind, what each is the main library for, and a few of its files as they are laid out; the templates for new folders |
+| `mediadesk_find` | `{query, kind?}` → folders and files in the libraries whose names have all the words, and what a service that knows titles, such as Jellyfin, has by that one; `{library, folder}` → what is in one folder |
 | `mediadesk_place` | Hands over places in the libraries (see Places in catalogs) |
 
 Media Desk makes the HTTP requests itself. The sources' API keys are in Windows Credential Manager; neither the extension nor the model sees them. A source is `{name, kind, url}`, its key is kept under its name, and the list can be changed in the settings. The kinds are TVmaze (series, no key), TMDb, OMDb and MusicBrainz (music, no key) *(planned: TVDB)*. MusicBrainz wants at most one request a second: they wait for each other, and one it was too busy for is sent again up to three times.
@@ -100,7 +100,7 @@ The plan is untrusted input. The app, not the prompt, guarantees that:
 - an id that wasn't in the selection, or comes twice, fails the plan; a file the plan leaves out counts as skipped;
 - a name is a plain Windows file name: no separators or forbidden characters, no reserved name (`CON`, `NUL`), no dot or space at the end, the same extension;
 - a target that is taken, or proposed twice, is shown as a conflict and can't be ticked;
-- tags are for files whose tags the app can write, one line each and at most 500 characters; until the user has accepted the notice about tags, a plan with tags fails;
+- tags are for files whose tags the app can write, one line each and at most 500 characters; until the user has accepted the notice about tags, or while Edit tags is off in System, under Modules, a plan with tags fails;
 - nothing in the plan deletes.
 
 ### Preview, apply, undo

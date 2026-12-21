@@ -10,6 +10,7 @@ mod pipe;
 mod places;
 
 use crate::catalogs::shelves::{self, Shelf};
+use crate::media::check_edit_tags;
 use crate::{CmdResult, LABEL};
 use files::{Fitting, Proposal, Selection};
 use lookup::Ask;
@@ -37,7 +38,7 @@ use tauri::{AppHandle, Emitter, Manager};
 const EXTENSION: &str = include_str!("mediadesk.js");
 const PROMPT: &str = include_str!("prompt.md");
 /// What the agent hears about tags until the user has read the notice.
-const NO_TAGS: &str = "The tags of the music aren't for you until the user allows it, with the button \"Propose names and tags\" below the chat. You may propose names.";
+const NO_TAGS: &str = "The tags of the music aren't for you until the user allows it, with the button \"Propose…\" below the chat. You may propose names.";
 
 pub(crate) struct Agent {
     running: tokio::sync::Mutex<Option<Running>>,
@@ -241,16 +242,23 @@ impl Agent {
         }
     }
 
-    /// Checks a plan of places and shows it to the user. The answer is for the agent.
-    async fn place(&self, app: &AppHandle, proposal: places::Proposal) -> CmdResult<String> {
-        let desk = app.state::<Desk>();
-        self.catch_up(&desk).await?;
-        self.is_still()?;
+    /// The libraries as the agent was told of them, unless they have changed or
+    /// a service was turned off since.
+    fn shelves(&self, desk: &Desk) -> CmdResult<Vec<Shelf>> {
         let shelves = self.shelves.lock().unwrap().clone();
         let now = desk.store.read(shelves::shelves);
         if !shelves.iter().all(|shelf| now.iter().any(|one| one.is(shelf))) {
             return Err("the user's libraries have changed; call mediadesk_catalogs again".into());
         }
+        Ok(shelves)
+    }
+
+    /// Checks a plan of places and shows it to the user. The answer is for the agent.
+    async fn place(&self, app: &AppHandle, proposal: places::Proposal) -> CmdResult<String> {
+        let desk = app.state::<Desk>();
+        self.catch_up(&desk).await?;
+        self.is_still()?;
+        let shelves = self.shelves(&desk)?;
         let rows = places::fit(&self.selection.lock().unwrap(), &shelves, proposal, |files| desk.library.beside(files))?;
         if rows.is_empty() {
             return Err("no files are selected".into());
@@ -313,8 +321,11 @@ impl Agent {
         self.catch_up(&desk).await?;
         self.is_still()?;
         let Fitting { mut wanted, skipped, why } = self.selection.lock().unwrap().fit(proposal)?;
-        if wanted.iter().any(|one| one.tags.is_some()) && !desk.store.read(Settings::may_send_tags) {
-            return Err(NO_TAGS.into());
+        if wanted.iter().any(|one| one.tags.is_some()) {
+            names_only(&desk).map_or(Ok(()), Err)?;
+            if !desk.store.read(Settings::may_send_tags) {
+                return Err(NO_TAGS.into());
+            }
         }
         let entries: Vec<_> = wanted.iter().map(|one| one.entry.clone()).collect();
         for (one, beside) in wanted.iter_mut().zip(desk.library.beside(&entries)) {
@@ -337,6 +348,11 @@ fn tell_services(app: &AppHandle, outcome: &Outcome) {
             let _ = app.emit_to(LABEL, "agent", News::Note { text });
         }
     });
+}
+
+/// Tells the agent to leave tags as they are, when changing them is turned off.
+fn names_only(desk: &Desk) -> Option<String> {
+    check_edit_tags(desk).err().map(|why| format!("{why}. Propose only names."))
 }
 
 /// The selected files for the agent, with their sizes and the tags and length of the music
@@ -384,13 +400,16 @@ async fn answer(app: AppHandle, Call { tool, args }: Call) -> Result<String, Str
             let read = spawn_blocking(move || {
                 let store = &desk.state::<Desk>().store;
                 let with_tags = store.read(Settings::may_send_tags);
-                let without = !with_tags && entries.iter().any(|entry| has_tags(&entry.name));
-                (described(&entries, files, with_tags), lookup::described(store), without)
+                let any = entries.iter().any(|entry| has_tags(&entry.name));
+                let off = names_only(&desk.state::<Desk>()).filter(|_| any);
+                let without = (!with_tags && any).then(|| NO_TAGS.to_string());
+                let notes: Vec<_> = without.into_iter().chain(off).collect();
+                (described(&entries, files, with_tags), lookup::described(store), notes)
             });
-            let (files, databases, without) = read.await.map_err(|e| e.to_string())?;
+            let (files, databases, notes) = read.await.map_err(|e| e.to_string())?;
             let mut answer = json!({ "files": files, "databases": databases });
-            if without {
-                answer["note"] = json!(NO_TAGS);
+            if !notes.is_empty() {
+                answer["note"] = json!(notes.join(" "));
             }
             if files.as_array().is_some_and(Vec::is_empty) {
                 answer["note"] = json!("Nothing is selected. The user selects with \"Ask the agent…\" in the menu of a file or a folder in Media.");
@@ -416,7 +435,7 @@ async fn answer(app: AppHandle, Call { tool, args }: Call) -> Result<String, Str
         }
         "mediadesk_find" => {
             let find: places::Find = serde_json::from_value(args).map_err(|e| format!("the call can't be read: {e}"))?;
-            let shelves = agent.shelves.lock().unwrap().clone();
+            let shelves = agent.shelves(&desk.state::<Desk>())?;
             places::find(&desk.state::<Desk>(), &shelves, find).await.map(|found| found.to_string())
         }
         "mediadesk_place" => {

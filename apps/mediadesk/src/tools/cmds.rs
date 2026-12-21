@@ -1,11 +1,10 @@
-//! Commands for the tools: which some files can have, turning them on and off,
-//! and their runs.
+//! Commands for the tools: which some files can have, and their runs.
 
 use super::{replace, Progress, Replaced, Runs, Task, ALL};
 use crate::{window, CmdResult};
 use media_core::desk::Desk;
 use media_core::scanner;
-use media_core::tools::{self, Module, Offer};
+use media_core::tools::{self, Offer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::async_runtime::{spawn, spawn_blocking};
@@ -18,24 +17,6 @@ pub(crate) fn file_tools(desk: State<Desk>, keys: Vec<String>) -> CmdResult<Vec<
     let mut found = desk.library.entries_of(&keys);
     let files: Vec<_> = keys.iter().filter_map(|key| found.remove(key)).collect();
     Ok(tools::offers(ALL, &files, &off, &|program| desk.find(program)))
-}
-
-/// Every tool, with whether it is on.
-#[tauri::command(async)]
-pub(crate) fn modules(desk: State<Desk>) -> CmdResult<Vec<Module>> {
-    let off = desk.store.read(|s| s.disabled_modules.clone());
-    Ok(tools::modules(ALL, &off, &|program| desk.find(program)))
-}
-
-/// Turns a tool on or off.
-#[tauri::command]
-pub(crate) fn set_module(desk: State<Desk>, id: String, on: bool) -> CmdResult<()> {
-    desk.store.change(|s| {
-        s.disabled_modules.retain(|off| *off != id);
-        if !on {
-            s.disabled_modules.push(id);
-        }
-    })
 }
 
 /// Where what a tool does would go.

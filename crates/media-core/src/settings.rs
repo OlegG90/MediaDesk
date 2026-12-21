@@ -1,9 +1,10 @@
 //! The app's settings, all of them in one file.
 
 use crate::actions::Action;
-use crate::catalogs::{Catalog, Kind, LibraryRef, Service};
+use crate::catalogs::{Catalog, Kind, LibraryRef};
 use crate::library::Source;
 use crate::lookups::{self, Database};
+use crate::modules;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -55,17 +56,23 @@ impl Settings {
         self.lookups.clone().unwrap_or_else(lookups::usual)
     }
 
+    /// The catalogs whose services aren't turned off.
+    pub fn catalogs_on(&self) -> impl Iterator<Item = &Catalog> {
+        self.catalogs.iter().filter(|catalog| modules::is_on(&catalog.module(), &self.disabled_modules))
+    }
+
     /// The library for new files of a kind: the one chosen while it is there,
-    /// else the first that takes them, of Navidrome's first.
+    /// else the first that takes them, of a catalog for music alone first.
     pub fn main_library(&self, kind: Kind) -> Option<LibraryRef> {
         let mut taking = Vec::new();
-        for catalog in &self.catalogs {
+        for catalog in self.catalogs_on() {
+            let for_music = catalog.libraries.iter().all(|library| library.kind == Kind::Music);
             let of_kind = catalog.libraries.iter().filter(|library| library.kind.takes(kind));
-            taking.extend(of_kind.map(|library| (catalog.service, catalog.library_ref(library))));
+            taking.extend(of_kind.map(|library| (for_music, catalog.library_ref(library))));
         }
         let chosen = self.main_libraries.get(&kind);
         let found = taking.iter().find(|(_, library)| Some(library) == chosen);
-        let found = found.or_else(|| taking.iter().find(|(service, _)| *service == Service::Navidrome));
+        let found = found.or_else(|| taking.iter().find(|(for_music, _)| *for_music));
         found.or(taking.first()).map(|(_, library)| library.clone())
     }
 
@@ -139,10 +146,10 @@ mod tests {
     use crate::catalogs::Library;
 
     #[test]
-    fn music_goes_to_navidrome_until_another_library_is_chosen() {
-        let catalog = |id: &str, service: Service, libraries: &[(&str, Kind)]| Catalog {
+    fn music_goes_to_a_catalog_for_music_until_another_library_is_chosen() {
+        let catalog = |id: &str, service: &str, libraries: &[(&str, Kind)]| Catalog {
             id: id.into(),
-            service,
+            service: service.into(),
             url: format!("http://{id}"),
             user: None,
             libraries: libraries
@@ -150,8 +157,8 @@ mod tests {
                 .map(|(id, kind)| Library { id: (*id).into(), name: (*id).into(), kind: *kind, count: None, folders: vec![] })
                 .collect(),
         };
-        let jellyfin = catalog("j", Service::Jellyfin, &[("all", Kind::Mixed), ("series", Kind::Series), ("music", Kind::Music)]);
-        let navidrome = catalog("n", Service::Navidrome, &[("1", Kind::Music)]);
+        let jellyfin = catalog("j", "jellyfin", &[("all", Kind::Mixed), ("series", Kind::Series), ("music", Kind::Music)]);
+        let navidrome = catalog("n", "navidrome", &[("1", Kind::Music)]);
         let mut settings = Settings { catalogs: vec![jellyfin, navidrome], ..Settings::default() };
         let library = |catalog: &str, library: &str| Some(LibraryRef { catalog: catalog.into(), library: library.into() });
 
@@ -162,6 +169,11 @@ mod tests {
             .into();
         assert_eq!(settings.main_library(Kind::Music), library("j", "music"));
         assert_eq!(settings.main_library(Kind::Series), library("j", "series"));
+        // The chosen one is turned off; the choice is kept for when it is on again.
+        settings.disabled_modules = vec!["catalog:jellyfin".into()];
+        assert_eq!((settings.main_library(Kind::Music), settings.main_library(Kind::Series)), (library("n", "1"), None));
+        settings.disabled_modules.clear();
+        assert_eq!(settings.main_library(Kind::Music), library("j", "music"));
         // The chosen one is gone.
         settings.catalogs.remove(0);
         assert_eq!(settings.main_library(Kind::Music), library("n", "1"));
