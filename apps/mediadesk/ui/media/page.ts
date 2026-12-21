@@ -204,7 +204,7 @@ export class MediaPage {
       const names = sourceNames(this.folders)
       const others = this.folders.filter((source) => source.id !== from && !isOffline(source))
       return [
-        ...others.map(({ id }) => ({ label: `${names.get(id)}…`, run: run(command, { to: id }) })),
+        ...others.map(({ id, path }) => ({ label: names.get(id) ?? path, run: run(command, { to: id }) })),
         ...(others.length ? ['separator' as const] : []),
         { label: 'Another folder…', run: run(command, { to: null }) },
       ]

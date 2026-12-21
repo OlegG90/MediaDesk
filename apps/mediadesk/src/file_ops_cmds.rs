@@ -22,8 +22,8 @@ pub(crate) enum Target {
     Folder { source_id: String, folder: String },
 }
 
-/// Copies the files and folders into a folder the user picks, starting in the
-/// source `to` if one is given. Returns whether everything was copied.
+/// Copies the files and folders into the source `to`, or into a folder the user
+/// picks when none is given. Returns whether everything was copied.
 #[tauri::command(async)]
 pub(crate) async fn copy_to(
     app: AppHandle,
@@ -32,13 +32,12 @@ pub(crate) async fn copy_to(
     to: Option<String>,
 ) -> CmdResult<bool> {
     let paths = paths_of(&desk, &targets)?;
-    let start = to.map(|id| desk.path_of(&id)).transpose()?;
-    let Some(folder) = pick_folder(&app, "Copy to", start).await? else { return Ok(false) };
+    let Some(folder) = destination(&app, &desk, "Copy to", to).await? else { return Ok(false) };
     run(&app, &desk, Operation::CopyTo(folder), paths).await
 }
 
-/// Moves the files and folders into a folder the user picks, starting in the
-/// source `to` if one is given. Returns whether everything was moved.
+/// Moves the files and folders into the source `to`, or into a folder the user
+/// picks when none is given. Returns whether everything was moved.
 #[tauri::command(async)]
 pub(crate) async fn move_to(
     app: AppHandle,
@@ -47,8 +46,7 @@ pub(crate) async fn move_to(
     to: Option<String>,
 ) -> CmdResult<bool> {
     let mut paths = paths_of(&desk, &targets)?;
-    let start = to.map(|id| desk.path_of(&id)).transpose()?;
-    let Some(folder) = pick_folder(&app, "Move to", start).await? else { return Ok(false) };
+    let Some(folder) = destination(&app, &desk, "Move to", to).await? else { return Ok(false) };
     // Windows would ask about each file that is there already, which is itself.
     paths.retain(|path| !is_in(path, &folder));
     if paths.is_empty() {
@@ -140,14 +138,13 @@ fn path_in(desk: &Desk, source_id: &str, folder: &str) -> CmdResult<PathBuf> {
     Ok(desk.path_of(source_id)?.join(inside))
 }
 
-/// Asks for a folder under this title, starting in `start`; `None` when the user cancels.
-async fn pick_folder(app: &AppHandle, title: &'static str, start: Option<PathBuf>) -> CmdResult<Option<PathBuf>> {
-    let picked = dialogs::ask(app, move |dialog| {
-        let dialog = dialog.set_title(title);
-        let dialog = if let Some(start) = start { dialog.set_directory(start) } else { dialog };
-        dialog.blocking_pick_folder()
-    });
-    picked.await
+/// The path of the source `to`; without one the user is asked for a folder under
+/// this title, and `None` is that they cancelled.
+async fn destination(app: &AppHandle, desk: &Desk, title: &'static str, to: Option<String>) -> CmdResult<Option<PathBuf>> {
+    match to {
+        Some(id) => desk.path_of(&id).map(Some),
+        None => dialogs::ask(app, move |dialog| dialog.set_title(title).blocking_pick_folder()).await,
+    }
 }
 
 #[cfg(test)]
