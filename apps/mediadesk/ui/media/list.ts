@@ -1,9 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
-import { attempt, button, el, keep, kept, redraw } from '../shared/dom'
-import { openFlyout, type FlyoutEntry, type Point } from '../shared/flyout'
+import { files as countFiles } from '../shared/changes'
+import { attempt, button, el, keep, kept, redraw, whenReleased } from '../shared/dom'
+import { openFlyout, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
 import { formatDate, formatSize } from '../shared/format'
 import { icon, type IconName } from '../shared/icons'
 import {
+  emptyIn,
   folderContents,
   isInside,
   isOffline,
@@ -63,7 +65,9 @@ interface ListOptions {
   onSelect: (item: Item) => void
   onContextMenu: (item: Item, at: Point) => void
   /** What can be done with the files ticked. */
-  selectionMenu: (items: Item[]) => FlyoutEntry[]
+  selectionMenu: (items: Item[]) => FlyoutItem[]
+  /** Makes a folder in the folder `at` of the source. */
+  onNewFolder: (source: Source, at: string[]) => void
   /** A folder's menu; `folder` is its way down from the source. */
   onFolderMenu: (source: Source, folder: string[], at: Point) => void
   /** Another added folder is open now, or the list of them. */
@@ -94,6 +98,16 @@ export class FileList {
   private readonly selectButton: HTMLButtonElement
   /** What is ticked, and what can be done with it. */
   private readonly bar = el('div', 'selection-bar')
+  private readonly count = el('span', 'grow')
+  private readonly allButton = button('quiet', [], () => {
+    if (this.ticked.isAll) this.ticked.clear()
+    else this.ticked.all()
+    this.showTicks()
+  })
+  private readonly commands: HTMLButtonElement[]
+  private readonly newFolderButton = button('icon-only', [icon('newFolder')], () => {
+    if (this.source) this.options.onNewFolder(this.source, this.at)
+  })
   private readonly list = el('ul')
   private readonly empty = el('div', 'empty muted')
 
@@ -135,6 +149,19 @@ export class FileList {
       this.viewChanged()
     })
     this.selectButton = button('', [icon('select'), 'Select'], () => this.setSelecting(!this.selecting))
+    this.newFolderButton.title = 'New folder'
+    this.newFolderButton.setAttribute('aria-label', 'New folder')
+    this.commands = options.selectionMenu([]).map(({ label, items }, index) => {
+      const command: HTMLButtonElement = button('', [label, ...(items ? [icon('down')] : [])], () => {
+        const { run, items: load } = options.selectionMenu(this.ticked.items)[index]
+        if (load) void load().then((entries) => openFlyout(command, entries))
+        else run()
+      })
+      if (items) command.setAttribute('aria-haspopup', 'menu')
+      return command
+    })
+    this.count.setAttribute('role', 'status')
+    this.bar.append(this.count, this.allButton, ...this.commands)
     this.bar.setAttribute('role', 'toolbar')
     this.bar.setAttribute('aria-label', 'Selected files')
     window.addEventListener('keydown', (event) => this.onKey(event))
@@ -157,7 +184,7 @@ export class FileList {
       this.head,
       this.error,
       this.offer,
-      el('div', 'toolbar', this.search, this.filterButton, this.sortButton, this.layoutButton, this.selectButton),
+      el('div', 'toolbar', this.search, this.filterButton, this.sortButton, this.layoutButton, this.newFolderButton, this.selectButton),
       this.bar,
       this.notices,
       this.list,
@@ -223,7 +250,6 @@ export class FileList {
   /** Marks the file whose details are open. */
   select(key: string | null): void {
     this.selected = key
-    if (!this.selecting) this.ticked.startAt(key)
     for (const row of this.list.querySelectorAll<HTMLElement>('[data-key]')) {
       row.classList.toggle('selected', row.dataset.key === key)
     }
@@ -234,10 +260,16 @@ export class FileList {
     if (this.selecting) this.setSelecting(false)
   }
 
+  /** Something was done with these files: ends the selection, unless others were ticked meanwhile. */
+  async done(items: Item[]): Promise<void> {
+    await whenReleased()
+    if (this.ticked.isWithin(items)) this.endSelection()
+  }
+
   private setSelecting(on: boolean): void {
     this.selecting = on
     this.ticked.clear()
-    if (!on) this.ticked.startAt(this.selected)
+    if (!on && this.bar.contains(document.activeElement)) this.selectButton.focus()
     this.render()
   }
 
@@ -251,11 +283,7 @@ export class FileList {
     if (!this.selecting) {
       this.setSelecting(true)
       // The file whose details are open counts as the first one.
-      if (this.selected !== null) this.ticked.toggle(this.selected)
-      if (this.selected === key) {
-        this.showTicks()
-        return
-      }
+      if (this.selected !== null && this.selected !== key) this.ticked.toggle(this.selected)
     }
     if (shiftKey) this.ticked.extend(key)
     else this.ticked.toggle(key)
@@ -264,11 +292,13 @@ export class FileList {
 
   /** Ctrl+A ticks every file shown, Escape ends the selection. */
   private onKey(event: KeyboardEvent): void {
-    const { target, key, ctrlKey, altKey, shiftKey } = event
-    const isElsewhere = target instanceof Element && target !== document.body && !this.element.contains(target)
+    const { target, key, code, ctrlKey, altKey, shiftKey } = event
+    const isElsewhere =
+      document.querySelector('.dialog:not([hidden]), .flyout') !== null ||
+      (target instanceof Element && target.closest('input, textarea, .details') !== null)
     if (isElsewhere || event.defaultPrevented || !this.element.checkVisibility() || this.selectButton.hidden) return
     if (key === 'Escape' && this.selecting) this.endSelection()
-    else if (key.toLowerCase() === 'a' && ctrlKey && !altKey && !shiftKey && target !== this.search) {
+    else if (code === 'KeyA' && ctrlKey && !altKey && !shiftKey) {
       if (!this.selecting) this.setSelecting(true)
       this.ticked.all()
       this.showTicks()
@@ -292,28 +322,9 @@ export class FileList {
     if (!this.selecting) return
     const { items, isAll } = this.ticked
     const size = formatSize(items.reduce((sum, { entry }) => sum + entry.size, 0))
-    const count = `${items.length} ${items.length === 1 ? 'file' : 'files'} · ${size}`
-    const all = button('quiet', [isAll ? 'Clear' : 'Select all'], () => {
-      if (isAll) this.ticked.clear()
-      else this.ticked.all()
-      this.showTicks()
-    })
-    all.dataset.id = 'all'
-    const commands = this.options.selectionMenu(items).flatMap((entry) => {
-      if (entry === 'separator' || 'heading' in entry) return []
-      const { label, run, items: load, disabled } = entry
-      const command = button('', [label, ...(load ? [icon('down')] : [])], () => {
-        if (load) void load().then((entries) => openFlyout(command, entries))
-        else run()
-      })
-      command.dataset.id = label
-      command.disabled = !items.length || !!disabled
-      if (load) command.setAttribute('aria-haspopup', 'menu')
-      return [command]
-    })
-    const text = el('span', 'grow', items.length ? count : 'Tick the files')
-    text.setAttribute('role', 'status')
-    redraw(this.bar, [text, all, ...commands], (element) => element.dataset.id)
+    this.count.textContent = items.length ? `${countFiles(items.length)} · ${size}` : 'Tick the files'
+    this.allButton.textContent = isAll ? 'Clear' : 'Select all'
+    for (const command of this.commands) command.disabled = !items.length
   }
 
   private get scope(): 'all' | 'folder' {
@@ -358,13 +369,14 @@ export class FileList {
   private render(): void {
     const { source, filter } = this
     // A folder that is gone gives way to the nearest one that isn't.
-    while (this.at.length && !this.pageItems().length) this.at.pop()
+    while (this.at.length && !this.pageItems().length && !(source && emptyIn(source, this.at).length)) this.at.pop()
     this.renderHead()
     // A search looks in the folder and below it, so it lists files only.
     const searching = this.search.value.trim() !== ''
     const onSources = !source && !searching
     for (const control of [this.filterButton, this.sortButton, this.layoutButton, this.selectButton]) control.hidden = onSources
     this.search.hidden = !this.sources.length
+    this.newFolderButton.hidden = !source || isOffline(source) || searching
     if (onSources) {
       this.filter = undefined
       this.selecting = false
@@ -377,7 +389,9 @@ export class FileList {
     const shown = filter ? this.found().filter((item) => passes(item, filter)) : this.found()
     this.renderToolbar(shown.length)
     this.renderNotices()
-    const { folders, files } = searching ? { folders: [], files: shown } : folderContents(shown, this.at)
+    // One without files has nothing that could pass the filter.
+    const empty = source && !filter ? emptyIn(source, this.at) : []
+    const { folders, files } = searching ? { folders: [], files: shown } : folderContents(shown, this.at, empty)
     // Folders have only a name to go by.
     if (this.view.sort === 'name' && !this.view.ascending) folders.reverse()
     this.ticked.show(files)
@@ -391,7 +405,7 @@ export class FileList {
       (element) => element.dataset.key ?? element.dataset.folder,
     )
     this.renderBar()
-    this.renderEmpty(shown.length === 0)
+    this.renderEmpty(!folders.length && !files.length)
   }
 
   private renderToolbar(count: number): void {
@@ -498,8 +512,9 @@ export class FileList {
   }
 
   /** Runs a change; a failure shows above the list. */
-  run(change: () => Promise<unknown>): Promise<void> {
-    return attempt(this.error, change)
+  async run(change: () => Promise<unknown>): Promise<void> {
+    await attempt(this.error, change)
+    if (!this.error.hidden) this.error.scrollIntoView({ block: 'nearest' })
   }
 
   private renderNotices(): void {
@@ -595,7 +610,9 @@ export class FileList {
         el('span', 'entry-place', el('span', 'ellipsis', placeOf(this.nameOf(source), this.at))),
         el('span', 'entry-meta', this.countOf(inside)),
       ],
-      () => {
+      ({ ctrlKey, shiftKey }) => {
+        // A slip while files are being ticked: opening it would lose the ticks.
+        if (ctrlKey || shiftKey) return
         this.at = [...this.at, name]
         this.render()
         this.element.scrollTop = 0

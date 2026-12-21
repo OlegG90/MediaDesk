@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildItems, folderContents, searchItems, sortItems, sourceNames, splitName, valuesOf } from './library'
+import { buildItems, emptyIn, folderContents, searchItems, sortItems, sourceNames, splitName, valuesOf } from './library'
 import type { Entry, Source } from '../shared/types'
 
 const entry = (sourceId: string, folder: string, name: string, more: Partial<Entry> = {}): Entry => ({
@@ -18,6 +18,7 @@ const source = (id: string, path: string): Source => ({
   id,
   path,
   network: path.startsWith('\\\\'),
+  empty: [],
   status: { state: 'available' },
 })
 
@@ -114,5 +115,13 @@ describe('folderContents', () => {
     const { folders, files } = folderContents(items, ['Show'])
     expect(folders.map(([name, inside]) => [name, inside.length])).toEqual([['S1', 2], ['S2', 1]])
     expect(files.map((item) => item.title)).toEqual(['d'])
+  })
+
+  it('lists the folders without files once, and only those in this one', () => {
+    const items = buildItems([entry('s1', 'Show/S1', 'b')], [local])
+    const source = { ...local, empty: ['Show/S1/Extras', 'Show/S2', 'Show/S3/a', 'Show/S3/b', 'Shows'] }
+    const { folders } = folderContents(items, ['Show'], emptyIn(source, ['Show']))
+    expect(folders.map(([name, inside]) => [name, inside.length])).toEqual([['S1', 1], ['S2', 0], ['S3', 0]])
+    expect(folderContents([], ['Show', 'S2'], emptyIn(source, ['Show', 'S2'])).folders).toEqual([])
   })
 })

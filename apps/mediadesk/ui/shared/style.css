@@ -679,10 +679,6 @@ input[type="radio"] {
   grid-area: 1 / 4 / 3;
 }
 
-.entries.icons .entry {
-  position: relative;
-}
-
 .entries.icons .tick {
   position: absolute;
   top: 14px;
@@ -700,6 +696,7 @@ input[type="radio"] {
 }
 
 .entries.icons .entry {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;

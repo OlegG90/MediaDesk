@@ -772,7 +772,7 @@ mod tests {
             fs::write(dir.join(name), name).unwrap();
         }
         let source = Source { id: "s1".into(), path: dir.to_path_buf(), ..Source::default() };
-        let (_, found) = scan_source(&source);
+        let found = scan_source(&source).1.entries;
         names.iter().map(|name| found.iter().find(|e| e.name == *name).unwrap().clone()).collect()
     }
 

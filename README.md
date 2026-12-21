@@ -12,7 +12,7 @@ An app for work on the media files on your computer: video, audio and subtitles,
 - Tag editing, and renaming by templates for films, episodes and audio, with a preview.
 - Removing sound tracks and subtitles from a video or a whole season, or changing their names, languages and marks, without re-encoding (with `ffmpeg`, and `mkvpropedit` of MKVToolNix if it is there).
 - Open with any app registered for the file, custom actions.
-- Copy to another folder and delete, done by Windows as in Explorer.
+- Copy or move to another folder and delete, one file or several, done by Windows as in Explorer; make folders.
 - An agent over [Pi Coding Agent](https://pi.dev) that proposes names for videos, names and tags for music, and places in your catalogs; nothing changes until you confirm.
 - A command line: open a file, or print the library (`--print-library --json`).
 

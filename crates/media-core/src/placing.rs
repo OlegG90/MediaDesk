@@ -168,7 +168,7 @@ mod tests {
             for name in names {
                 fs::write(folder.join(name), name).unwrap();
             }
-            let (_, found) = scan_source(&Source { id: "s".into(), path: folder, ..Source::default() });
+            let found = scan_source(&Source { id: "s".into(), path: folder, ..Source::default() }).1.entries;
             let files = names.iter().map(|name| found.iter().find(|one| one.name == *name).unwrap().clone()).collect();
             Placed { files, root: self.dir.path().join("library"), way: way(to).unwrap() }
         }

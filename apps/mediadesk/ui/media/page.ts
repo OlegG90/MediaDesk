@@ -1,12 +1,13 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { el, whenReleased } from '../shared/dom'
-import type { FlyoutEntry, Point } from '../shared/flyout'
+import type { FlyoutEntry, FlyoutItem, Point } from '../shared/flyout'
 import type { AskedFile, Entry, Source, Target } from '../shared/types'
 import { fileDetails } from './detail'
 import { DetailsPane } from './details'
 import { openFileMenu, openFolderMenu, openWithMenu, type ToolRunners } from './file-menu'
-import { buildItems, isInside, isOffline, isPlayable, sourceNames, type Item } from './library'
+import { FolderDialog } from './folder-dialog'
+import { buildItems, isInside, isOffline, isPlayable, placeOf, sourceNames, type Item } from './library'
 import { FileList } from './list'
 import { NetworkDialog } from './network-dialog'
 import { EDIT_TRACKS, EditTracksDialog } from './edit-tracks'
@@ -39,6 +40,7 @@ export class MediaPage {
   private readonly details: DetailsPane
   private readonly rename = new RenameDialog(() => this.rescan())
   private readonly network = new NetworkDialog()
+  private readonly newFolder = new FolderDialog()
   private readonly editTracks = new EditTracksDialog(() => this.options.onToolStarted())
   /** What opens the tools, by their ids. */
   private readonly tools: ToolRunners = {
@@ -70,11 +72,12 @@ export class MediaPage {
       onSelect: (item) => void this.showDetails(item),
       onContextMenu: (item, at) => void openFileMenu(item, at, this.fileMenu(item), this.tools),
       selectionMenu: (items) => this.selectionMenu(items),
+      onNewFolder: (source, at) => this.showNewFolder(source, at),
       onFolderMenu: (source, folder, at) => void this.openFolderMenu(source, folder, at),
       onPlace: options.onPlace,
       onAddNetworkFolder: () => this.network.show(),
     })
-    this.element.append(this.list.element, this.details.element, this.rename.element, this.network.element, this.editTracks.element)
+    this.element.append(this.list.element, this.details.element, this.rename.element, this.network.element, this.newFolder.element, this.editTracks.element)
     // Listening first: a change during the first read is then not missed.
     listen('library-changed', () => this.refreshNow()).then(() => this.refreshNow(), console.error)
     this.rescan()
@@ -90,6 +93,7 @@ export class MediaPage {
     this.details.hide()
     this.rename.hide()
     this.network.hide()
+    this.newFolder.hide()
     this.editTracks.hide()
     this.list.open(this.folders.find(({ id }) => id === sourceId))
   }
@@ -161,14 +165,18 @@ export class MediaPage {
   }
 
   /** What can be done with the files ticked in the list. */
-  private selectionMenu(items: Item[]): FlyoutEntry[] {
+  private selectionMenu(items: Item[]): FlyoutItem[] {
     const targets = items.map(({ entry }): Target => ({ kind: 'file', key: entry.key }))
     const from = new Set(items.map(({ source }) => source.id))
-    return this.carryMenu(targets, from.size === 1 ? [...from][0] : null, false, () => this.list.endSelection())
+    return this.carryMenu(targets, from.size === 1 ? [...from][0] : null, false, () => void this.list.done(items))
+  }
+
+  private showNewFolder(source: Source, at: string[]): void {
+    this.newFolder.show(source, at, placeOf(sourceNames(this.folders).get(source.id) ?? source.path, at))
   }
 
   /** Copying, moving and deleting. `from` is the added folder the targets are in, if it is one; `then` runs once all of it is done. */
-  private carryMenu(targets: Target[], from: string | null, away: boolean, then?: () => void): FlyoutEntry[] {
+  private carryMenu(targets: Target[], from: string | null, away: boolean, then?: () => void): FlyoutItem[] {
     const run = (command: string, args: object) => () =>
       void this.list.run(async () => {
         if (await invoke<boolean>(command, { targets, ...args })) then?.()
@@ -200,6 +208,7 @@ export class MediaPage {
       { label: 'Rename files…', run: () => this.rename.show(`the files in ${name}`, named), disabled: away || !named.length },
       { label: 'Put into a catalog…', run: () => this.options.put(name, named), disabled: away || !named.length },
       { label: 'Ask the agent…', run: () => this.options.ask(name, named), disabled: away || !named.length },
+      { label: 'New folder…', run: () => this.showNewFolder(source, folder), disabled: away },
       ...this.carryMenu(targets, source.id, away),
     ]
     return openFolderMenu(name, entries.filter(isVideo), away, at, menu, this.tools)

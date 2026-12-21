@@ -1,7 +1,7 @@
 import { button, el } from './dom'
 import { icon } from './icons'
 
-interface FlyoutItem {
+export interface FlyoutItem {
   label: string
   /** A smaller line under the label. */
   note?: string

@@ -13,12 +13,14 @@ export class Selection {
     return this.shown.filter(({ entry }) => this.keys.has(entry.key))
   }
 
-  get size(): number {
-    return this.keys.size
-  }
-
   get isAll(): boolean {
     return this.shown.length > 0 && this.keys.size === this.shown.length
+  }
+
+  /** Whether nothing but these files is ticked. */
+  isWithin(items: Item[]): boolean {
+    const keys = new Set(items.map(({ entry }) => entry.key))
+    return [...this.keys].every((key) => keys.has(key))
   }
 
   has(key: string): boolean {
@@ -48,11 +50,6 @@ export class Selection {
     if (from < 0) this.anchor = key
     const [first, last] = from < 0 ? [to, to] : [Math.min(from, to), Math.max(from, to)]
     for (const { entry } of this.shown.slice(first, last + 1)) this.keys.add(entry.key)
-  }
-
-  /** A range may start at this file, ticked or not. */
-  startAt(key: string | null): void {
-    this.anchor = key
   }
 
   all(): void {

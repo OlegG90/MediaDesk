@@ -9,7 +9,7 @@ use tauri::State;
 /// The sources, in the order they were added, with their status.
 #[tauri::command]
 pub(crate) fn sources(desk: State<Desk>) -> CmdResult<Vec<SourceInfo>> {
-    Ok(desk.store.read(|s| s.sources.iter().map(Source::info).collect()))
+    Ok(desk.store.read(|s| s.sources.iter().map(|source| source.info(&desk.library)).collect()))
 }
 
 /// Adds a folder as a source and scans it once, right away.
