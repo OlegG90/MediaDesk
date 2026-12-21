@@ -2,9 +2,24 @@ import { invoke } from '@tauri-apps/api/core'
 import { pickInto } from './media/sources'
 import { attempt, button, el, find, redraw, whenReleased } from './shared/dom'
 import { FormDialog } from './shared/form-dialog'
-import { icon } from './shared/icons'
+import { icon, type IconName } from './shared/icons'
 
-type Service = 'jellyfin' | 'navidrome'
+/** A service that a catalog can be of, as it describes itself. */
+interface Service {
+  id: string
+  label: string
+  what: string
+  port: number
+  icon: IconName
+  /** Someone signs in with a name, not a key alone. */
+  hasUser: boolean
+  /** What the secret is called: a key or a password. */
+  secret: string
+  help: string
+  /** It isn't turned off in System > Modules. */
+  on: boolean
+}
+
 /** What a library is for; `mixed` has films and series. */
 type Kind = 'films' | 'series' | 'music' | 'mixed'
 
@@ -25,7 +40,8 @@ interface Library {
 
 interface Catalog {
   id: string
-  service: Service
+  /** The id of its service. */
+  service: string
   url: string
   user?: string
   libraries: Library[]
@@ -37,14 +53,10 @@ interface LibraryRef {
 }
 
 interface Catalogs {
+  services: Service[]
   catalogs: Catalog[]
   /** The library for what is new, of each kind that has one. */
   main: Partial<Record<Kind, LibraryRef>>
-}
-
-const SERVICES: Record<Service, { name: string; what: string; port: number }> = {
-  jellyfin: { name: 'Jellyfin', what: 'Films, series and music', port: 8096 },
-  navidrome: { name: 'Navidrome', what: 'Music', port: 4533 },
 }
 
 /** Each kind's name, and what is counted in its libraries. */
@@ -78,14 +90,14 @@ export class CatalogsPage {
   private readonly folders = new NewFolders()
   private readonly connect = new ConnectDialog((id) => void this.look(id, true))
   private readonly place = new PlaceDialog(() => void this.read())
-  private shown: Catalogs = { catalogs: [], main: {} }
+  private readonly add = button('primary', ['Add catalog…'], () => this.connect.show(this.shown.services.filter(({ on }) => on)))
+  private shown: Catalogs = { services: [], catalogs: [], main: {} }
   private readonly news = new Map<string, News>()
 
   constructor() {
     this.error.hidden = this.loadError.hidden = this.empty.hidden = true
-    const add = button('primary', ['Add catalog…'], () => this.connect.show())
     this.element.append(
-      el('div', 'page-head', el('h1', '', 'Catalogs'), add),
+      el('div', 'page-head', el('h1', '', 'Catalogs'), this.add),
       el('p', 'muted', 'Services that keep your media in libraries. The agent looks in them for the library and folder a file belongs in.'),
       this.error,
       this.loadError,
@@ -107,7 +119,7 @@ export class CatalogsPage {
     this.error.hidden = true
     void this.folders.load()
     await this.read()
-    for (const { id } of this.shown.catalogs) void this.look(id)
+    for (const catalog of this.shown.catalogs) if (this.serviceOf(catalog)?.on) void this.look(catalog.id)
   }
 
   /** Closes what is open when another page is shown. */
@@ -151,9 +163,16 @@ export class CatalogsPage {
     return 'waiting' in (this.news.get(id) ?? {})
   }
 
+  /** The service of a catalog; `undefined` when this app has none like it. */
+  private serviceOf({ service }: Catalog): Service | undefined {
+    return this.shown.services.find(({ id }) => id === service)
+  }
+
   private async render(): Promise<void> {
     await whenReleased()
-    const { catalogs } = this.shown
+    const { services, catalogs } = this.shown
+    this.add.hidden = !services.some(({ on }) => on)
+    this.empty.textContent = this.add.hidden ? 'Every service is turned off in System, under Modules.' : 'No catalogs yet.'
     const idOf = (element: HTMLElement): string | undefined => element.dataset.id
     redraw(this.list, catalogs.map((catalog) => this.card(catalog)), idOf)
     this.empty.hidden = catalogs.length > 0
@@ -164,13 +183,31 @@ export class CatalogsPage {
   }
 
   private card(catalog: Catalog): HTMLElement {
-    const { id, service, url, libraries } = catalog
-    const { name } = SERVICES[service]
+    const { id, url, libraries } = catalog
+    const service = this.serviceOf(catalog)
+    const name = service?.label ?? catalog.service
     const waiting = this.isWaiting(id)
     const act = (label: string, run: () => void): HTMLButtonElement => {
       const control = button('', [label], run)
       control.dataset.id = `${label} ${id}`
       return control
+    }
+    const head = (state: string | HTMLElement, ...controls: HTMLElement[]): HTMLElement =>
+      el(
+        'div',
+        'catalog-head',
+        icon(service?.icon ?? 'network'),
+        el('div', 'card-text', el('b', '', name), el('div', 'note muted', `${url} · `, state)),
+        ...controls,
+        act('Remove', () => void this.remove(id)),
+      )
+    const card = (...content: HTMLElement[]): HTMLElement => {
+      const card = el('section', 'catalog', ...content)
+      card.setAttribute('aria-label', name)
+      return card
+    }
+    if (!service?.on) {
+      return card(head(service ? 'Turned off in System, under Modules' : 'This version of Media Desk doesn’t know this service'))
     }
     const refresh = act('Refresh', () => void this.look(id))
     // Not `disabled`, which would take the keyboard's focus from it.
@@ -183,28 +220,18 @@ export class CatalogsPage {
           ? el('span', 'warn', news.error)
           : news.waiting
     const controls = [
-      ...(news && 'error' in news ? [act(service === 'jellyfin' ? 'Change key…' : 'Sign in…', () => this.connect.show(catalog))] : []),
+      ...(news && 'error' in news ? [act(service.hasUser ? 'Sign in…' : 'Change key…', () => this.connect.show([service], catalog))] : []),
       refresh,
-      act('Remove', () => void this.remove(id)),
     ]
-    const head = el(
-      'div',
-      'catalog-head',
-      icon(service === 'jellyfin' ? 'video' : 'music'),
-      el('div', 'card-text', el('b', '', name), el('div', 'note muted', `${url} · `, state)),
-      ...controls,
-    )
     const rows = libraries.flatMap((library) => library.folders.map((folder) => this.folderRow(catalog, library, folder)))
-    const card = el('section', 'catalog', head, el('ul', '', ...rows))
-    card.setAttribute('aria-label', name)
-    return card
+    return card(head(state, ...controls), el('ul', '', ...rows))
   }
 
   private folderRow(catalog: Catalog, library: Library, folder: Folder): HTMLElement {
     const { label, one, many } = KINDS[library.kind]
     const { server, here } = folder
     const change = button(here ? 'quiet' : '', [here ? 'Change…' : 'Show where…'], () => {
-      void this.place.show(catalog, library, folder)
+      void this.place.show(this.serviceOf(catalog)?.label ?? '', catalog, library, folder)
     })
     change.dataset.id = `place ${catalog.id} ${library.id} ${server}`
     change.setAttribute('aria-label', `${here ? 'Change' : 'Show'} where ${library.name} is`)
@@ -222,14 +249,15 @@ export class CatalogsPage {
 
   /** The choice of the main library of a kind, where there is more than one. */
   private choice(kind: (typeof PLACED)[number]): HTMLElement | undefined {
-    const found = this.shown.catalogs.flatMap((catalog) =>
+    const on = this.shown.catalogs.filter((catalog) => this.serviceOf(catalog)?.on)
+    const found = on.flatMap((catalog) =>
       catalog.libraries.filter((library) => takes(library, kind)).map((library) => ({ catalog, library })),
     )
     if (found.length < 2) return undefined
     const main = this.shown.main[kind]
     const select = el('select')
     select.dataset.id = `main ${kind}`
-    select.append(...found.map(({ catalog, library }) => new Option(`${SERVICES[catalog.service].name} › ${library.name}`)))
+    select.append(...found.map(({ catalog, library }) => new Option(`${this.serviceOf(catalog)?.label} › ${library.name}`)))
     select.selectedIndex = found.findIndex(({ catalog, library }) => catalog.id === main?.catalog && library.id === main.library)
     select.addEventListener('change', () => {
       const { catalog, library } = found[select.selectedIndex]
@@ -330,11 +358,6 @@ const CONNECT_FIELDS = `
   <p class="note muted">It is kept in Windows Credential Manager. The agent’s model doesn’t see it.</p>
 `
 
-const ABOUT: Record<Service, string> = {
-  jellyfin: 'Made in Jellyfin: Dashboard, API Keys. Such a key can read where the libraries’ folders are.',
-  navidrome: 'It has to be an administrator: Navidrome tells nobody else where its folders are.',
-}
-
 /** The dialog that connects a service, or gives one another key or password. */
 class ConnectDialog {
   private readonly dialog = new FormDialog({
@@ -349,35 +372,27 @@ class ConnectDialog {
   private readonly url = this.dialog.input('.url')
   private readonly user = this.dialog.input('.user')
   private readonly secret = this.dialog.input('.secret')
-  private readonly services = new Map<Service, HTMLInputElement>()
   private readonly onConnected: (id: string) => void
-  private service: Service = 'jellyfin'
+  private service = ''
 
   /** `onConnected` gets the catalog's id. */
   constructor(onConnected: (id: string) => void) {
     this.onConnected = onConnected
-    for (const service of Object.keys(SERVICES) as Service[]) {
-      const radio = el('input')
-      radio.type = 'radio'
-      radio.name = 'service'
-      radio.addEventListener('change', () => this.choose(service))
-      this.services.set(service, radio)
-      const { name, what } = SERVICES[service]
-      find(this.element, '.services').append(el('label', 'service', radio, el('span', '', el('b', '', name), el('span', 'note muted', what))))
-    }
     this.url.addEventListener('input', () => this.warn())
   }
 
-  /** Opens it for a new catalog, or for one that needs another key or password. */
-  show(catalog?: Catalog): void {
+  /** Opens it for a new catalog of one of the services, or for one that needs another key or password. */
+  show(services: Service[], catalog?: Catalog): void {
     if (this.dialog.isBusy) return
-    this.dialog.title = catalog ? `Sign in to ${SERVICES[catalog.service].name}` : 'Add catalog'
-    find(this.element, '.services').hidden = catalog !== undefined
+    this.dialog.title = catalog ? `Sign in to ${services[0].label}` : 'Add catalog'
+    const choice = find(this.element, '.services')
+    choice.hidden = catalog !== undefined
+    choice.replaceChildren(...services.map((service, i) => this.option(service, i === 0)))
     this.url.value = catalog?.url ?? ''
     this.url.readOnly = catalog !== undefined
     this.user.value = catalog?.user ?? ''
     this.secret.value = ''
-    this.choose(catalog?.service ?? 'jellyfin')
+    this.choose(services[0])
     this.dialog.show(catalog ? this.secret : this.url)
   }
 
@@ -385,13 +400,21 @@ class ConnectDialog {
     this.dialog.hide()
   }
 
-  private choose(service: Service): void {
-    this.service = service
-    for (const [one, radio] of this.services) radio.checked = one === service
-    this.url.placeholder = `http://computer:${SERVICES[service].port}`
-    find(this.element, '.user-field').hidden = service === 'jellyfin'
-    find(this.element, '.secret-label').textContent = service === 'jellyfin' ? 'API key' : 'Password'
-    find(this.element, '.about').textContent = ABOUT[service]
+  private option(service: Service, checked: boolean): HTMLElement {
+    const radio = el('input')
+    radio.type = 'radio'
+    radio.name = 'service'
+    radio.checked = checked
+    radio.addEventListener('change', () => this.choose(service))
+    return el('label', 'service', radio, el('span', '', el('b', '', service.label), el('span', 'note muted', service.what)))
+  }
+
+  private choose({ id, port, hasUser, secret, help }: Service): void {
+    this.service = id
+    this.url.placeholder = `http://computer:${port}`
+    find(this.element, '.user-field').hidden = !hasUser
+    find(this.element, '.secret-label').textContent = secret
+    find(this.element, '.about').textContent = help
     this.warn()
   }
 
@@ -435,12 +458,13 @@ class PlaceDialog {
     find(this.element, '.browse').addEventListener('click', () => void this.dialog.attempt(() => pickInto(this.path)))
   }
 
-  async show(catalog: Catalog, library: Library, { server, here }: Folder): Promise<void> {
+  /** `service` is the name of the catalog's. */
+  async show(service: string, catalog: Catalog, library: Library, { server, here }: Folder): Promise<void> {
     if (this.dialog.isBusy) return
     const folder = { id: catalog.id, library: library.id, server }
     this.folder = folder
     this.dialog.title = `Where is ${library.name}?`
-    find(this.element, '.where').textContent = SERVICES[catalog.service].name
+    find(this.element, '.where').textContent = service
     find(this.element, '.server').textContent = server
     this.path.value = here ?? ''
     this.path.placeholder = here ? '' : 'Looking for it…'

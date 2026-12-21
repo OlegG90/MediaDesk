@@ -37,7 +37,11 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 ### Layer 1 — optional modules
 
-`disabledModules` in the settings; a module that is off disappears from the menus and refuses its actions with `"<Label> is turned off in System > Modules"`. The only kind so far is a tool, an operation on a file such as removing tracks; how they plug in is in [tools.md](tools.md).
+`disabledModules` in the settings; a module that is off disappears from the menus and refuses its actions with `"<Label> is turned off in System > Modules"`. All of them are built into the app. There are three kinds:
+
+- **Edit tags** (`edit-tags`), the changing of tags by hand and by the agent. While it is off, tags are still shown, and the agent proposes only names.
+- **Tools** (`tool:…`), operations on a file such as Edit tracks; how they plug in is in [tools.md](tools.md).
+- **Services of catalogs** (`catalog:…`), Jellyfin and Navidrome; see [Catalogs](#catalogs). While one is off, it can't be added, nothing asks it, and the agent doesn't see its libraries. Its catalogs stay on the list with their addresses, folders and keys for when it is on again.
 
 ## The window
 
@@ -98,7 +102,8 @@ They are a panel of System. A catalog is a service that keeps media in libraries
 - **Each library** shows its name, kind, how much it has, and each of its folders twice: as the server has it, such as `/media/films`, and as this computer sees it, such as `\\nas\media\films`. Libraries of books, photos and the like are left out.
 - **Where a folder is here** is looked for once, when the catalog is added or has a new folder: beside the folders already known, then in the shares of the server's computer, when that is on the local network. A computer that only the service names isn't tried without asking. It is taken by itself only when files that the service names are in it. Otherwise the user shows where it is; a folder without any of those files is refused, and where the service shows no files it is taken as it is.
 - The libraries are read again when the page is opened, and with **Refresh**. A service that can't be reached keeps what was read last.
-- **Main libraries**: where a kind of file has more than one library, one of them is for what is new, such as an artist that no library has yet. Until it is chosen it is Navidrome's for music, else the first.
+- **Main libraries**: where a kind of file has more than one library, one of them is for what is new, such as an artist that no library has yet. Until it is chosen it is the first of a catalog that has only music, such as Navidrome, for music, else the first of all.
+- **Each service is a module** in a file of its own in the app's `catalogs`. It describes itself (its id, name, usual port, how one signs in, a line of help), checks what the user entered, and signs in for a connection that lists libraries, names files in a folder, looks for titles if the service can, and has it look again. The rest of the app, the window included, uses only that. Another service, such as Plex, needs such a file and an entry in `service::ALL`.
 - **Remove** takes the catalog off the list with its key or password, and changes nothing in the service.
 - **Put into a catalog…**, in the menu of a file or a folder in Media, has the agent tell a film from an episode or a track and find its library and the folder of its series, season, artist or album, or propose new ones. A window shows the places, with the new folders marked; each can be changed, and nothing is moved before the user says so. The files are moved with their subtitles and sound tracks, or copied with **Keep a copy**; the service is asked to look there again, and the move can be undone. How it works is in [agent.md](agent.md).
 - **New folders** are named the way the library's others are. Where there is nothing to follow, the templates on this page are used, at first `{n} ({y})` for films, `{n}/Season {s}` for series and `{artist}/{album}` for music.

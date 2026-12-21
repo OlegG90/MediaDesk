@@ -5,28 +5,9 @@ use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Service {
-    Jellyfin,
-    Navidrome,
-}
-
-impl Service {
-    pub fn name(self) -> &'static str {
-        match self {
-            Service::Jellyfin => "Jellyfin",
-            Service::Navidrome => "Navidrome",
-        }
-    }
-
-    /// Where its pages begin, as in an address copied from the browser.
-    fn page(self) -> &'static str {
-        match self {
-            Service::Jellyfin => "/web",
-            Service::Navidrome => "/app",
-        }
-    }
+/// The id of the module that the service `id` is.
+pub fn module(id: &str) -> String {
+    format!("catalog:{id}")
 }
 
 /// A connected service. Its key or password is in Windows Credential Manager,
@@ -34,7 +15,8 @@ impl Service {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Catalog {
     pub id: String,
-    pub service: Service,
+    /// The id of its service, such as `jellyfin`.
+    pub service: String,
     pub url: String,
     /// Who signs in, where a key alone doesn't do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,6 +83,11 @@ pub struct LibraryRef {
 }
 
 impl Catalog {
+    /// The id of its service's module.
+    pub fn module(&self) -> String {
+        module(&self.service)
+    }
+
     pub fn library_ref(&self, library: &Library) -> LibraryRef {
         LibraryRef { catalog: self.id.clone(), library: library.id.clone() }
     }
@@ -195,15 +182,16 @@ pub fn plain_path(path: &str) -> Option<PathBuf> {
     (!parts.is_empty() && parts.iter().all(is_plain)).then(|| parts.iter().collect())
 }
 
-/// The address of a service as people write or copy it, without its page.
-pub fn address(service: Service, text: &str) -> Result<String, String> {
-    let wrong = || format!("{} has an address like http://computer:port.", service.name());
+/// The address of the service `name` as people write or copy it, without the
+/// `page` its own pages begin at.
+pub fn address(name: &str, page: &str, text: &str) -> Result<String, String> {
+    let wrong = || format!("{name} has an address like http://computer:port.");
     let text = text.trim();
     let text = text.split(['#', '?']).next().unwrap_or_default();
     let (scheme, rest) = text.split_once("://").unwrap_or(("http", text));
     let scheme = scheme.to_ascii_lowercase();
     let rest = rest.trim_end_matches('/').trim_end_matches("/index.html");
-    let rest = rest.strip_suffix(service.page()).unwrap_or(rest);
+    let rest = rest.strip_suffix(page).unwrap_or(rest);
     let is_address = !host_of(rest).is_empty() && !rest.contains(|c: char| c.is_whitespace() || c == '@' || c == '\\');
     if !["http", "https"].contains(&scheme.as_str()) || !is_address {
         return Err(wrong());
@@ -244,18 +232,18 @@ mod tests {
     }
 
     fn catalog(url: &str, libraries: Vec<Library>) -> Catalog {
-        Catalog { id: "catalog-1".into(), service: Service::Jellyfin, url: url.into(), user: None, libraries }
+        Catalog { id: "catalog-1".into(), service: "jellyfin".into(), url: url.into(), user: None, libraries }
     }
 
     #[test]
     fn takes_addresses_as_people_write_them() {
         for text in ["nas:8096", "http://NAS:8096", " http://nas:8096/ ", "http://nas:8096/web/#/home.html", "HTTP://nas:8096/web/index.html#!/home"] {
-            assert_eq!(address(Service::Jellyfin, text).as_deref(), Ok("http://nas:8096"), "{text}");
+            assert_eq!(address("Jellyfin", "/web", text).as_deref(), Ok("http://nas:8096"), "{text}");
         }
-        assert_eq!(address(Service::Navidrome, "https://nas/music/app/#/album").as_deref(), Ok("https://nas/music"));
-        assert_eq!(address(Service::Navidrome, "Nas/Music").as_deref(), Ok("http://nas/Music"));
+        assert_eq!(address("Navidrome", "/app", "https://nas/music/app/#/album").as_deref(), Ok("https://nas/music"));
+        assert_eq!(address("Navidrome", "/app", "Nas/Music").as_deref(), Ok("http://nas/Music"));
         for text in ["", "http://", "ftp://nas", r"\\nas\films", "http://me:secret@nas", "my nas"] {
-            assert!(address(Service::Jellyfin, text).is_err(), "{text}");
+            assert!(address("Jellyfin", "/web", text).is_err(), "{text}");
         }
     }
 

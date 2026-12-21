@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { attempt, button, el, factList } from '../shared/dom'
+import { EDIT_TAGS, isOn } from '../shared/modules'
 import type { Entry } from '../shared/types'
 
 /** A sound file's tags; one left out isn't set. */
@@ -55,7 +56,8 @@ export class TagsView {
   private read(): void {
     const isSet = SHOWN.some((key) => this.tags[key] != null)
     const rows = SHOWN.map((key): [string, string] => [LABELS[key], String(this.tags[key] ?? 'Not set')])
-    const head = el('h3', '', 'Tags', button('quiet', ['Edit'], () => this.edit()))
+    const edit = isOn(EDIT_TAGS) ? [button('quiet', ['Edit'], () => this.edit())] : []
+    const head = el('h3', '', 'Tags', ...edit)
     this.element.replaceChildren(head, isSet ? factList(rows) : el('p', 'muted', 'None in the file.'))
   }
 

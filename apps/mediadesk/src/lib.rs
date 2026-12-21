@@ -12,6 +12,7 @@ mod file_ops;
 mod file_ops_cmds;
 mod library_cmds;
 mod media;
+mod modules;
 mod network;
 mod network_cmds;
 mod open_with;
@@ -92,9 +93,9 @@ pub fn run() {
             actions_cmds::add_action,
             actions_cmds::remove_action,
             actions_cmds::run_action,
+            modules::modules,
+            modules::set_module,
             tools::cmds::file_tools,
-            tools::cmds::modules,
-            tools::cmds::set_module,
             tools::cmds::room_beside,
             tools::cmds::run_tool,
             tools::cmds::tool_progress,

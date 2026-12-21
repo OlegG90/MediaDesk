@@ -4,6 +4,7 @@ use super::lookup::{self, SourceInfo};
 use super::pi::Pi;
 use super::{places, tell_services, Agent};
 use crate::catalogs::shelves;
+use crate::media::check_edit_tags;
 use crate::{dialogs, CmdResult};
 use media_core::desk::Desk;
 use media_core::lookups::Kind;
@@ -12,7 +13,7 @@ use media_core::settings::{AgentModel, Dock};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 /// A model Pi has.
 #[derive(Serialize)]
@@ -124,19 +125,29 @@ pub(crate) async fn agent_abort(agent: State<'_, Agent>) -> CmdResult<()> {
     agent.pi().await?.ask("abort", json!({})).await.map(|_| ())
 }
 
-/// Starts a new chat, with no files selected.
+/// Starts a new chat with the same model, and no files selected.
 #[tauri::command(async)]
 pub(crate) async fn agent_new(agent: State<'_, Agent>) -> CmdResult<()> {
     let pi = agent.pi().await?;
     pi.ask("abort", json!({})).await?;
+    let state = pi.ask("get_state", json!({})).await?;
     pi.ask("new_session", json!({})).await?;
-    agent.forget()
+    agent.forget()?;
+    // Pi goes back to its own model, while the panel shows this one.
+    match model(&state["model"]) {
+        Some(Model { provider, id, .. }) => use_model(&pi, &AgentModel { provider, id }).await,
+        None => Ok(()),
+    }
 }
 
 /// Applies the names and tags of the preview `id` to the files with these keys.
 #[tauri::command(async)]
 pub(crate) async fn agent_apply(app: AppHandle, agent: State<'_, Agent>, id: u64, keys: Vec<String>) -> CmdResult<Outcome> {
     let _turn = agent.begin()?;
+    if agent.plan.changes_tags(id, &keys) {
+        // It may have been turned off since the agent proposed them.
+        check_edit_tags(&app.state::<Desk>())?;
+    }
     let outcome = agent.plan.apply_logged(id, keys, agent.log.clone(), agent.watch(&app)).await?;
     agent.renamed("applied the changes", &outcome);
     tell_services(&app, &outcome);
@@ -178,7 +189,8 @@ pub(crate) async fn place_apply(
     keep: bool,
 ) -> CmdResult<Outcome> {
     let _turn = agent.begin()?;
-    let placed = agent.places.lock().unwrap().take(id, &keys)?;
+    let shelves = app.state::<Desk>().store.read(shelves::shelves);
+    let placed = agent.places.lock().unwrap().take(id, &keys, &shelves)?;
     agent.put(&app, placed, keep).await
 }
 

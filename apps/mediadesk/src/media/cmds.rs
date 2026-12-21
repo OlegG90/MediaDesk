@@ -3,7 +3,7 @@
 use super::audio::{self, AudioInfo};
 use super::names::{self, Given};
 use super::video::{self, VideoInfo};
-use super::ffprobe;
+use super::{check_edit_tags, ffprobe};
 use crate::CmdResult;
 use media_core::busy::Write;
 use media_core::desk::Desk;
@@ -58,6 +58,7 @@ pub(crate) async fn file_details(desk: State<'_, Desk>, cache: State<'_, InfoCac
 /// Writes tag fields to a file; what was read of it before is dropped.
 #[tauri::command(async)]
 pub(crate) async fn set_tags(desk: State<'_, Desk>, cache: State<'_, InfoCache>, key: String, edit: TagEdit) -> CmdResult<()> {
+    check_edit_tags(&desk)?;
     let path = desk.library.resolve(&key)?;
     within(TO_WRITE, "the writing", move || {
         let _write = Write::start();

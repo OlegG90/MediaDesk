@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { ChangeList, files } from './shared/changes'
 import { PlacesDialog, type Plan, type Progress } from './places'
 import { attempt, button, el, find } from './shared/dom'
+import { EDIT_TAGS, isOn, onModules } from './shared/modules'
 import type { Entry, Outcome, Preview } from './shared/types'
 
 const TEMPLATE = `
@@ -160,6 +161,7 @@ export class AgentPanel {
     ).catch(console.error)
     listen<Plan>('agent-places', ({ payload }) => this.places.show(payload)).catch(console.error)
     listen<Progress>('agent-progress', ({ payload }) => this.showProgress(payload)).catch(console.error)
+    onModules(() => this.render())
     this.choose('', [])
     this.chosen = null
   }
@@ -193,9 +195,16 @@ export class AgentPanel {
     })
   }
 
+  /** What the button asks the agent for. */
+  private get proposes(): string {
+    return this.hasTags && isOn(EDIT_TAGS) ? 'Propose names and tags' : 'Propose names'
+  }
+
   private propose(): void {
-    if (this.hasTags) this.request('tags', this.acceptedTags, 'Propose names and tags for the selected files.')
-    else void this.send('Propose names for the selected files.')
+    const message = `${this.proposes} for the selected files.`
+    // Names for music are made of its tags too.
+    if (this.hasTags) this.request('tags', this.acceptedTags, message)
+    else void this.send(message)
   }
 
   private findPlaces(): void {
@@ -276,8 +285,16 @@ export class AgentPanel {
   }
 
   private startAnew(): Promise<void> {
+    // Until the new chat has the model shown, nothing is sent.
+    this.switching = true
+    this.render()
     return attempt(this.error, async () => {
-      await invoke('agent_new')
+      try {
+        await invoke('agent_new')
+      } finally {
+        this.switching = false
+        this.render()
+      }
       this.empty()
     })
   }
@@ -344,7 +361,7 @@ export class AgentPanel {
     find<HTMLButtonElement>(this.form, '.send').disabled = !can
     find<HTMLButtonElement>(this.form, '.stop').hidden = !this.busy
     const propose = find<HTMLButtonElement>(this.form, '.propose')
-    propose.textContent = this.hasTags ? 'Propose names and tags' : 'Propose names'
+    propose.textContent = this.proposes
     propose.hidden = !this.hasFiles
     propose.disabled = !can && this.accepted
     find<HTMLButtonElement>(this.form, '.put').hidden = !this.hasFiles
