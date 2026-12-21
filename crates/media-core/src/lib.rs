@@ -13,6 +13,7 @@ pub mod library;
 pub mod listing;
 pub mod lookups;
 pub mod media;
+pub mod modules;
 pub mod placing;
 pub mod programs;
 pub mod rename;

@@ -1,8 +1,9 @@
 //! The folders of the catalogs' libraries that can be reached from here: what is
 //! in them, and how their services hear that something came in.
 
-use super::{ask, find, login, open};
-use media_core::catalogs::{below, Kind, Service};
+use super::service::{service, About};
+use super::{ask, find_on, login, open};
+use media_core::catalogs::{below, Kind};
 use media_core::desk::Desk;
 use media_core::media::FileKind;
 use media_core::settings::Settings;
@@ -26,7 +27,7 @@ const SYSTEM: [&str; 8] =
 pub(crate) struct Shelf {
     /// The catalog's id.
     catalog: String,
-    pub(crate) service: Service,
+    pub(crate) service: &'static About,
     /// The library's name.
     pub(crate) name: String,
     pub(crate) kind: Kind,
@@ -53,10 +54,12 @@ impl Item {
     }
 }
 
-/// The folders of all libraries whose place here is known.
+/// The folders of all libraries whose place here is known, but those of a
+/// service that is turned off.
 pub(crate) fn shelves(settings: &Settings) -> Vec<Shelf> {
     let mut shelves = Vec::new();
-    for catalog in &settings.catalogs {
+    for catalog in settings.catalogs_on() {
+        let Ok(service) = service(&catalog.service) else { continue };
         for library in &catalog.libraries {
             let this = catalog.library_ref(library);
             let kinds = [Kind::Films, Kind::Series, Kind::Music];
@@ -64,7 +67,7 @@ pub(crate) fn shelves(settings: &Settings) -> Vec<Shelf> {
             let known = library.folders.iter().filter_map(|folder| Some((folder.server.clone(), folder.here.clone()?)));
             shelves.extend(known.map(|(server, here)| Shelf {
                 catalog: catalog.id.clone(),
-                service: catalog.service,
+                service: service.about(),
                 name: library.name.clone(),
                 kind: library.kind,
                 count: library.count,
@@ -190,14 +193,14 @@ fn has_words(name: &str, wanted: &[String]) -> bool {
 }
 
 /// Looks for a title or an artist in these folders, by the names in them and
-/// by what Jellyfin calls them. Returns each with its folder's number in
+/// by what the services call them. Returns each with its folder's number in
 /// `shelves`, and what couldn't be asked.
 pub(crate) async fn search(desk: &Desk, shelves: &[Shelf], query: &str, kind: Option<Kind>) -> (Vec<(usize, Item)>, Vec<String>) {
     let query_words = words(query);
     let wanted: Vec<(usize, &Shelf)> =
         shelves.iter().enumerate().filter(|(_, shelf)| kind.is_none_or(|kind| shelf.kind.takes(kind))).collect();
-    let services: BTreeSet<&str> =
-        wanted.iter().filter(|(_, shelf)| shelf.service == Service::Jellyfin).map(|(_, shelf)| shelf.catalog.as_str()).collect();
+    let knowing = wanted.iter().filter(|(_, shelf)| shelf.service.knows_titles);
+    let services: BTreeMap<&str, &str> = knowing.map(|(_, shelf)| (shelf.catalog.as_str(), shelf.service.label)).collect();
     let by_name = async {
         let named = |(number, shelf): &(usize, &Shelf)| {
             let (number, shelf, words) = (*number, (*shelf).clone(), query_words.clone());
@@ -212,8 +215,8 @@ pub(crate) async fn search(desk: &Desk, shelves: &[Shelf], query: &str, kind: Op
     };
     let by_title = async {
         let mut found = Vec::new();
-        for catalog in services {
-            found.push((catalog, titled(desk, catalog, query).await));
+        for (catalog, label) in services {
+            found.push((catalog, label, titled(desk, catalog, query).await));
         }
         found
     };
@@ -225,10 +228,10 @@ pub(crate) async fn search(desk: &Desk, shelves: &[Shelf], query: &str, kind: Op
             Err(why) => failed.push(why),
         }
     }
-    for (catalog, paths) in by_title {
+    for (catalog, label, paths) in by_title {
         let paths = paths.unwrap_or_else(|_| {
             // Why has the server's address, which is not for the model.
-            failed.push("Jellyfin could not be asked".into());
+            failed.push(format!("{label} could not be asked"));
             Vec::new()
         });
         for path in paths {
@@ -249,7 +252,7 @@ pub(crate) async fn search(desk: &Desk, shelves: &[Shelf], query: &str, kind: Op
 
 /// Where the service has films and series with this title.
 async fn titled(desk: &Desk, catalog: &str, query: &str) -> Result<Vec<String>, String> {
-    let session = open(login(&find(desk, catalog)?)?).await?;
+    let session = open(login(&find_on(desk, catalog)?)?).await?;
     let query = query.to_string();
     ask(&session, move |session| session.titled(&query)).await
 }
@@ -258,7 +261,7 @@ async fn titled(desk: &Desk, catalog: &str, query: &str) -> Result<Vec<String>, 
 /// there again. Returns what went wrong.
 pub(crate) async fn touched(desk: &Desk, files: &[PathBuf]) -> Vec<String> {
     let shelves = desk.store.read(shelves);
-    let mut paths: BTreeMap<&str, (Service, BTreeSet<String>)> = BTreeMap::new();
+    let mut paths: BTreeMap<&str, (&About, BTreeSet<String>)> = BTreeMap::new();
     for shelf in &shelves {
         let inside: BTreeSet<String> = files.iter().filter_map(|file| shelf.on_server(file)).collect();
         if !inside.is_empty() {
@@ -268,11 +271,11 @@ pub(crate) async fn touched(desk: &Desk, files: &[PathBuf]) -> Vec<String> {
     let mut failed = Vec::new();
     for (catalog, (service, paths)) in paths {
         let told = async {
-            let session = open(login(&find(desk, catalog)?)?).await?;
+            let session = open(login(&find_on(desk, catalog)?)?).await?;
             ask(&session, move |session| session.look_again(paths)).await
         };
         if let Err(why) = told.await {
-            failed.push(format!("{} will see the change only at its next scan: {why}", service.name()));
+            failed.push(format!("{} will see the change only at its next scan: {why}", service.label));
         }
     }
     failed
@@ -284,7 +287,7 @@ mod tests {
 
     fn shelf(kind: Kind, server: &str, here: &Path) -> Shelf {
         let (catalog, name) = ("catalog-1".into(), "Library".into());
-        Shelf { catalog, service: Service::Jellyfin, name, kind, count: None, main_for: vec![], server: server.into(), here: here.into() }
+        Shelf { catalog, service: service("jellyfin").unwrap().about(), name, kind, count: None, main_for: vec![], server: server.into(), here: here.into() }
     }
 
     fn filled(files: &[&str]) -> tempfile::TempDir {

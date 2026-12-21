@@ -1,19 +1,31 @@
 //! Commands of the Catalogs page.
 
-use super::service::Login;
-use super::Match;
+use super::service::{service, About, Login, ALL};
+use super::{module, Match};
 use crate::{network_cmds, CmdResult};
-use media_core::catalogs::{address, Catalog, Kind, LibraryRef, Service};
+use media_core::catalogs::{Catalog, Kind, LibraryRef};
 use media_core::desk::Desk;
+use media_core::modules::is_on;
 use media_core::placing;
 use media_core::settings::{FolderTemplates, Settings};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
 use tauri::{AppHandle, State};
 
+/// A service, as the window shows it.
+#[derive(Serialize)]
+struct Offered {
+    #[serde(flatten)]
+    about: &'static About,
+    /// It isn't turned off in System > Modules.
+    on: bool,
+}
+
 /// What the page shows.
 #[derive(Serialize)]
 pub(crate) struct Catalogs {
+    /// Every service there is.
+    services: Vec<Offered>,
     catalogs: Vec<Catalog>,
     /// The library for what is new, of each kind that has one.
     main: BTreeMap<Kind, LibraryRef>,
@@ -23,7 +35,9 @@ pub(crate) struct Catalogs {
 #[tauri::command]
 pub(crate) fn catalogs(desk: State<Desk>) -> CmdResult<Catalogs> {
     let kinds = [Kind::Films, Kind::Series, Kind::Music];
+    let offered = |about: &'static About, off: &[String]| Offered { about, on: is_on(&module(about.id), off) };
     Ok(desk.store.read(|s| Catalogs {
+        services: ALL.iter().map(|service| offered(service.about(), &s.disabled_modules)).collect(),
         catalogs: s.catalogs.clone(),
         main: kinds.into_iter().filter_map(|kind| Some((kind, s.main_library(kind)?))).collect(),
     }))
@@ -34,25 +48,14 @@ pub(crate) fn catalogs(desk: State<Desk>) -> CmdResult<Catalogs> {
 #[tauri::command(async)]
 pub(crate) async fn connect_catalog(
     desk: State<'_, Desk>,
-    service: Service,
+    service: String,
     url: String,
     user: String,
     secret: String,
 ) -> CmdResult<String> {
-    let url = address(service, &url)?;
-    let (user, secret) = match service {
-        // The key goes into a header: nothing may end it there.
-        Service::Jellyfin => match secret.trim() {
-            "" => return Err("Jellyfin needs an API key.".into()),
-            key if key.chars().all(|c| c.is_ascii_alphanumeric()) => (None, key.to_string()),
-            _ => return Err("An API key of Jellyfin has only letters and digits.".into()),
-        },
-        Service::Navidrome => match user.trim() {
-            user if user.is_empty() || secret.is_empty() => return Err("Navidrome needs a name and password.".into()),
-            user => (Some(user.to_string()), secret),
-        },
-    };
-    super::connect(&desk, Login { service, url, user, secret }).await
+    let service = self::service(&service)?;
+    super::check_on(&desk, service.about())?;
+    super::connect(&desk, Login::entered(service, &url, &user, &secret)?).await
 }
 
 /// Reads the catalog's libraries again. Returns whether there are folders to look for.
@@ -81,7 +84,7 @@ pub(crate) async fn suggest_folder(
     library: String,
     server: String,
 ) -> CmdResult<Option<String>> {
-    let catalog = super::find(&desk, &id)?;
+    let catalog = super::find_on(&desk, &id)?;
     let session = super::open(super::login(&catalog)?).await?;
     let found = super::locate(&session, &catalog, &library, &server, &mut HashSet::new()).await?;
     Ok(found.map(|(here, _)| here.to_string_lossy().into_owned()))
@@ -98,7 +101,7 @@ pub(crate) async fn place_folder(
     server: String,
     path: String,
 ) -> CmdResult<bool> {
-    let catalog = super::find(&desk, &id)?;
+    let catalog = super::find_on(&desk, &id)?;
     let here = network_cmds::path_at(&path).ok_or(r"Enter a whole address, like \\computer\folder.")?;
     if !network_cmds::open(&app, &here).await? {
         return Ok(false);
@@ -106,7 +109,7 @@ pub(crate) async fn place_folder(
     let session = super::open(super::login(&catalog)?).await?;
     let files = super::files(&session, &library, &server).await?;
     if super::compare(&here, &files).await? == Match::Other {
-        let name = catalog.service.name();
+        let name = service(&catalog.service)?.about().label;
         return Err(format!("It isn't the same folder: {name}'s files in {server} aren't in {}.", here.display()));
     }
     super::change(&desk, &catalog, |catalog| {

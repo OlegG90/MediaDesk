@@ -112,7 +112,7 @@ pub(super) async fn libraries(desk: &Desk) -> (Vec<Shelf>, Value) {
         .enumerate()
         .map(|(number, shelf)| {
             json!({
-                "library": number, "catalog": shelf.service.name(), "name": shelf.name, "kind": shelf.kind,
+                "library": number, "catalog": shelf.service.label, "name": shelf.name, "kind": shelf.kind,
                 "count": shelf.count, "mainFor": shelf.main_for,
             })
         })
@@ -312,7 +312,7 @@ impl Row {
         let place = self.place.as_ref().map(|(shelf, way)| {
             let folders = way.iter().zip(&self.checked.fresh);
             let way = folders.map(|(name, fresh)| ShownFolder { name: name.clone(), fresh: *fresh }).collect();
-            ShownPlace { catalog: shelf.service.name(), library: shelf.name.clone(), way }
+            ShownPlace { catalog: shelf.service.label, library: shelf.name.clone(), way }
         });
         ShownRow {
             key: file.key.clone(),
@@ -329,7 +329,7 @@ impl Row {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use media_core::catalogs::{Catalog, Folder, Library, Service};
+    use media_core::catalogs::{Catalog, Folder, Library};
     use std::fs;
 
     /// Two libraries, `films` and `music`, with their folders in `dir`.
@@ -341,7 +341,7 @@ mod tests {
             Library { id: name.into(), name: name.into(), kind, count: None, folders }
         };
         let libraries = vec![library("films", Kind::Films), library("music", Kind::Music)];
-        let catalog = Catalog { id: "c".into(), service: Service::Jellyfin, url: "http://nas".into(), user: None, libraries };
+        let catalog = Catalog { id: "c".into(), service: "jellyfin".into(), url: "http://nas".into(), user: None, libraries };
         shelves::shelves(&Settings { catalogs: vec![catalog], ..Settings::default() })
     }
 

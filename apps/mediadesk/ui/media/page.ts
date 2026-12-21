@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { el, whenReleased } from '../shared/dom'
 import type { FlyoutEntry, Point } from '../shared/flyout'
+import { EDIT_TAGS, isOn } from '../shared/modules'
 import type { AskedFile, Entry, Source, Target } from '../shared/types'
 import { fileDetails } from './detail'
 import { DetailsPane } from './details'
@@ -150,7 +151,7 @@ export class MediaPage {
       { label: 'Open with', run: () => {}, items: () => openWithMenu(entry), disabled: away },
       { label: 'Details', run: () => void this.showDetails(item) },
       'separator',
-      ...(entry.tags ? [{ label: 'Edit tags', run: () => void this.editTags(item), disabled: away }] : []),
+      ...(entry.tags && isOn(EDIT_TAGS) ? [{ label: 'Edit tags', run: () => void this.editTags(item), disabled: away }] : []),
       ...(hasName(entry) ? [{ label: 'Rename…', run: () => this.rename.show(name, [entry]), disabled: away }] : []),
       ...(hasName(entry) ? [{ label: 'Put into a catalog…', run: () => this.options.put(name, [entry]), disabled: away }] : []),
       ...(hasName(entry) ? [{ label: 'Ask the agent…', run: () => this.options.ask(name, [entry]), disabled: away }] : []),

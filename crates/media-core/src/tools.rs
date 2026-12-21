@@ -6,6 +6,7 @@
 
 use crate::busy::Write;
 use crate::library::{is_unchanged, Entry, PART};
+use crate::modules::{self, Module};
 use crate::programs::Program;
 use crate::rename::{file_name, move_file, stem};
 use serde::Serialize;
@@ -77,33 +78,22 @@ pub struct Offer {
     problem: Option<String>,
 }
 
-/// A tool as the settings list it.
-#[derive(Debug, PartialEq, Serialize)]
-pub struct Module {
-    id: &'static str,
-    label: &'static str,
-    what: &'static str,
-    on: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    problem: Option<String>,
-}
-
 /// The tools that are for any of the files, without those whose ids are in `off`.
 pub fn offers(tools: &[&dyn Tool], files: &[Entry], off: &[String], find: Find) -> Vec<Offer> {
     let offer = |tool: &&dyn Tool| {
         let keys: Vec<_> = files.iter().filter(|file| tool.accepts(file)).map(|file| file.key.clone()).collect();
         (!keys.is_empty()).then(|| Offer { id: tool.id(), label: tool.label(), keys, problem: programs(*tool, find).err() })
     };
-    tools.iter().filter(|tool| is_on(**tool, off)).filter_map(offer).collect()
+    tools.iter().filter(|tool| modules::is_on(tool.id(), off)).filter_map(offer).collect()
 }
 
 /// Every tool, for the settings.
 pub fn modules(tools: &[&dyn Tool], off: &[String], find: Find) -> Vec<Module> {
     let module = |tool: &&dyn Tool| Module {
-        id: tool.id(),
+        id: tool.id().into(),
         label: tool.label(),
         what: tool.what(),
-        on: is_on(*tool, off),
+        on: modules::is_on(tool.id(), off),
         problem: programs(*tool, find).err(),
     };
     tools.iter().map(module).collect()
@@ -112,14 +102,8 @@ pub fn modules(tools: &[&dyn Tool], off: &[String], find: Find) -> Vec<Module> {
 /// The tool with this id, unless it is turned off.
 pub fn find<'a>(tools: &[&'a dyn Tool], id: &str, off: &[String]) -> Result<&'a dyn Tool, String> {
     let tool = tools.iter().find(|tool| tool.id() == id).ok_or("there is no such tool")?;
-    if !is_on(*tool, off) {
-        return Err(format!("{} is turned off in System > Modules", tool.label()));
-    }
+    modules::check(tool.id(), tool.label(), off)?;
     Ok(*tool)
-}
-
-fn is_on(tool: &dyn Tool, off: &[String]) -> bool {
-    !off.iter().any(|id| id == tool.id())
 }
 
 /// Where the programs of a tool are, or which of them is missing.

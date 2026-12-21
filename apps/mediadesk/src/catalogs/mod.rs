@@ -2,21 +2,29 @@
 //! app knows which library and folder a file belongs in.
 
 pub(crate) mod cmds;
+mod jellyfin;
+mod navidrome;
 mod service;
 pub(crate) mod shelves;
 
-use media_core::catalogs::Catalog;
+pub(crate) use service::modules;
+
+use media_core::catalogs::{module, Catalog};
 use media_core::desk::Desk;
 use media_core::library::State;
+use media_core::modules;
 use media_core::scanner;
 use media_core::store;
-use service::{Login, Session};
+use service::{service, About, Connection, Login};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::async_runtime::spawn_blocking;
 use tokio::time::timeout;
+
+/// A service that was signed in to, for questions off the UI thread.
+type Session = Arc<dyn Connection>;
 
 /// How long looking for files in a folder may take.
 const LOOK_TIMEOUT: Duration = Duration::from_secs(20);
@@ -38,22 +46,35 @@ fn find(desk: &Desk, id: &str) -> Result<Catalog, String> {
     found.ok_or_else(|| "the catalog is gone".into())
 }
 
+/// The catalog `id`, unless its service is turned off.
+fn find_on(desk: &Desk, id: &str) -> Result<Catalog, String> {
+    let catalog = find(desk, id)?;
+    check_on(desk, service(&catalog.service)?.about())?;
+    Ok(catalog)
+}
+
+/// Refuses a service that is turned off.
+fn check_on(desk: &Desk, about: &About) -> Result<(), String> {
+    desk.store.read(|s| modules::check(&module(about.id), about.label, &s.disabled_modules))
+}
+
 /// Signs in and keeps the service with its libraries. One that is there already
 /// gets the new key or password. Returns its id.
 async fn connect(desk: &Desk, login: Login) -> Result<String, String> {
-    let session = open(login).await?;
-    let libraries = ask(&session, Session::libraries).await?;
-    let Login { service, url, user, secret } = &session.login;
-    service::keep_secret(url, secret)?;
+    let session = open(login.clone()).await?;
+    let libraries = ask(&session, |session| session.libraries()).await?;
+    let Login { service, url, user, secret } = login;
+    let service = service.about().id;
+    service::keep_secret(&url, &secret)?;
     let mut id = String::new();
     desk.store.change(|s| {
-        let place = s.catalogs.iter().position(|one| one.url == *url).unwrap_or_else(|| {
+        let place = s.catalogs.iter().position(|one| one.url == url).unwrap_or_else(|| {
             let id = store::next_id(s.catalogs.iter().map(|one| one.id.as_str()), "catalog");
-            s.catalogs.push(Catalog { id, service: *service, url: url.clone(), user: None, libraries: Vec::new() });
+            s.catalogs.push(Catalog { id, service: service.into(), url, user: None, libraries: Vec::new() });
             s.catalogs.len() - 1
         });
         let catalog = &mut s.catalogs[place];
-        (catalog.service, catalog.user) = (*service, user.clone());
+        (catalog.service, catalog.user) = (service.into(), user);
         catalog.update(libraries);
         id = catalog.id.clone();
     })?;
@@ -62,8 +83,8 @@ async fn connect(desk: &Desk, login: Login) -> Result<String, String> {
 
 /// Reads the libraries again. Returns whether there are folders to look for.
 async fn refresh(desk: &Desk, id: &str) -> Result<bool, String> {
-    let catalog = find(desk, id)?;
-    let libraries = ask(&open(login(&catalog)?).await?, Session::libraries).await?;
+    let catalog = find_on(desk, id)?;
+    let libraries = ask(&open(login(&catalog)?).await?, |session| session.libraries()).await?;
     let mut wanted = false;
     change(desk, &catalog, |catalog| {
         catalog.update(libraries);
@@ -95,26 +116,26 @@ fn remove(desk: &Desk, id: &str) -> Result<(), String> {
 
 /// What the catalog's service is asked with.
 fn login(catalog: &Catalog) -> Result<Login, String> {
-    let Catalog { service, url, user, .. } = catalog;
-    Ok(Login { service: *service, url: url.clone(), user: user.clone(), secret: service::secret(url)? })
+    let Catalog { url, user, .. } = catalog;
+    Ok(Login { service: service(&catalog.service)?, url: url.clone(), user: user.clone(), secret: service::secret(url)? })
 }
 
 /// Signs in off the UI thread.
-async fn open(login: Login) -> Result<Arc<Session>, String> {
-    spawn_blocking(move || login.open().map(Arc::new)).await.map_err(|e| e.to_string())?
+async fn open(login: Login) -> Result<Session, String> {
+    spawn_blocking(move || login.open()).await.map_err(|e| e.to_string())?
 }
 
 /// Asks the service off the UI thread.
 async fn ask<T: Send + 'static>(
-    session: &Arc<Session>,
-    question: impl FnOnce(&Session) -> Result<T, String> + Send + 'static,
+    session: &Session,
+    question: impl FnOnce(&dyn Connection) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     let session = session.clone();
-    spawn_blocking(move || question(&session)).await.map_err(|e| e.to_string())?
+    spawn_blocking(move || question(&*session)).await.map_err(|e| e.to_string())?
 }
 
 /// Some of the files in the server's folder, as paths below it.
-async fn files(session: &Arc<Session>, library: &str, server: &str) -> Result<Vec<PathBuf>, String> {
+async fn files(session: &Session, library: &str, server: &str) -> Result<Vec<PathBuf>, String> {
     let (library, server) = (library.to_string(), server.to_string());
     ask(session, move |session| session.files(&library, &server)).await
 }
@@ -138,7 +159,7 @@ async fn compare(folder: &Path, files: &[PathBuf]) -> Result<Match, String> {
 /// them it is the likeliest place that opens, or that asks for a name first, or
 /// the one the service names. `silent` has the computers that didn't answer.
 async fn locate(
-    session: &Arc<Session>,
+    session: &Session,
     catalog: &Catalog,
     library: &str,
     server: &str,
@@ -179,7 +200,7 @@ fn computer_of(path: &Path) -> String {
 /// files tell for sure. A folder that can't be looked for is left for the next
 /// time, and the others are still looked for.
 async fn locate_all(desk: &Desk, id: &str) -> Result<(), String> {
-    let catalog = find(desk, id)?;
+    let catalog = find_on(desk, id)?;
     let wanted = catalog.wanted();
     if wanted.is_empty() {
         return Ok(());
@@ -207,7 +228,6 @@ async fn locate_all(desk: &Desk, id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use media_core::catalogs::Service;
 
     #[tokio::test]
     async fn tells_a_folder_by_its_files() {
@@ -223,7 +243,7 @@ mod tests {
     fn a_late_answer_leaves_another_catalog_with_the_same_id_alone() {
         let dir = tempfile::tempdir().unwrap();
         let desk = Desk::load(&dir.path().join("mediadesk.json"));
-        let catalog = |url: &str| Catalog { id: "catalog-1".into(), service: Service::Jellyfin, url: url.into(), user: None, libraries: vec![] };
+        let catalog = |url: &str| Catalog { id: "catalog-1".into(), service: "jellyfin".into(), url: url.into(), user: None, libraries: vec![] };
         desk.store.update(|s| s.catalogs.push(catalog("http://new")));
         let mut called = Vec::new();
         for url in ["http://old", "http://new"] {

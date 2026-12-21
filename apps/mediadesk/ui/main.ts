@@ -14,6 +14,7 @@ import { NameSettings } from './names'
 import { Programs } from './programs'
 import { RunStrip } from './runs'
 import { el, find } from './shared/dom'
+import { loadModules } from './shared/modules'
 import { NavPane, type NavGroup, type NavItem } from './shared/pane'
 import type { AskedFile, Source } from './shared/types'
 
@@ -134,6 +135,7 @@ async function showAsked(): Promise<void> {
 
 show('media')
 void programs.load()
+void loadModules().catch(console.error)
 // The page may have been loaded again while a tool runs.
 watchRuns()
 // Listening first: a file asked for in between is then not missed.

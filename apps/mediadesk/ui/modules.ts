@@ -1,23 +1,21 @@
-import { invoke } from '@tauri-apps/api/core'
 import { attempt, el } from './shared/dom'
+import { loadModules, setModule, type Module } from './shared/modules'
 
-interface Module {
-  id: string
-  label: string
-  what: string
-  on: boolean
-  /** Why it can't run on this computer. */
-  problem?: string
-}
-
-/** The tools, each with a switch. */
+/** The modules, each with a switch. */
 export class ModuleSettings {
   readonly element = el('div')
 
   async load(): Promise<void> {
-    const modules = await invoke<Module[]>('modules')
-    const note = el('p', 'muted', 'A module that is off disappears from the menus.')
-    this.element.replaceChildren(note, ...modules.map((module) => this.row(module)))
+    const { files, catalogs } = await loadModules()
+    const rows = (modules: Module[]): HTMLElement[] => modules.map((module) => this.row(module))
+    this.element.replaceChildren(
+      el('p', 'muted', 'A module that is off disappears from the menus.'),
+      el('h2', '', 'Work on files'),
+      ...rows(files),
+      el('h2', '', 'Catalogs'),
+      el('p', 'muted', 'The agent doesn’t see the libraries of one that is off. Its address and key are kept for when it is on again.'),
+      ...rows(catalogs),
+    )
   }
 
   private row({ id, label, what, on, problem }: Module): HTMLElement {
@@ -27,7 +25,7 @@ export class ModuleSettings {
     const error = el('p', 'error')
     error.hidden = true
     toggle.addEventListener('change', () => {
-      void attempt(error, () => invoke('set_module', { id, on: toggle.checked }))
+      void attempt(error, () => setModule(id, toggle.checked))
     })
     const text = el('span', 'card-text', label, el('div', 'note muted', what))
     if (problem) text.append(el('div', 'note error', problem))
