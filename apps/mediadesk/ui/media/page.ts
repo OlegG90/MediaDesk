@@ -26,6 +26,8 @@ interface PageOptions {
   ask: (what: string, entries: Entry[]) => void
   /** Has the agent find places in the catalogs for the files. */
   put: (what: string, entries: Entry[]) => void
+  /** Brings the details in sight. */
+  revealDetails: () => void
   /** Hears that a tool has started. */
   onToolStarted: () => void
   /** Hears which added folder is open, if one is. */
@@ -34,15 +36,16 @@ interface PageOptions {
   onFolders: (sources: Source[], names: Map<string, string>) => void
 }
 
-/** The page with the media files: the list, and the details of one beside it. */
+/** The page with the media files. The details of the one chosen go to the right panel. */
 export class MediaPage {
   readonly element = el('div', 'library-view')
   private readonly list: FileList
-  private readonly details: DetailsPane
+  readonly details: DetailsPane
   private readonly rename = new RenameDialog(() => this.rescan())
   private readonly network = new NetworkDialog()
   private readonly newFolder = new FolderDialog()
   private readonly editTracks = new EditTracksDialog(() => this.options.onToolStarted())
+  private readonly dialogs = [this.rename, this.network, this.newFolder, this.editTracks]
   /** What opens the tools, by their ids. */
   private readonly tools: ToolRunners = {
     [EDIT_TRACKS]: (what, entries, isFolder) => this.editTracks.show(what, entries, isFolder),
@@ -67,10 +70,10 @@ export class MediaPage {
           onFailed: (why) => void this.list.run(() => Promise.reject(why)),
         }),
       tools: this.tools,
-      onClose: () => this.list.select(null),
+      onClear: () => this.list.select(null),
     })
     this.list = new FileList({
-      onSelect: (item) => void this.showDetails(item),
+      onSelect: (item) => void this.choose(item),
       onContextMenu: (item, at) => void openFileMenu(item, at, this.fileMenu(item), this.tools),
       selectionMenu: (items) => this.selectionMenu(items),
       onNewFolder: (source, at) => this.showNewFolder(source, at),
@@ -78,7 +81,9 @@ export class MediaPage {
       onPlace: options.onPlace,
       onAddNetworkFolder: () => this.network.show(),
     })
-    this.element.append(this.list.element, this.details.element, this.rename.element, this.network.element, this.newFolder.element, this.editTracks.element)
+    this.element.append(this.list.element)
+    // The details offer the tools beside the other pages too.
+    document.body.append(...this.dialogs.map(({ element }) => element))
     // Listening first: a change during the first read is then not missed.
     listen('library-changed', () => this.refreshNow()).then(() => this.refreshNow(), console.error)
     this.rescan()
@@ -91,16 +96,18 @@ export class MediaPage {
   show(sourceId?: string): void {
     this.wanted = null
     this.element.hidden = false
-    this.details.hide()
-    this.rename.hide()
-    this.network.hide()
-    this.newFolder.hide()
-    this.editTracks.hide()
+    this.details.clear()
+    this.hideDialogs()
     this.list.open(this.folders.find(({ id }) => id === sourceId))
   }
 
   hide(): void {
     this.element.hidden = true
+    this.hideDialogs()
+  }
+
+  private hideDialogs(): void {
+    for (const dialog of this.dialogs) dialog.hide()
   }
 
   /** Looks for changes in the folders. */
@@ -129,9 +136,15 @@ export class MediaPage {
     void invoke('open_file', { key }).catch(console.error)
   }
 
-  private async showDetails(item: Item): Promise<void> {
+  /** Marks the file as the one chosen; the details follow, in sight or not. */
+  private async choose(item: Item): Promise<void> {
     this.list.select(item.entry.key)
     await this.details.show(item)
+  }
+
+  private async showDetails(item: Item): Promise<void> {
+    this.options.revealDetails()
+    await this.choose(item)
   }
 
   private async editTags(item: Item): Promise<void> {

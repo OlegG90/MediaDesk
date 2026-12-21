@@ -45,7 +45,11 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 ## The window
 
-The look is WinUI 3. The navigation pane, whose width is changed by dragging its edge, has three items: **Media**, which unfolds into the added folders, **Agent**, which opens and closes the agent's panel, and **System**, which unfolds into the panels of settings: General (tray, startup), File names, Catalogs (the services that keep media in libraries), Actions, Programs, Agent (the place of its panel, the databases), and Modules.
+The look is WinUI 3. The window has three parts: the navigation on the left, the content, and a panel on the right. The bar at the top turns the left and the right one on and off, each by itself; the content takes the room they leave. Their widths are changed by dragging their edges. Which are on and how wide they are is remembered. In a window too narrow for all three the right panel covers a part of the content.
+
+The right panel has two views, one at a time, with their tabs in the bar: **Details** of the file chosen in Media, and **Agent**. A click on a file changes what Details shows and neither opens the panel nor switches its tab; "Details", "Edit tags" and "Ask the agent…" in the menus do. The app starts with Details, so that Pi runs only once the agent is opened. The layout is part of the core: it is the frame of the whole app. A new view is one more entry in `main.ts`.
+
+The navigation has two items: **Media**, which unfolds into the added folders, and **System**, which unfolds into the panels of settings: General (tray, startup), File names, Catalogs (the services that keep media in libraries), Actions, Programs, Agent (the databases), and Modules.
 
 ## Media
 
@@ -81,7 +85,7 @@ By template, of a file or of all the videos and sound files in a folder, from th
 
 ## Agent
 
-- A chat panel (right or bottom, a setting) over the installed **Pi Coding Agent** in RPC mode. Media Desk lists the models Pi has and remembers the one chosen; until then it is Pi's default.
+- A chat in the right panel over the installed **Pi Coding Agent** in RPC mode. Media Desk lists the models Pi has and remembers the one chosen; until then it is Pi's default.
 - Acts on the file or folder chosen with "Ask the agent…" in Media's menus (up to 200): names for videos, names and tags for music, and places in the catalogs. It never deletes.
 - Pi has only Media Desk's tools: the selection, lookups in the databases from the settings (TVmaze, TMDb, OMDb, MusicBrainz; *planned:* TVDB), and handing over a plan. No file tools, no shell.
 - **Music**: **Propose names and tags** has the agent compare the title, artist, album and track number with the file's name, its folder and MusicBrainz, and propose what is missing or wrong, with a name by the template. The first time the panel says that tags go to the model's provider too. Covers and lyrics are left alone.

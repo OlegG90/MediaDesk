@@ -29,7 +29,7 @@ Not checked: real libraries, messy names in bulk, tags, other providers.
 ## Decisions (Олег, 2026-12-18)
 
 - **Media Desk is a front-end for Pi, like Pi-Desktop.** A chat panel, not a one-shot call. Pi is set up the way it is now, interactively in its terminal; Media Desk stores no key for it, remembers only which model was chosen in the panel, and lists the models Pi already has.
-- **The panel** docks to the right or the bottom of the window; the place is a setting.
+- **The panel** is a view of the window's right panel, under a tab of its own. Hiding it, or looking at the details, doesn't end the chat.
 - **The agent is utilitarian.** It acts on what is selected: a file or a folder, not the whole library. Usually one item, at most 200 files per request (a downloaded series by seasons). Questions about one item are fine ("find the plot and the cast of this film"); broad questions over the library are not a goal.
 - **What it may change:** names, audio tags, and the place of files: it may propose new folders and moves, such as `Title.(Year)/Season 1/`. It never deletes.
 - **Lookups:** Pi gets only Media Desk's lookup tools (TMDb, TVDB, OMDb, MusicBrainz…). No file tools, no shell, no free web. The list of sources is editable in the settings.
@@ -63,7 +63,7 @@ pi --mode rpc --no-session --no-approve --no-extensions -e <Media Desk's extensi
 - **Chat:** `prompt` sends a message, the event stream shows the answer as it is written, `abort` is the Stop button.
 - **Tools:** `--no-extensions` turns off the user's own Pi extensions; `-e` still loads Media Desk's, and `--tools 'mediadesk_*'` declares only its tools. Built-in `read`, `bash`, `edit` and `write` are not declared.
 - **The working folder is `C:\`.** Pi tells the model which folder it runs in, so it must not be one with the user's name.
-- Pi is looked for at the path chosen in System > Programs, on `PATH`, then in `~/.pi/agent/bin`. No console window. Closing the panel or the window ends Pi and what it started; a Windows job object sees to it even if Media Desk crashes.
+- Pi is looked for at the path chosen in System > Programs, on `PATH`, then in `~/.pi/agent/bin`. No console window. Closing the window ends Pi and what it started; a Windows job object sees to it even if Media Desk crashes.
 
 ### Media Desk's tools
 

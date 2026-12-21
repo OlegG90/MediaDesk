@@ -39,12 +39,13 @@ interface DetailsOptions {
   tools: ToolRunners
   open: (entry: Entry) => void
   load: (entry: Entry) => Promise<Details>
-  onClose: () => void
+  /** The file is no longer shown. */
+  onClear: () => void
 }
 
-/** The pane beside the list with one file's details and every place it is in. */
+/** The right panel's view of one file: its details and every place it is in. */
 export class DetailsPane {
-  readonly element = el('aside', 'details')
+  readonly element = el('section', 'details')
   private readonly options: DetailsOptions
   private item: Item | null = null
   /** What was read from the file; null while it is being read, or can't be. */
@@ -61,11 +62,7 @@ export class DetailsPane {
   constructor(options: DetailsOptions) {
     this.options = options
     this.toolsButton.setAttribute('aria-haspopup', 'menu')
-    this.element.hidden = true
-    this.element.setAttribute('aria-label', 'Details')
-    this.element.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') this.hide()
-    })
+    this.render()
   }
 
   /** The key of the file shown. */
@@ -100,7 +97,7 @@ export class DetailsPane {
       error = String(e)
     }
     await whenReleased()
-    // Closed, or opened for another file, in the meantime.
+    // Cleared, or shown for another file, in the meantime.
     if (this.item?.entry !== item.entry) return
     if (this.editing) {
       this.later = item
@@ -139,7 +136,7 @@ export class DetailsPane {
     if (!before) return
     const now = items.find(({ entry }) => entry.key === before.entry.key)
     if (!now) {
-      this.hide()
+      this.clear()
       return
     }
     const same =
@@ -155,21 +152,23 @@ export class DetailsPane {
     if (looks(now) !== looks(before)) this.render()
   }
 
-  hide(): void {
+  /** Shows no file. */
+  clear(): void {
     if (!this.item) return
     this.item = null
-    this.element.hidden = true
-    this.options.onClose()
+    this.render()
+    this.options.onClear()
   }
 
   private render(): void {
     const { item, details, error } = this
-    if (!item) return
+    if (!item) {
+      this.element.replaceChildren(el('p', 'muted', 'Choose a file in Media to see its details.'))
+      return
+    }
     const { entry, source } = item
     const away = isOffline(source)
 
-    const close = button('quiet icon-only', [icon('close')], () => this.hide())
-    close.setAttribute('aria-label', 'Close details')
     const open = button('primary', [away ? `${item.root} is offline` : 'Open'], () => this.options.open(entry))
     open.disabled = away
 
@@ -185,7 +184,7 @@ export class DetailsPane {
     })
 
     const content = [
-      el('div', 'details-head', el('div', 'grow', el('h2', '', entry.name), el('p', 'muted', summary)), close),
+      el('div', 'details-head', el('h2', '', entry.name), el('p', 'muted', summary)),
       el('div', 'details-run', open, ...(this.tools.length ? [this.toolsButton] : [])),
       ...(error ? [el('p', 'error', error)] : []),
       ...(details?.tags ? [details.tags.element] : []),
@@ -194,7 +193,6 @@ export class DetailsPane {
       el('section', '', el('h3', '', 'Where it is'), el('ul', 'places', ...places)),
     ]
     redraw(this.element, content, (element) => element.className)
-    this.element.hidden = false
   }
 }
 

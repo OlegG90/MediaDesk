@@ -9,7 +9,7 @@ use crate::{dialogs, CmdResult};
 use media_core::desk::Desk;
 use media_core::lookups::Kind;
 use media_core::rename::{self, Outcome};
-use media_core::settings::{AgentModel, Dock};
+use media_core::settings::AgentModel;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
@@ -42,7 +42,6 @@ pub(crate) struct Opened {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AgentSettings {
-    dock: Dock,
     /// The user has read that names leave this computer.
     accepted: bool,
     /// And that names from the catalogs' libraries do.
@@ -79,13 +78,6 @@ pub(crate) async fn agent_open(app: AppHandle, agent: State<'_, Agent>, desk: St
     }
     let state = pi.ask("get_state", json!({})).await?;
     Ok(Opened { installed: true, models, model: model(&state["model"]) })
-}
-
-/// Ends Pi; the chat ends with it.
-#[tauri::command(async)]
-pub(crate) async fn agent_close(agent: State<'_, Agent>) -> CmdResult<()> {
-    agent.stop().await;
-    Ok(())
 }
 
 /// Switches the model until the agent ends.
@@ -214,18 +206,11 @@ pub(crate) async fn agent_undo(app: AppHandle, agent: State<'_, Agent>) -> CmdRe
 #[tauri::command]
 pub(crate) fn agent_settings(agent: State<Agent>, desk: State<Desk>) -> AgentSettings {
     desk.store.read(|s| AgentSettings {
-        dock: s.agent_dock,
         accepted: s.agent_accepted,
         accepted_catalogs: s.agent_accepted_catalogs,
         accepted_tags: s.may_send_tags(),
         undo: agent.log.last(),
     })
-}
-
-/// Puts the panel on the right or at the bottom.
-#[tauri::command]
-pub(crate) fn set_agent_dock(desk: State<Desk>, dock: Dock) -> CmdResult<()> {
-    desk.store.change(|s| s.agent_dock = dock)
 }
 
 /// The user has read where the names go, and with them those in the catalogs or the tags.
