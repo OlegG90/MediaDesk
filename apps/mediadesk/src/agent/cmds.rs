@@ -124,13 +124,19 @@ pub(crate) async fn agent_abort(agent: State<'_, Agent>) -> CmdResult<()> {
     agent.pi().await?.ask("abort", json!({})).await.map(|_| ())
 }
 
-/// Starts a new chat, with no files selected.
+/// Starts a new chat with the same model, and no files selected.
 #[tauri::command(async)]
 pub(crate) async fn agent_new(agent: State<'_, Agent>) -> CmdResult<()> {
     let pi = agent.pi().await?;
     pi.ask("abort", json!({})).await?;
+    let state = pi.ask("get_state", json!({})).await?;
     pi.ask("new_session", json!({})).await?;
-    agent.forget()
+    agent.forget()?;
+    // Pi goes back to its own model, while the panel shows this one.
+    match model(&state["model"]) {
+        Some(Model { provider, id, .. }) => use_model(&pi, &AgentModel { provider, id }).await,
+        None => Ok(()),
+    }
 }
 
 /// Applies the names and tags of the preview `id` to the files with these keys.
