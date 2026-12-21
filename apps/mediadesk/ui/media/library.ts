@@ -126,11 +126,15 @@ export function sortItems(items: Item[], key: SortKey, ascending: boolean): Item
   return [...items].sort((a, b) => sign * compare[key](a, b) || byName(a, b))
 }
 
-/** Whether the item is in the folder `at`, or below it. */
-export const isInside = (item: Item, at: string[]): boolean => at.every((dir, i) => item.dirs[i] === dir)
+/** Whether what has these folders above it is in the folder `at`, or below it. */
+export const isInside = ({ dirs }: { dirs: string[] }, at: string[]): boolean => at.every((dir, i) => dirs[i] === dir)
 
-/** What the folder `at` holds, given the files in and below it: its subfolders, each with all its files, and its own files. */
-export function folderContents(items: Item[], at: string[]): { folders: [string, Item[]][]; files: Item[] } {
+/** The folders without files in the folder `at` of the source, itself included, each as its way down from the source. */
+export const emptyIn = ({ empty }: Source, at: string[]): string[][] =>
+  empty.map((folder) => folder.split('/')).filter((dirs) => isInside({ dirs }, at))
+
+/** What the folder `at` holds, given the files in and below it, and the folders without any: its subfolders, each with all its files, and its own files. */
+export function folderContents(items: Item[], at: string[], empty: string[][] = []): { folders: [string, Item[]][]; files: Item[] } {
   const folders = new Map<string, Item[]>()
   const files: Item[] = []
   for (const item of items) {
@@ -139,6 +143,7 @@ export function folderContents(items: Item[], at: string[]): { folders: [string,
     if (folder) folder.push(item)
     else folders.set(next, [item])
   }
+  for (const { [at.length]: next } of empty) if (next !== undefined && !folders.has(next)) folders.set(next, [])
   return { folders: [...folders].sort(([a], [b]) => collator.compare(a, b)), files }
 }
 

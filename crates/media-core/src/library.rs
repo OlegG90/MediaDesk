@@ -33,11 +33,13 @@ pub struct SourceInfo {
     pub source: Source,
     /// The folder is on another computer: a UNC path or a mapped drive.
     pub network: bool,
+    /// The folders in it without files, `/`-separated.
+    pub empty: Vec<String>,
 }
 
 impl Source {
-    pub fn info(&self) -> SourceInfo {
-        SourceInfo { source: self.clone(), network: is_network(&self.path) }
+    pub fn info(&self, library: &Library) -> SourceInfo {
+        SourceInfo { source: self.clone(), network: is_network(&self.path), empty: library.empty_folders(&self.id) }
     }
 
     /// Whether this is the folder at `path`; Windows ignores the case.
@@ -211,22 +213,32 @@ impl Entry {
     }
 }
 
+/// What a scan found in a source.
+#[derive(Debug, Default)]
+pub struct Scan {
+    pub entries: Vec<Entry>,
+    /// The folders with nothing to list in or below them, as in `Entry::folder`.
+    /// All others follow from the entries.
+    pub empty: Vec<String>,
+}
+
 /// Scans one source. The scanner calls this on a background thread: a source on a
 /// dead network share can block in `read_dir` for a long time, which is fine
 /// there but must never touch the UI thread. An error marks the source
 /// unavailable with a reason; the last good entries stay in the cache.
-pub fn scan_source(source: &Source) -> (Status, Vec<Entry>) {
+pub fn scan_source(source: &Source) -> (Status, Scan) {
     let status = try_folder(&source.path);
     if status.state != State::Available {
-        return (status, Vec::new());
+        return (status, Scan::default());
     }
-    let mut entries = Vec::new();
-    match walk(&source.path, source, &mut entries) {
+    let mut scan = Scan::default();
+    match walk(&source.path, source, &mut scan) {
         Ok(()) => {
-            entries.sort_by_key(|e| e.name.to_lowercase());
-            (Status::available(), entries)
+            scan.entries.sort_by_key(|e| e.name.to_lowercase());
+            scan.empty.sort();
+            (Status::available(), scan)
         }
-        Err(reason) => (Status::unavailable(reason), Vec::new()),
+        Err(reason) => (Status::unavailable(reason), Scan::default()),
     }
 }
 
@@ -242,7 +254,7 @@ pub fn try_folder(path: &Path) -> Status {
 /// What the name of a file ends in while the app still writes it. No list shows it.
 pub(crate) const PART: &str = ".mediadesk-part";
 
-fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String> {
+fn walk(dir: &Path, source: &Source, out: &mut Scan) -> Result<(), String> {
     let read = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for item in read {
         let item = item.map_err(|e| e.to_string())?;
@@ -255,8 +267,17 @@ fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String>
         }
         if file_type.is_dir() {
             // The recycle bin and the like: not the user's, and often closed to them.
-            if !item.metadata().is_ok_and(|meta| is_system(&meta)) {
-                walk(&path, source, out)?;
+            let meta = item.metadata();
+            if meta.as_ref().is_ok_and(is_system) {
+                continue;
+            }
+            let (files, empty) = (out.entries.len(), out.empty.len());
+            walk(&path, source, out)?;
+            if name.starts_with('.') || meta.is_ok_and(|meta| is_hidden(&meta)) {
+                // It shows only for the files in it.
+                out.empty.truncate(empty);
+            } else if (out.entries.len(), out.empty.len()) == (files, empty) {
+                out.empty.push(rel_path(&path, &source.path));
             }
         } else {
             if name.ends_with(PART) {
@@ -270,7 +291,7 @@ fn walk(dir: &Path, source: &Source, out: &mut Vec<Entry>) -> Result<(), String>
             let rel = rel_path(&path, &source.path);
             let folder = rel.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
             let key = format!("{}:{rel}", source.id);
-            out.push(Entry {
+            out.entries.push(Entry {
                 key,
                 path,
                 folder,
@@ -333,6 +354,9 @@ pub struct Cache {
     version: u32,
     pub statuses: BTreeMap<String, Status>,
     pub entries: BTreeMap<String, Vec<Entry>>,
+    /// The folders without files of each source.
+    #[serde(default)]
+    empty: BTreeMap<String, Vec<String>>,
     /// What was read from the files, by entry key; first it was codecs alone.
     #[serde(default)]
     pub(crate) codecs: BTreeMap<String, ContentRecord>,
@@ -342,7 +366,13 @@ const CACHE_VERSION: u32 = 2;
 
 impl Default for Cache {
     fn default() -> Self {
-        Self { version: CACHE_VERSION, statuses: BTreeMap::new(), entries: BTreeMap::new(), codecs: BTreeMap::new() }
+        Self {
+            version: CACHE_VERSION,
+            statuses: BTreeMap::new(),
+            entries: BTreeMap::new(),
+            empty: BTreeMap::new(),
+            codecs: BTreeMap::new(),
+        }
     }
 }
 
@@ -365,7 +395,7 @@ impl Cache {
 
     /// Records a source's scan outcome, keeping the old entries when it failed.
     /// Returns whether anything changed.
-    pub fn apply(&mut self, source_id: &str, status: Status, entries: Vec<Entry>) -> bool {
+    pub fn apply(&mut self, source_id: &str, status: Status, Scan { entries, empty }: Scan) -> bool {
         let available = matches!(status.state, State::Available);
         let mut changed = self.statuses.insert(source_id.to_string(), status.clone()) != Some(status);
         if available {
@@ -374,6 +404,8 @@ impl Cache {
             drop(keys);
             changed |= self.entries.get(source_id) != Some(&entries);
             self.entries.insert(source_id.to_string(), entries);
+            changed |= self.empty.get(source_id) != Some(&empty);
+            self.empty.insert(source_id.to_string(), empty);
         }
         changed
     }
@@ -389,6 +421,9 @@ impl Cache {
             let entries = entries.map(|entry| Entry { key: key_here(&entry.key), source_id: ours.into(), ..entry });
             self.entries.insert(ours.into(), entries.collect());
         }
+        if let Some(empty) = other.empty.get(theirs) {
+            self.empty.insert(ours.into(), empty.clone());
+        }
         let codecs = other.codecs.iter().filter(|(key, _)| is_key_of(key, theirs));
         self.codecs.extend(codecs.map(|(key, record)| (key_here(key), record.clone())));
     }
@@ -396,6 +431,7 @@ impl Cache {
     pub fn remove(&mut self, source_id: &str) {
         self.statuses.remove(source_id);
         self.entries.remove(source_id);
+        self.empty.remove(source_id);
         self.codecs.retain(|key, _| !is_key_of(key, source_id));
     }
 
@@ -541,6 +577,11 @@ impl Library {
         })
     }
 
+    /// The folders of the source that the last scan found without files.
+    pub fn empty_folders(&self, source_id: &str) -> Vec<String> {
+        self.cache.lock().unwrap().empty.get(source_id).cloned().unwrap_or_default()
+    }
+
     /// The files that are still to be read, in the sources within reach.
     pub(crate) fn unread(&self) -> Vec<Entry> {
         self.collect(|cache, entry| {
@@ -553,8 +594,8 @@ impl Library {
         cache.entries.values().flatten().filter_map(|e| f(&cache, e)).collect()
     }
 
-    pub(crate) fn apply(&self, source_id: &str, status: Status, entries: Vec<Entry>) {
-        let changed = self.cache.lock().unwrap().apply(source_id, status, entries);
+    pub(crate) fn apply(&self, source_id: &str, status: Status, scan: Scan) {
+        let changed = self.cache.lock().unwrap().apply(source_id, status, scan);
         if changed {
             self.notify();
         }
@@ -588,6 +629,10 @@ mod tests {
         Content { codec: Some("h264".into()), words: None }
     }
 
+    fn files<const N: usize>(entries: [Entry; N]) -> Scan {
+        Scan { entries: entries.into(), empty: Vec::new() }
+    }
+
     fn source(dir: &Path) -> Source {
         Source { id: "s1".into(), path: dir.to_path_buf(), ..Source::default() }
     }
@@ -599,9 +644,9 @@ mod tests {
         fs::write(dir.path().join("a.mp4"), b"a").unwrap();
         fs::write(dir.path().join("sub/b.mkv"), b"b").unwrap();
         fs::write(dir.path().join("c.txt"), b"c").unwrap();
-        let (status, entries) = scan_source(&source(dir.path()));
+        let (status, scan) = scan_source(&source(dir.path()));
         assert_eq!(status, Status::available());
-        let kinds: Vec<_> = entries.iter().map(|e| (e.name.as_str(), e.kind)).collect();
+        let kinds: Vec<_> = scan.entries.iter().map(|e| (e.name.as_str(), e.kind)).collect();
         assert_eq!(kinds, vec![("a.mp4", FileKind::Video), ("b.mkv", FileKind::Video), ("c.txt", FileKind::Other)]);
     }
 
@@ -610,7 +655,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("sub")).unwrap();
         fs::write(dir.path().join("sub/b.mkv"), b"b").unwrap();
-        let (_, entries) = scan_source(&source(dir.path()));
+        let (_, Scan { entries, .. }) = scan_source(&source(dir.path()));
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].key, "s1:sub/b.mkv");
         assert_eq!(entries[0].folder, "sub");
@@ -618,12 +663,29 @@ mod tests {
     }
 
     #[test]
+    fn folders_without_files_are_listed_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["full/none", "outer/inner", ".git/refs", "hidden"] {
+            fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        fs::write(dir.path().join("full/a.mkv"), b"a").unwrap();
+        fs::write(dir.path().join("hidden/.nothing"), b"").unwrap();
+        let (status, scan) = scan_source(&source(dir.path()));
+        assert_eq!(scan.empty, ["full/none", "hidden", "outer/inner"]);
+        let mut cache = Cache::default();
+        assert!(cache.apply("s1", status.clone(), scan));
+        fs::create_dir(dir.path().join("new")).unwrap();
+        assert!(cache.apply("s1", status, scan_source(&source(dir.path())).1));
+        assert_eq!(cache.empty["s1"].len(), 4);
+    }
+
+    #[test]
     fn missing_folder_is_unavailable() {
         let dir = tempfile::tempdir().unwrap();
         let gone = dir.path().join("gone");
-        let (status, entries) = scan_source(&source(&gone));
+        let (status, scan) = scan_source(&source(&gone));
         assert!(matches!(status.state, State::Unavailable));
-        assert!(entries.is_empty());
+        assert!(scan.entries.is_empty());
     }
 
     #[test]
@@ -637,8 +699,8 @@ mod tests {
     #[test]
     fn cache_keeps_last_entries_on_failure() {
         let mut cache = Cache::default();
-        cache.apply("s1", Status::available(), vec![entry("a.mp4", "s1")]);
-        cache.apply("s1", Status::unavailable("gone"), vec![]);
+        cache.apply("s1", Status::available(), files([entry("a.mp4", "s1")]));
+        cache.apply("s1", Status::unavailable("gone"), Scan::default());
         assert_eq!(cache.entries.get("s1").map(Vec::len).unwrap_or(0), 1);
     }
 
@@ -647,7 +709,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("library.json");
         let mut cache = Cache::default();
-        cache.apply("s1", Status::available(), vec![entry("a.mp4", "s1")]);
+        cache.apply("s1", Status::available(), files([entry("a.mp4", "s1")]));
         cache.save(&path).unwrap();
         let loaded = Cache::load(&path);
         assert_eq!(loaded.entries.get("s1").map(Vec::len).unwrap_or(0), 1);
@@ -658,18 +720,18 @@ mod tests {
     fn a_codec_holds_until_the_file_changes() {
         let mut cache = Cache::default();
         let file = entry("a.mp4", "s1");
-        cache.apply("s1", Status::available(), vec![file.clone()]);
-        cache.apply("s10", Status::available(), vec![entry("b.mp4", "s10")]);
+        cache.apply("s1", Status::available(), files([file.clone()]));
+        cache.apply("s10", Status::available(), files([entry("b.mp4", "s10")]));
         assert!(cache.set_content(&file, h264()));
         assert!(cache.set_content(&entry("b.mp4", "s10"), Content::default()));
 
-        assert!(!cache.apply("s1", Status::available(), vec![file.clone()]));
+        assert!(!cache.apply("s1", Status::available(), files([file.clone()])));
         assert_eq!(cache.codec(&file).as_deref(), Some("h264"));
-        cache.apply("s1", Status::unavailable("gone"), vec![]);
+        cache.apply("s1", Status::unavailable("gone"), Scan::default());
         assert!(cache.codec(&file).is_some());
 
         let grown = Entry { size: 2, ..file.clone() };
-        assert!(cache.apply("s1", Status::available(), vec![grown.clone()]));
+        assert!(cache.apply("s1", Status::available(), files([grown.clone()])));
         assert!(cache.codec(&grown).is_none());
         assert!(!cache.set_content(&file, h264()));
 
@@ -684,8 +746,8 @@ mod tests {
             fs::write(dir.path().join(name), b"x").unwrap();
         }
         let library = Library::load(dir.path().join("cache/library.json"));
-        let (status, entries) = scan_source(&source(dir.path()));
-        library.apply("s1", status, entries);
+        let (status, scan) = scan_source(&source(dir.path()));
+        library.apply("s1", status, scan);
         let films = [library.entry("s1:Film.mkv").unwrap(), library.entry("s1:Film.2.mkv").unwrap()];
         let names = |beside: &Vec<Entry>| beside.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
         let beside = library.beside(&films);
@@ -725,7 +787,7 @@ mod tests {
     fn a_record_without_the_words_of_the_tags_is_read_again() {
         let mut cache = Cache::default();
         let (song, film) = (entry("a.mp3", "s1"), entry("b.mkv", "s1"));
-        cache.apply("s1", Status::available(), vec![song.clone(), film.clone()]);
+        cache.apply("s1", Status::available(), files([song.clone(), film.clone()]));
         for file in [&song, &film] {
             let old = format!(r#"{{"size": {}, "mtime": {}, "codec": "x"}}"#, file.size, file.mtime);
             cache.codecs.insert(file.key.clone(), serde_json::from_str(&old).unwrap());

@@ -1,7 +1,7 @@
 //! Scanning sources into the library: on demand, and in the background to pick
 //! up sources that come back online.
 
-use crate::library::{self, Entry, Source, State, Status};
+use crate::library::{self, Scan, Source, State, Status};
 use crate::desk::Desk;
 use crate::store;
 use std::collections::BTreeMap;
@@ -40,9 +40,9 @@ pub async fn add(desk: &Desk, mut source: Source) -> Result<Source, String> {
     })?;
     store.save()?;
     library.notify();
-    let (status, entries) = scan_with_timeout(source.clone()).await;
+    let (status, scan) = scan_with_timeout(source.clone()).await;
     source.status = status.clone();
-    record(desk, &source, status, entries);
+    record(desk, &source, status, scan);
     store.save()?;
     library.save();
     Ok(source)
@@ -73,9 +73,9 @@ pub async fn rescan(desk: &Desk) -> Result<(), String> {
     for source in store.read(|s| s.sources.clone()) {
         scans.spawn(async move { (scan_with_timeout(source.clone()).await, source) });
     }
-    while let Some(scan) = scans.join_next().await {
-        let ((status, entries), source) = scan.map_err(|e| e.to_string())?;
-        record(desk, &source, status, entries);
+    while let Some(done) = scans.join_next().await {
+        let ((status, scan), source) = done.map_err(|e| e.to_string())?;
+        record(desk, &source, status, scan);
     }
     store.save()?;
     library.save();
@@ -129,9 +129,9 @@ pub async fn find(desk: &Desk, path: &Path) -> Found {
     // A file newer than the last scan.
     let mut found = None;
     for (source, path) in &places {
-        let (status, entries) = scan_with_timeout(source.clone()).await;
+        let (status, scan) = scan_with_timeout(source.clone()).await;
         silent |= status.state == State::Unavailable;
-        record(desk, source, status, entries);
+        record(desk, source, status, scan);
         found = library.key_of(path);
         if found.is_some() {
             break;
@@ -191,9 +191,9 @@ pub async fn poll(desk: &Desk) {
         }
         for source in due {
             let id = source.id.clone();
-            let (status, entries) = scan_with_timeout(source.clone()).await;
+            let (status, scan) = scan_with_timeout(source.clone()).await;
             let state = status.state;
-            record(desk, &source, status, entries);
+            record(desk, &source, status, scan);
             match state {
                 State::Unavailable => {
                     let n = failures.entry(id.clone()).or_insert(0);
@@ -213,24 +213,24 @@ pub async fn poll(desk: &Desk) {
 
 /// Scans one source on a blocking thread, with a hard timeout. On timeout the
 /// blocking task is abandoned (the OS call may linger, but the scan is done).
-async fn scan_with_timeout(source: Source) -> (Status, Vec<Entry>) {
+async fn scan_with_timeout(source: Source) -> (Status, Scan) {
     let handle = tokio::task::spawn_blocking(move || library::scan_source(&source));
     match timeout(SCAN_TIMEOUT, handle).await {
-        Ok(Ok((status, entries))) => (status, entries),
-        Ok(Err(_)) => (Status::unavailable("the scan crashed"), Vec::new()),
-        Err(_) => (Status::unavailable("the scan timed out"), Vec::new()),
+        Ok(Ok((status, scan))) => (status, scan),
+        Ok(Err(_)) => (Status::unavailable("the scan crashed"), Scan::default()),
+        Err(_) => (Status::unavailable("the scan timed out"), Scan::default()),
     }
 }
 
 /// Records a scan's outcome on the source itself and in the library, unless
 /// the source was removed while it was being scanned. Its id
 /// may then already be another folder's.
-fn record(Desk { store, library }: &Desk, scanned: &Source, status: Status, entries: Vec<Entry>) {
+fn record(Desk { store, library }: &Desk, scanned: &Source, status: Status, scan: Scan) {
     let is_same = |src: &Source| src.id == scanned.id && src.path == scanned.path;
     let before = store.update(|s| {
         let source = s.sources.iter_mut().find(|src| is_same(src))?;
         // While the settings are held, so that the source isn't removed in between.
-        library.apply(&scanned.id, status.clone(), entries);
+        library.apply(&scanned.id, status.clone(), scan);
         Some(std::mem::replace(&mut source.status, status.clone()))
     });
     if before.is_some_and(|before| before != status) {
@@ -292,7 +292,7 @@ mod tests {
         let new = add_source(&desk, dir.path().into()).await.unwrap();
         assert_eq!(new.id, old.id);
 
-        record(&desk, &old, Status::unavailable("gone"), Vec::new());
+        record(&desk, &old, Status::unavailable("gone"), Scan::default());
         assert_eq!(desk.store.read(|s| s.sources[0].status.clone()), Status::available());
     }
 

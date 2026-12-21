@@ -13,6 +13,8 @@ export interface Source {
   status: Status
   /** The folder is on another computer. */
   network: boolean
+  /** The folders in it without files, `/`-separated. */
+  empty: string[]
 }
 
 /** What a file is; `other` is not media at all. */
@@ -45,7 +47,7 @@ export type AskedFile = { name: string } & (
   | { found: 'unknown' }
 )
 
-/** A file or a folder of the library, for the commands that copy and delete. */
+/** A file or a folder of the library, for the commands that copy, move and delete. */
 export type Target = { kind: 'file'; key: string } | { kind: 'folder'; sourceId: string; folder: string }
 
 /** A file's new name and tags in a preview of changes. */
