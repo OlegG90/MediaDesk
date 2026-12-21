@@ -182,7 +182,12 @@ export class MediaPage {
   private selectionMenu(items: Item[]): FlyoutItem[] {
     const targets = items.map(({ entry }): Target => ({ kind: 'file', key: entry.key }))
     const from = new Set(items.map(({ source }) => source.id))
-    return this.carryMenu(targets, from.size === 1 ? [...from][0] : null, false, () => void this.list.done(items))
+    const named = items.map(({ entry }) => entry).filter(hasName)
+    const what = named.length === 1 ? named[0].name : 'the selection'
+    return [
+      { label: 'Ask the agent…', run: () => this.options.ask(what, named), disabled: !named.length },
+      ...this.carryMenu(targets, from.size === 1 ? [...from][0] : null, false, () => void this.list.done(items)),
+    ]
   }
 
   private showNewFolder(source: Source, at: string[]): void {

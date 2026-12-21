@@ -324,7 +324,8 @@ export class FileList {
     const size = formatSize(items.reduce((sum, { entry }) => sum + entry.size, 0))
     this.count.textContent = items.length ? `${countFiles(items.length)} · ${size}` : 'Tick the files'
     this.allButton.textContent = isAll ? 'Clear' : 'Select all'
-    for (const command of this.commands) command.disabled = !items.length
+    const entries = this.options.selectionMenu(items)
+    this.commands.forEach((command, index) => (command.disabled = !items.length || !!entries[index].disabled))
   }
 
   private get scope(): 'all' | 'folder' {
