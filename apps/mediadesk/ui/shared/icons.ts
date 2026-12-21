@@ -22,6 +22,7 @@ const PATHS = {
   down: 'm6 9 6 6 6-6',
   right: 'm9 18 6-6-6-6',
   check: 'M20 6 9 17l-5-5',
+  select: 'm3 6 2 2 4-4M3 17l2 2 4-4M13 6h8M13 12h8M13 18h8',
   close: 'M6 6l12 12M18 6L6 18',
   warning: 'M12 4l9 16H3zM12 10v4M12 17v.01',
 }

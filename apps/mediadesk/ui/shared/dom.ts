@@ -18,7 +18,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 /** A new button that runs `click`. */
-export function button(className: string, content: (Node | string)[], click: () => void): HTMLButtonElement {
+export function button(className: string, content: (Node | string)[], click: (event: MouseEvent) => void): HTMLButtonElement {
   const element = el('button', className, ...content)
   element.type = 'button'
   element.addEventListener('click', click)

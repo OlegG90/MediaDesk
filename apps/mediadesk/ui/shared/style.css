@@ -603,6 +603,93 @@ input[type="radio"] {
   grid-area: 1 / 3 / 3;
 }
 
+.selection-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.toolbar button[aria-pressed='true'] {
+  background: var(--selected);
+}
+
+.tick {
+  flex: none;
+  display: flex;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--text2);
+  border-radius: 4px;
+}
+
+.tick .icon {
+  width: 16px;
+  height: 16px;
+  visibility: hidden;
+}
+
+.entry[aria-pressed='true'] {
+  background: var(--selected);
+}
+
+.entry[aria-pressed='false']:not(:hover) {
+  background: transparent;
+}
+
+.entry[aria-pressed='true'] .tick {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.entry[aria-pressed='true'] .tick .icon {
+  visibility: visible;
+}
+
+.entries.list.selecting .entry {
+  grid-template-columns: 18px 20px minmax(0, 1fr) auto;
+}
+
+.entries.list.selecting .tick {
+  grid-area: 1 / 1 / 3;
+}
+
+.entries.list.selecting .entry-icon {
+  grid-area: 1 / 2 / 3;
+}
+
+.entries.list.selecting .entry-title {
+  grid-area: 1 / 3;
+}
+
+.entries.list.selecting .entry-place {
+  grid-area: 2 / 3;
+}
+
+.entries.list.selecting .entry-meta {
+  grid-area: 1 / 4 / 3;
+}
+
+.entries.icons .entry {
+  position: relative;
+}
+
+.entries.icons .tick {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 1;
+}
+
 .entries.icons {
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
   gap: 16px 12px;

@@ -69,6 +69,7 @@ export class MediaPage {
     this.list = new FileList({
       onSelect: (item) => void this.showDetails(item),
       onContextMenu: (item, at) => void openFileMenu(item, at, this.fileMenu(item), this.tools),
+      selectionMenu: (items) => this.selectionMenu(items),
       onFolderMenu: (source, folder, at) => void this.openFolderMenu(source, folder, at),
       onPlace: options.onPlace,
       onAddNetworkFolder: () => this.network.show(),
@@ -155,8 +156,36 @@ export class MediaPage {
       ...(hasName(entry) ? [{ label: 'Put into a catalog…', run: () => this.options.put(name, [entry]), disabled: away }] : []),
       ...(hasName(entry) ? [{ label: 'Ask the agent…', run: () => this.options.ask(name, [entry]), disabled: away }] : []),
       ...(hasName(entry) ? ['separator' as const] : []),
-      { label: 'Copy to', run: () => {}, items: async () => this.copyMenu(targets, sourceId), disabled: away },
-      { label: 'Delete', run: () => this.remove(targets), disabled: away },
+      ...this.carryMenu(targets, sourceId, away),
+    ]
+  }
+
+  /** What can be done with the files ticked in the list. */
+  private selectionMenu(items: Item[]): FlyoutEntry[] {
+    const targets = items.map(({ entry }): Target => ({ kind: 'file', key: entry.key }))
+    const from = new Set(items.map(({ source }) => source.id))
+    return this.carryMenu(targets, from.size === 1 ? [...from][0] : null, false, () => this.list.endSelection())
+  }
+
+  /** Copying, moving and deleting. `from` is the added folder the targets are in, if it is one; `then` runs once all of it is done. */
+  private carryMenu(targets: Target[], from: string | null, away: boolean, then?: () => void): FlyoutEntry[] {
+    const run = (command: string, args: object) => () =>
+      void this.list.run(async () => {
+        if (await invoke<boolean>(command, { targets, ...args })) then?.()
+      })
+    const folders = async (command: string): Promise<FlyoutEntry[]> => {
+      const names = sourceNames(this.folders)
+      const others = this.folders.filter((source) => source.id !== from && !isOffline(source))
+      return [
+        ...others.map(({ id }) => ({ label: `${names.get(id)}…`, run: run(command, { to: id }) })),
+        ...(others.length ? ['separator' as const] : []),
+        { label: 'Another folder…', run: run(command, { to: null }) },
+      ]
+    }
+    return [
+      { label: 'Copy to', run: () => {}, items: () => folders('copy_to'), disabled: away },
+      { label: 'Move to', run: () => {}, items: () => folders('move_to'), disabled: away },
+      { label: 'Delete', run: run('delete_files', {}), disabled: away },
     ]
   }
 
@@ -171,26 +200,9 @@ export class MediaPage {
       { label: 'Rename files…', run: () => this.rename.show(`the files in ${name}`, named), disabled: away || !named.length },
       { label: 'Put into a catalog…', run: () => this.options.put(name, named), disabled: away || !named.length },
       { label: 'Ask the agent…', run: () => this.options.ask(name, named), disabled: away || !named.length },
-      { label: 'Copy to', run: () => {}, items: async () => this.copyMenu(targets, source.id), disabled: away },
-      { label: 'Delete', run: () => this.remove(targets), disabled: away },
+      ...this.carryMenu(targets, source.id, away),
     ]
     return openFolderMenu(name, entries.filter(isVideo), away, at, menu, this.tools)
-  }
-
-  /** Copies to a folder picked in one of the added folders, but the one the targets are `from`, or anywhere. */
-  private copyMenu(targets: Target[], from: string): FlyoutEntry[] {
-    const copy = (to: string | null) => () => void this.list.run(() => invoke('copy_to', { targets, to }))
-    const names = sourceNames(this.folders)
-    const others = this.folders.filter((source) => source.id !== from && !isOffline(source))
-    return [
-      ...others.map(({ id }) => ({ label: `${names.get(id)}…`, run: copy(id) })),
-      ...(others.length ? ['separator' as const] : []),
-      { label: 'Another folder…', run: copy(null) },
-    ]
-  }
-
-  private remove(targets: Target[]): void {
-    void this.list.run(() => invoke('delete_files', { targets }))
   }
 
   private refreshNow(): void {
