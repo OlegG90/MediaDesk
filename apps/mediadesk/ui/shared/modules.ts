@@ -28,16 +28,29 @@ export const isOn = (id: string): boolean => !off.has(id)
 /** Runs `listener` when the modules were read or changed. */
 export const onModules = (listener: () => void): number => listeners.push(listener)
 
+/** Counts the switches turned: what was read before the last one is out of date. */
+let turned = 0
+
 /** Reads every module. */
 export async function loadModules(): Promise<Modules> {
+  const before = turned
   const modules = await invoke<Modules>('modules')
-  off = new Set(Object.values(modules).flat().flatMap(({ id, on }: Module) => (on ? [] : [id])))
-  for (const listener of listeners) listener()
+  if (before === turned) {
+    off = new Set([...modules.files, ...modules.catalogs].filter(({ on }) => !on).map(({ id }) => id))
+    tell()
+  }
   return modules
+}
+
+function tell(): void {
+  for (const listener of listeners) listener()
 }
 
 /** Turns a module on or off. */
 export async function setModule(id: string, on: boolean): Promise<void> {
   await invoke('set_module', { id, on })
-  await loadModules()
+  turned++
+  if (on) off.delete(id)
+  else off.add(id)
+  tell()
 }

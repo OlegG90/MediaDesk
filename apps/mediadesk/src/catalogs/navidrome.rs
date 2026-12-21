@@ -5,6 +5,7 @@ use media_core::catalogs::{below, plain_path, Folder, Kind, Library};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 const ABOUT: About = About {
     id: "navidrome",
@@ -34,7 +35,7 @@ impl Service for Navidrome {
     }
 
     /// Signs in for a token. Only an administrator is told where the libraries are.
-    fn sign_in(&self, login: &Login) -> Result<Box<dyn Connection>, String> {
+    fn sign_in(&self, login: &Login) -> Result<Arc<dyn Connection>, String> {
         let client = Client::new(login);
         let who = json!({ "username": login.user, "password": login.secret });
         let answer = client.post("/auth/login", &who)?.unwrap_or_default();
@@ -43,7 +44,7 @@ impl Service for Navidrome {
             return Err("Navidrome tells only an administrator where its libraries are".into());
         }
         let text = |field: &str| answer[field].as_str().map(str::to_string);
-        Ok(Box::new(Server {
+        Ok(Arc::new(Server {
             signed: client.clone().signed("X-ND-Authorization", format!("Bearer {token}")),
             client,
             user: login.user.clone().unwrap_or_default(),

@@ -5,6 +5,7 @@ use media_core::catalogs::{below, Folder, Kind, Library};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 const ABOUT: About = About {
     id: "jellyfin",
@@ -39,10 +40,10 @@ impl Service for Jellyfin {
         }
     }
 
-    fn sign_in(&self, login: &Login) -> Result<Box<dyn Connection>, String> {
+    fn sign_in(&self, login: &Login) -> Result<Arc<dyn Connection>, String> {
         // The older headers with the key alone are off since Jellyfin 12.
         let key = format!("MediaBrowser Token=\"{}\"", login.secret);
-        Ok(Box::new(Server(Client::new(login).signed("Authorization", key))))
+        Ok(Arc::new(Server(Client::new(login).signed("Authorization", key))))
     }
 }
 

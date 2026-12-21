@@ -35,9 +35,8 @@ pub(crate) struct Catalogs {
 #[tauri::command]
 pub(crate) fn catalogs(desk: State<Desk>) -> CmdResult<Catalogs> {
     let kinds = [Kind::Films, Kind::Series, Kind::Music];
-    let offered = |about: &'static About, off: &[String]| Offered { about, on: is_on(&module(about.id), off) };
     Ok(desk.store.read(|s| Catalogs {
-        services: ALL.iter().map(|service| offered(service.about(), &s.disabled_modules)).collect(),
+        services: ALL.iter().map(|service| service.about()).map(|about| Offered { about, on: is_on(&module(about.id), &s.disabled_modules) }).collect(),
         catalogs: s.catalogs.clone(),
         main: kinds.into_iter().filter_map(|kind| Some((kind, s.main_library(kind)?))).collect(),
     }))

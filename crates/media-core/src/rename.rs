@@ -430,6 +430,13 @@ impl LastPlan {
         unhurried("the change", move || plan.apply(&keys, Some((&log, &watch)))).await
     }
 
+    /// Whether the plan of the preview `id` changes tags of the files with these keys.
+    pub fn changes_tags(&self, id: u64, keys: &[String]) -> bool {
+        let last = self.0.lock().unwrap();
+        let plan = last.plan.as_ref().filter(|_| last.asked == id);
+        plan.is_some_and(|plan| plan.0.iter().any(|one| one.tags.is_some() && keys.contains(&one.moves[0].0.key)))
+    }
+
     /// Counts a new preview, which makes the one before out of date.
     fn ask(&self) -> u64 {
         let mut last = self.0.lock().unwrap();

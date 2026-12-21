@@ -209,7 +209,7 @@ async fn locate_all(desk: &Desk, id: &str) -> Result<(), String> {
     let (mut silent, mut failed) = (HashSet::new(), None);
     for (library, server) in wanted {
         // Those found so far help with the next.
-        let so_far = find(desk, id)?;
+        let so_far = find_on(desk, id)?;
         match locate(&session, &so_far, library, server, &mut silent).await {
             Ok(found) => change(desk, &catalog, |catalog| {
                 let Some(folder) = catalog.folder(library, server) else { return };

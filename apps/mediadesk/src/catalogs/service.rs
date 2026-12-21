@@ -59,7 +59,7 @@ pub(super) trait Service: Sync {
     /// The name and the key or password as it takes them, or what is wrong with them.
     fn check(&self, user: &str, secret: &str) -> Result<(Option<String>, String), String>;
     /// Signs in, for any number of questions. Blocks while it waits for the network.
-    fn sign_in(&self, login: &Login) -> Result<Box<dyn Connection>, String>;
+    fn sign_in(&self, login: &Login) -> Result<Arc<dyn Connection>, String>;
 }
 
 /// A service that was signed in to. Every question blocks while it waits for
@@ -113,7 +113,7 @@ impl Login {
 
     /// Signs in to the service. Blocks while it waits for the network.
     pub(super) fn open(&self) -> Result<Arc<dyn Connection>, String> {
-        self.service.sign_in(self).map(Arc::from)
+        self.service.sign_in(self)
     }
 }
 

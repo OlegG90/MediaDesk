@@ -105,7 +105,10 @@ struct ShownFolder {
 
 /// The libraries for the agent, with how their files are laid out.
 pub(super) async fn libraries(desk: &Desk) -> (Vec<Shelf>, Value) {
-    let (shelves, templates) = desk.store.read(|s| (shelves::shelves(s), Settings::folder_templates(s)));
+    let (shelves, templates, all_off) = desk.store.read(|s| {
+        let all_off = !s.catalogs.is_empty() && s.catalogs_on().next().is_none();
+        (shelves::shelves(s), Settings::folder_templates(s), all_off)
+    });
     let samples: Vec<_> = shelves.iter().cloned().map(|shelf| spawn(async move { shelf.samples().await })).collect();
     let mut listed: Vec<Value> = shelves
         .iter()
@@ -125,7 +128,9 @@ pub(super) async fn libraries(desk: &Desk) -> (Vec<Shelf>, Value) {
         }
     }
     let mut answer = json!({ "libraries": listed, "newFolders": templates });
-    if listed.is_empty() {
+    if all_off {
+        answer["note"] = json!("The user's catalogs are turned off. They turn them on in System, under Modules.");
+    } else if listed.is_empty() {
         answer["note"] = json!("There is no library to put files into. The user connects one in System, under Catalogs, and shows there where its folders are.");
     }
     (shelves, answer)
@@ -281,11 +286,16 @@ impl Places {
         Ok(Shown { id, rows: rows.iter().map(Row::shown).collect() })
     }
 
-    /// Takes the plan to apply it to these files: that is done once.
-    pub(super) fn take(&mut self, id: u64, keys: &[String]) -> Result<Vec<Placed>, String> {
-        let rows = std::mem::take(self.of(id)?);
-        let chosen = rows.iter().filter(|row| row.checked.conflict.is_none() && keys.contains(&row.files[0].key));
-        Ok(chosen.filter_map(Row::placed).collect())
+    /// Takes the plan to apply it to these files: that is done once. Their
+    /// libraries must be among the `shelves` there are now.
+    pub(super) fn take(&mut self, id: u64, keys: &[String], shelves: &[Shelf]) -> Result<Vec<Placed>, String> {
+        let rows = self.of(id)?;
+        let is_chosen = |row: &&Row| row.checked.conflict.is_none() && keys.contains(&row.files[0].key);
+        let mut places = rows.iter().filter(is_chosen).filter_map(|row| row.place.as_ref());
+        if let Some((gone, _)) = places.find(|(shelf, _)| !shelves.iter().any(|one| one.is(shelf))) {
+            return Err(format!("{} › {} has changed, was removed or is turned off: ask the agent for another plan.", gone.service.label, gone.name));
+        }
+        Ok(std::mem::take(rows).iter().filter(is_chosen).filter_map(Row::placed).collect())
     }
 
     /// What to tell the agent about the plan the user sees now.
@@ -385,10 +395,13 @@ mod tests {
         assert!(places.change(id, "s:c.mp3", dir.path(), &shelves).is_err());
         places.change(id, "s:c.mp3", &dir.path().join("music/Ost"), &shelves).unwrap();
         look(&mut places);
-        assert!(places.take(id + 1, &[]).is_err());
-        let taken = places.take(id, &["s:a.mkv".into(), "s:b.mkv".into(), "s:c.mp3".into()]).unwrap();
+        assert!(places.take(id + 1, &[], &shelves).is_err());
+        let keys = ["s:a.mkv".into(), "s:b.mkv".into(), "s:c.mp3".into()];
+        // A service that is turned off meanwhile leaves the plan for later.
+        assert!(places.take(id, &keys, &[]).err().unwrap().contains("turned off"));
+        let taken = places.take(id, &keys, &shelves).unwrap();
         assert_eq!(taken.iter().map(|one| one.way.join("/")).collect::<Vec<_>>(), ["A (2010)", "Ost"]);
-        assert!(places.take(id, &[]).is_err());
+        assert!(places.take(id, &[], &shelves).is_err());
     }
 
     #[test]

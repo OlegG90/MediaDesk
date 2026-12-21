@@ -38,9 +38,7 @@ use tauri::{AppHandle, Emitter, Manager};
 const EXTENSION: &str = include_str!("mediadesk.js");
 const PROMPT: &str = include_str!("prompt.md");
 /// What the agent hears about tags until the user has read the notice.
-const NO_TAGS: &str = "The tags of the music aren't for you until the user allows it, with the button \"Propose names and tags\" below the chat. You may propose names.";
-/// Follows why tags can't be changed.
-const NAMES_ONLY: &str = "Propose only names.";
+const NO_TAGS: &str = "The tags of the music aren't for you until the user allows it, with the button \"Propose…\" below the chat. You may propose names.";
 
 pub(crate) struct Agent {
     running: tokio::sync::Mutex<Option<Running>>,
@@ -324,10 +322,10 @@ impl Agent {
         self.is_still()?;
         let Fitting { mut wanted, skipped, why } = self.selection.lock().unwrap().fit(proposal)?;
         if wanted.iter().any(|one| one.tags.is_some()) {
+            names_only(&desk).map_or(Ok(()), Err)?;
             if !desk.store.read(Settings::may_send_tags) {
                 return Err(NO_TAGS.into());
             }
-            check_edit_tags(&desk).map_err(|why| format!("{why}. {NAMES_ONLY}"))?;
         }
         let entries: Vec<_> = wanted.iter().map(|one| one.entry.clone()).collect();
         for (one, beside) in wanted.iter_mut().zip(desk.library.beside(&entries)) {
@@ -350,6 +348,11 @@ fn tell_services(app: &AppHandle, outcome: &Outcome) {
             let _ = app.emit_to(LABEL, "agent", News::Note { text });
         }
     });
+}
+
+/// Tells the agent to leave tags as they are, when changing them is turned off.
+fn names_only(desk: &Desk) -> Option<String> {
+    check_edit_tags(desk).err().map(|why| format!("{why}. Propose only names."))
 }
 
 /// The selected files for the agent, with their sizes and the tags and length of the music
@@ -398,16 +401,15 @@ async fn answer(app: AppHandle, Call { tool, args }: Call) -> Result<String, Str
                 let store = &desk.state::<Desk>().store;
                 let with_tags = store.read(Settings::may_send_tags);
                 let any = entries.iter().any(|entry| has_tags(&entry.name));
-                let off = check_edit_tags(&desk.state::<Desk>()).err().filter(|_| any);
-                let without = !with_tags && any;
-                (described(&entries, files, with_tags), lookup::described(store), without, off)
+                let off = names_only(&desk.state::<Desk>()).filter(|_| any);
+                let without = (!with_tags && any).then(|| NO_TAGS.to_string());
+                let notes: Vec<_> = without.into_iter().chain(off).collect();
+                (described(&entries, files, with_tags), lookup::described(store), notes)
             });
-            let (files, databases, without, off) = read.await.map_err(|e| e.to_string())?;
+            let (files, databases, notes) = read.await.map_err(|e| e.to_string())?;
             let mut answer = json!({ "files": files, "databases": databases });
-            if without {
-                answer["note"] = json!(NO_TAGS);
-            } else if let Some(why) = off {
-                answer["note"] = json!(format!("{why}. {NAMES_ONLY}"));
+            if !notes.is_empty() {
+                answer["note"] = json!(notes.join(" "));
             }
             if files.as_array().is_some_and(Vec::is_empty) {
                 answer["note"] = json!("Nothing is selected. The user selects with \"Ask the agent…\" in the menu of a file or a folder in Media.");

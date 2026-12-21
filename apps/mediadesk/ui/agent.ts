@@ -279,7 +279,6 @@ export class AgentPanel {
     this.log.replaceChildren()
     this.message = this.failure = null
     this.retire = () => {}
-    onModules(() => this.render())
     this.choose('', [])
     // Nothing chosen is what a new chat starts with.
     this.chosen = null
@@ -494,8 +493,7 @@ export class AgentPanel {
       this.report(`${files(outcome.done)} ${keep ? 'copied' : 'moved'} into the catalogs.`, outcome)
       // Those that went are no longer selected; others may have been chosen since.
       if (!keep && outcome.done && !outcome.notes.length && !this.chosen) {
-        onModules(() => this.render())
-    this.choose('', [])
+        this.choose('', [])
         this.chosen = null
       }
     }
