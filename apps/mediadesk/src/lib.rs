@@ -2,6 +2,7 @@
 
 mod actions_cmds;
 mod agent;
+mod arrange;
 mod asked;
 mod catalogs;
 mod child;
@@ -115,6 +116,9 @@ pub fn run() {
             file_ops_cmds::copy_to,
             file_ops_cmds::create_folder,
             file_ops_cmds::rename_folder,
+            arrange::arrange_preview,
+            arrange::arrange_apply,
+            arrange::arrange_undo,
             file_ops_cmds::move_to,
             file_ops_cmds::delete_files,
             media::cmds::file_details,

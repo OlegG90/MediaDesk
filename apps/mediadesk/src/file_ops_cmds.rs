@@ -150,7 +150,7 @@ fn folder_path(desk: &Desk, source_id: &str, folder: &str) -> CmdResult<PathBuf>
 }
 
 /// The path of a folder in a source, or of the source itself when `folder` is empty.
-fn path_in(desk: &Desk, source_id: &str, folder: &str) -> CmdResult<PathBuf> {
+pub(crate) fn path_in(desk: &Desk, source_id: &str, folder: &str) -> CmdResult<PathBuf> {
     let inside = Path::new(folder);
     // NUL and `:` would make Windows read another path than the one checked.
     let plain = |part: Component| matches!(part, Component::Normal(name) if !name.to_string_lossy().contains(['\0', ':']));

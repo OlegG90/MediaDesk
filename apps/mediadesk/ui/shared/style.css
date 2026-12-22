@@ -1306,6 +1306,41 @@ input[type="radio"] {
   gap: 12px;
 }
 
+/* Arrange series: the folders episodes go to, and the episodes in them. */
+.arrange-dialog {
+  width: 520px;
+}
+
+.arrange-tree {
+  max-height: 50vh;
+}
+
+.arrange-folder,
+.arrange-left-title {
+  font-weight: 600;
+}
+
+.arrange-mark {
+  padding: 0 6px;
+  border-radius: 3px;
+  border: 1px solid var(--stroke);
+  color: var(--text2);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.arrange-mark.fresh {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.arrange-rename {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+
 /* A file's tags, the old text and the new. */
 .change-tags {
   display: grid;

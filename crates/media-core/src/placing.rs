@@ -20,6 +20,8 @@ pub struct Placed {
     pub root: PathBuf,
     /// The folders below it, one after another.
     pub way: Vec<String>,
+    /// The name each file is to have there, in the order of `files`.
+    pub names: Vec<String>,
 }
 
 /// What stands against a place, and which of its folders are new.
@@ -31,6 +33,12 @@ pub struct Checked {
 }
 
 impl Placed {
+    /// The files keep their names.
+    pub fn new(files: Vec<Entry>, root: PathBuf, way: Vec<String>) -> Self {
+        let names = files.iter().map(|file| file.name.clone()).collect();
+        Placed { files, root, way, names }
+    }
+
     /// The folder they go to, which may have to be made.
     pub fn folder(&self) -> PathBuf {
         self.way.iter().fold(self.root.clone(), |folder, name| folder.join(name))
@@ -39,7 +47,7 @@ impl Placed {
     /// Each file with where it is to be.
     fn moves(&self) -> impl Iterator<Item = (&Entry, PathBuf)> {
         let folder = self.folder();
-        self.files.iter().map(move |entry| (entry, folder.join(&entry.name)))
+        self.files.iter().zip(&self.names).map(move |(entry, name)| (entry, folder.join(name)))
     }
 
     /// The folders that aren't there yet, the outer ones first.
@@ -170,7 +178,7 @@ mod tests {
             }
             let found = scan_source(&Source { id: "s".into(), path: folder, ..Source::default() }).1.entries;
             let files = names.iter().map(|name| found.iter().find(|one| one.name == *name).unwrap().clone()).collect();
-            Placed { files, root: self.dir.path().join("library"), way: way(to).unwrap() }
+            Placed::new(files, self.dir.path().join("library"), way(to).unwrap())
         }
 
         async fn apply(&self, places: &[Placed], keep: bool) -> Outcome {

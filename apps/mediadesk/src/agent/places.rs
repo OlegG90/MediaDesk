@@ -314,7 +314,7 @@ impl Places {
 impl Row {
     fn placed(&self) -> Option<Placed> {
         let (shelf, way) = self.place.as_ref()?;
-        Some(Placed { files: self.files.clone(), root: shelf.here.clone(), way: way.clone() })
+        Some(Placed::new(self.files.clone(), shelf.here.clone(), way.clone()))
     }
 
     fn shown(&self) -> ShownRow {
