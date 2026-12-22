@@ -113,6 +113,7 @@ pub fn run() {
             dialogs::pick_folder,
             file_ops_cmds::copy_to,
             file_ops_cmds::create_folder,
+            file_ops_cmds::rename_folder,
             file_ops_cmds::move_to,
             file_ops_cmds::delete_files,
             media::cmds::file_details,

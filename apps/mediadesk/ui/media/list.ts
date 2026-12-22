@@ -18,7 +18,7 @@ import {
   type SortKey,
 } from './library'
 import { folderPicture, readFolderPictures } from './folder-picture'
-import { Selection } from './selection'
+import { filesOf, keyOf, Selection, type Folder, type Row } from './selection'
 import { addFolder, rescan, signIn } from './sources'
 import type { AskedFile, FileKind, Source } from '../shared/types'
 
@@ -65,8 +65,8 @@ function passes(item: Item, { by, value }: Filter): boolean {
 interface ListOptions {
   onSelect: (item: Item) => void
   onContextMenu: (item: Item, at: Point) => void
-  /** What can be done with the files ticked. */
-  selectionMenu: (items: Item[]) => FlyoutItem[]
+  /** What can be done with the files and folders ticked. */
+  selectionMenu: (rows: Row[]) => FlyoutItem[]
   /** Makes a folder in the folder `at` of the source. */
   onNewFolder: (source: Source, at: string[]) => void
   /** A folder's menu; `folder` is its way down from the source. */
@@ -154,7 +154,7 @@ export class FileList {
     this.newFolderButton.setAttribute('aria-label', 'New folder')
     this.commands = options.selectionMenu([]).map(({ label, items }, index) => {
       const command: HTMLButtonElement = button('', [label, ...(items ? [icon('down')] : [])], () => {
-        const { run, items: load } = options.selectionMenu(this.ticked.items)[index]
+        const { run, items: load } = options.selectionMenu(this.ticked.rows)[index]
         if (load) void load().then((entries) => openFlyout(command, entries))
         else run()
       })
@@ -178,7 +178,7 @@ export class FileList {
       const at = event.button === 2 ? { x: event.clientX, y: event.clientY } : { x: left + 24, y: top + 24 }
       const { key, folder } = row.dataset
       const item = key !== undefined && this.items.find(({ entry }) => entry.key === key)
-      if (item && this.selecting && this.ticked.has(item.entry.key)) openFlyout(at, options.selectionMenu(this.ticked.items))
+      if (this.selecting && this.ticked.has(row.dataset.tick ?? '')) openFlyout(at, options.selectionMenu(this.ticked.rows))
       else if (item) options.onContextMenu(item, at)
       else if (folder !== undefined && this.source) options.onFolderMenu(this.source, [...this.at, folder], at)
       else return
@@ -264,10 +264,10 @@ export class FileList {
     if (this.selecting) this.setSelecting(false)
   }
 
-  /** Something was done with these files: ends the selection, unless others were ticked meanwhile. */
-  async done(items: Item[]): Promise<void> {
+  /** Something was done with these rows: ends the selection, unless others were ticked meanwhile. */
+  async done(rows: Row[]): Promise<void> {
     await whenReleased()
-    if (this.ticked.isWithin(items)) this.endSelection()
+    if (this.ticked.isWithin(rows)) this.endSelection()
   }
 
   private setSelecting(on: boolean): void {
@@ -278,12 +278,11 @@ export class FileList {
   }
 
   /** A click on a file: with Ctrl or Shift it starts to select, as in Explorer. */
-  private clicked(item: Item, { ctrlKey, shiftKey }: MouseEvent): void {
+  private clicked(key: string, plain: () => void, { ctrlKey, shiftKey }: MouseEvent): void {
     if (!this.selecting && !ctrlKey && !shiftKey) {
-      this.options.onSelect(item)
+      plain()
       return
     }
-    const { key } = item.entry
     if (!this.selecting) {
       this.setSelecting(true)
       // The file whose details are open counts as the first one.
@@ -313,8 +312,8 @@ export class FileList {
   /** Shows the ticks and the bar, without drawing the files again. */
   private showTicks(): void {
     if (this.selecting) {
-      for (const row of this.list.querySelectorAll<HTMLElement>('[data-key]')) {
-        row.setAttribute('aria-pressed', String(this.ticked.has(row.dataset.key ?? '')))
+      for (const row of this.list.querySelectorAll<HTMLElement>('[data-tick]')) {
+        row.setAttribute('aria-pressed', String(this.ticked.has(row.dataset.tick ?? '')))
       }
     }
     this.renderBar()
@@ -324,12 +323,15 @@ export class FileList {
     this.selectButton.setAttribute('aria-pressed', String(this.selecting))
     this.bar.hidden = !this.selecting
     if (!this.selecting) return
-    const { items, isAll } = this.ticked
-    const size = formatSize(items.reduce((sum, { entry }) => sum + entry.size, 0))
-    this.count.textContent = items.length ? `${countFiles(items.length)} · ${size}` : 'Tick the files'
+    const { rows, isAll } = this.ticked
+    const folders = rows.length - rows.filter((row) => 'item' in row).length
+    const files = filesOf(rows)
+    const size = formatSize(files.reduce((sum, { entry }) => sum + entry.size, 0))
+    const counted = [...(folders ? [`${folders} ${folders === 1 ? 'folder' : 'folders'}`] : []), countFiles(files.length)]
+    this.count.textContent = rows.length ? `${counted.join(', ')} · ${size}` : 'Tick files or folders'
     this.allButton.textContent = isAll ? 'Clear' : 'Select all'
-    const entries = this.options.selectionMenu(items)
-    this.commands.forEach((command, index) => (command.disabled = !items.length || !!entries[index].disabled))
+    const entries = this.options.selectionMenu(rows)
+    this.commands.forEach((command, index) => (command.disabled = !rows.length || !!entries[index].disabled))
   }
 
   private get scope(): 'all' | 'folder' {
@@ -399,12 +401,13 @@ export class FileList {
     const { folders, files } = searching ? { folders: [], files: shown } : folderContents(shown, this.at, empty)
     // Folders have only a name to go by.
     if (this.view.sort === 'name' && !this.view.ascending) folders.reverse()
-    this.ticked.show(files)
+    const folderRows = source ? folders.map(([name, inside]): { folder: Folder } => ({ folder: { source, path: [...this.at, name], inside } })) : []
+    this.ticked.show([...folderRows, ...files.map((item) => ({ item }))])
     this.list.className = `entries ${this.layout}${this.selecting ? ' selecting' : ''}`
     redraw(
       this.list,
       [
-        ...(source ? folders.map(([name, inside]) => this.folderRow(source, name, inside)) : []),
+        ...folderRows.map((row) => this.folderRow(row)),
         ...files.map((item) => this.fileRow(item)),
       ],
       (element) => element.dataset.key ?? element.dataset.folder,
@@ -606,8 +609,11 @@ export class FileList {
     ]
   }
 
-  private folderRow(source: Source, name: string, inside: Item[]): HTMLElement {
-    const row = button(
+  private folderRow(row: { folder: Folder }): HTMLElement {
+    const { source, path, inside } = row.folder
+    const name = path[path.length - 1]
+    const key = keyOf(row)
+    const element = button(
       'entry folder',
       [
         el('span', 'entry-icon', folderPicture(this.layout === 'icons') ?? icon('folder')),
@@ -615,17 +621,29 @@ export class FileList {
         el('span', 'entry-place', el('span', 'ellipsis', placeOf(this.nameOf(source), this.at))),
         el('span', 'entry-meta', this.countOf(inside)),
       ],
-      ({ ctrlKey, shiftKey }) => {
-        // A slip while files are being ticked: opening it would lose the ticks.
-        if (ctrlKey || shiftKey) return
-        this.at = [...this.at, name]
-        this.render()
-        this.element.scrollTop = 0
-      },
+      (event) => this.clicked(key, () => this.enter(name), event),
     )
-    row.dataset.folder = name
-    row.classList.toggle('offline', isOffline(source))
-    return el('li', '', row)
+    element.dataset.folder = name
+    element.classList.toggle('offline', isOffline(source))
+    this.tickable(element, key, isOffline(source))
+    return el('li', '', element)
+  }
+
+  /** Opens a folder of the one that is open. */
+  private enter(name: string): void {
+    this.at = [...this.at, name]
+    this.render()
+    this.element.scrollTop = 0
+  }
+
+  /** Gives a row its tick while files are being ticked. */
+  private tickable(row: HTMLButtonElement, key: string, away: boolean): void {
+    row.dataset.tick = key
+    if (!this.selecting) return
+    row.prepend(el('span', 'tick', icon('check')))
+    row.setAttribute('aria-pressed', String(this.ticked.has(key)))
+    // Nothing can be done with it until its folder is back.
+    row.disabled = away
   }
 
   private fileRow(item: Item): HTMLElement {
@@ -652,18 +670,13 @@ export class FileList {
         ),
         el('span', 'entry-meta', meta),
       ],
-      (event) => this.clicked(item, event),
+      (event) => this.clicked(entry.key, () => this.options.onSelect(item), event),
     )
     row.dataset.key = entry.key
     row.title = entry.name
     row.classList.toggle('offline', isOffline(source))
     row.classList.toggle('selected', entry.key === this.selected)
-    if (this.selecting) {
-      row.prepend(el('span', 'tick', icon('check')))
-      row.setAttribute('aria-pressed', String(this.ticked.has(entry.key)))
-      // Nothing can be done with it until its folder is back.
-      row.disabled = isOffline(source)
-    }
+    this.tickable(row, entry.key, isOffline(source))
     return el('li', '', row)
   }
 }

@@ -52,6 +52,12 @@ export class FormDialog {
     this.element.setAttribute('aria-label', title)
   }
 
+  /** What the button says, and what it says while that runs. */
+  set submitLabels(labels: [string, string]) {
+    this.options.submit = labels
+    this.submit.textContent = labels[0]
+  }
+
   /** A field of the form. */
   input(selector: string): HTMLInputElement {
     return find<HTMLInputElement>(this.element, selector)

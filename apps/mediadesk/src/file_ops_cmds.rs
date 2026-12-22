@@ -91,6 +91,30 @@ pub(crate) async fn create_folder(desk: State<'_, Desk>, source_id: String, with
     scanner::rescan(&desk).await
 }
 
+/// Gives a folder of a source another name, in the folder it is in.
+#[tauri::command(async)]
+pub(crate) async fn rename_folder(desk: State<'_, Desk>, source_id: String, folder: String, name: String) -> CmdResult<()> {
+    let name = name.trim().to_string();
+    rename::check(&name).map_err(|why| why.replace("file name", "folder's name"))?;
+    // Never the source itself.
+    if folder.is_empty() {
+        return Err(NOT_A_FOLDER.into());
+    }
+    let from = path_in(&desk, &source_id, &folder)?;
+    let to = from.with_file_name(&name);
+    let renamed = tauri::async_runtime::spawn_blocking(move || {
+        // An app closed meanwhile waits for the folder.
+        let _write = Write::start();
+        // Windows would refuse with an unclear reason; only the letters' case may change.
+        if names(&to) != names(&from) && to.exists() {
+            return Err(format!("{name} is there already"));
+        }
+        std::fs::rename(&from, &to).map_err(|error| error.to_string())
+    });
+    renamed.await.map_err(|e| e.to_string())??;
+    scanner::rescan(&desk).await
+}
+
 /// Runs the operation off the UI thread, then looks at the folders again.
 async fn run(app: &AppHandle, desk: &Desk, operation: Operation, paths: Vec<PathBuf>) -> CmdResult<bool> {
     let owner = window::handle(app);
