@@ -166,7 +166,9 @@ export class FileList {
     this.bar.setAttribute('role', 'toolbar')
     this.bar.setAttribute('aria-label', 'Selected files')
     window.addEventListener('keydown', (event) => this.onKey(event))
-    void readFolderPictures().then((read) => read && this.render())
+    void readFolderPictures().then((read) => {
+      if (read && this.element.checkVisibility()) this.render()
+    })
     this.error.hidden = true
     this.list.addEventListener('contextmenu', (event) => {
       const row = (event.target as HTMLElement).closest<HTMLElement>('[data-key], [data-folder]')

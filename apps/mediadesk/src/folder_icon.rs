@@ -17,7 +17,8 @@ use windows::core::w;
 #[tauri::command]
 pub(crate) fn folder_icon(large: bool) -> CmdResult<Response> {
     let list = if large { SHIL_JUMBO } else { SHIL_EXTRALARGE };
-    // SAFETY: the calls get only what they fill in, and the icon is freed after.
+    // SAFETY: each call gets only buffers it fills in; the icon is freed here,
+    // its bitmaps and the drawing context in `pixels`.
     unsafe {
         let mut info = SHFILEINFOW::default();
         let flags = SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES;

@@ -835,6 +835,7 @@ input[type="radio"] {
   stroke-width: 1.1;
 }
 
+/* The line icon, where Windows' couldn't be read. */
 .entries.icons .folder .entry-icon .icon {
   margin: 0;
 }
