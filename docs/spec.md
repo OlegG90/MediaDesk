@@ -67,6 +67,7 @@ The navigation has two items: **Media**, which unfolds into the added folders, a
 - **New folder** makes one in the open folder, or in another from its menu. **Rename folder…** in a folder's menu gives it another name. Folders without files are listed too, but for hidden ones; a search and a filter leave them out.
 - **Copy to**, **Move to** and **Delete**, in the menu of a file and of a folder, done by Windows as Explorer does: its progress, its questions about files that are there already, the Recycle Bin. Copy to and Move to offer the other added folders, into which the files go at once, and "Another folder…", which asks for any folder: a subfolder, or one within the same added folder too. A delete asks only where Windows asks: on a network folder, which has no Recycle Bin, Windows warns that it is for good. The folders are rescanned after either. Neither is offered while the folder is offline.
 - **Edit tracks…**, in the menu of a video and of a folder: sound tracks and subtitles are left out, or get another name, language, or the marks Default and Forced. A new file appears beside the original, with nothing re-encoded; with MKVToolNix, names and marks alone are changed in an MKV itself. For a folder, files with the same tracks are chosen for once. A strip at the bottom shows the progress, and at the end offers to delete the originals. How it works is in [tools.md](tools.md).
+- **Convert to a smaller file…**, in the same menus: the picture is encoded again in HEVC or H.264, in fewer pixels if you like, and heavy sound is compressed. The dialog says about how big the new file will be; one that isn't smaller isn't kept. HDR videos are left alone for now.
 - The folders are rescanned at the start and when the window is back in front, at most once a minute.
 
 ### Rename
@@ -116,7 +117,7 @@ They are a panel of System. A catalog is a service that keeps media in libraries
 
 ## Programs
 
-Four programs aren't a part of the app: ffprobe (the details and codecs of videos), ffmpeg (editing tracks), mkvpropedit of MKVToolNix (naming tracks of an MKV in the file itself; optional) and Pi Coding Agent (the agent).
+Four programs aren't a part of the app: ffprobe (the details and codecs of videos), ffmpeg (editing tracks, converting), mkvpropedit of MKVToolNix (naming tracks of an MKV in the file itself; optional) and Pi Coding Agent (the agent).
 
 - Each is looked for at the start: at the path chosen in the settings, on `PATH`, beside the app, then in the folders it is usually in. A chosen file's name must start with the program's, as in `ffprobe-arm64.exe`.
 - A notice at the top of the window names what is missing and what is off without it, but for the optional one. Once closed, it returns only when something else is missing too.
@@ -152,5 +153,5 @@ A Cargo workspace and one npm package:
 ## Out of scope (first version)
 
 - Books: Book Reader is an app of its own.
-- Converting videos; its place is ready ([tools.md](tools.md)).
+- Converting HDR videos ([tools.md](tools.md)).
 - Playing from Jellyfin and Navidrome, and syncing their libraries.

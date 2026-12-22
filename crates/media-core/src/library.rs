@@ -252,7 +252,7 @@ pub fn try_folder(path: &Path) -> Status {
 }
 
 /// What the name of a file ends in while the app still writes it. No list shows it.
-pub(crate) const PART: &str = ".mediadesk-part";
+pub const PART: &str = ".mediadesk-part";
 
 fn walk(dir: &Path, source: &Source, out: &mut Scan) -> Result<(), String> {
     let read = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;

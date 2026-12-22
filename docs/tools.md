@@ -1,6 +1,6 @@
 # Tools — how operations on files plug in
 
-A tool makes a new file out of a file. The place for tools is `media_core::tools`; the tools themselves and their runs are in the app's `tools`. The only one so far is "Edit tracks".
+A tool makes a new file out of a file. The place for tools is `media_core::tools`; the tools themselves and their runs are in the app's `tools`. They are "Edit tracks" and "Convert to a smaller file".
 
 ## What a tool is
 
@@ -11,11 +11,11 @@ A tool is one operation on one file. It describes itself and does the work; the 
 | `id`, `label`, `doing`, `what` | `tool:edit-tracks`, "Edit tracks", "Editing tracks", and a line for the list of modules |
 | `accepts(file)` | Whether it makes sense for this file |
 | `needs()` | The programs it runs, as System > Programs finds them |
-| `extension(file, options)` | The new file's type |
+| `extension(file, options)` | The new file's type, which it keeps when it gets the original's name |
 | `run(…)` | Writes the new file, reports progress, can be cancelled |
 | `editor(file)`, `is_edit(options)`, `edit(…)` | For a tool that can also change the file itself: the program that does it, whether the user chose so, and the change |
 
-The tools are listed in `tools::ALL`. The window asks for those of some files and gets `{id, label, keys, problem?}`; they are in the menu of a file and of a folder, and under "Tools" in a file's details. A new tool needs an entry in that list and the dialog for its options, which `media/page.ts` gives in `tools` under the tool's id.
+The tools are listed in `tools::ALL`. The window asks for those of some files and gets `{id, label, keys, problem?}`; they are in the menu of a file and of a folder, and under "Tools" in a file's details. A new tool needs an entry in that list and the dialog for its options, which `media/page.ts` gives in `tools` under the tool's id. `media/tool-dialog.ts` has what such dialogs share: it reads the files, and starts the tool with the choice.
 
 ## The rules for every tool
 
@@ -29,7 +29,7 @@ The app keeps these, not each tool, so a tool can't break them:
 
 ## While it runs
 
-A strip at the bottom of the window shows the file, which one of how many it is, the progress, and **Stop**; the app can be used meanwhile. Stop ends the file being made and forgets those that wait; the new files that are done stay. A change to a file itself isn't broken off half way, not even when the app closes.
+A strip at the bottom of the window shows the file, which one of how many it is, the progress, about how long the rest takes once that can be told, and **Stop**; the app can be used meanwhile. Stop ends the file being made and forgets those that wait; the new files that are done stay. A change to a file itself isn't broken off half way, not even when the app closes.
 
 When all are done, the strip says how many new files there are, how much smaller they are, and what wasn't done and why. **Delete the originals…** puts the originals where Delete does, with Windows' own questions, and the new files get their names, so that subtitles beside them and media servers still find them. An original that changed, or whose new file did, is left alone; so is one with several new files, one that is a new file of the same run itself, and one that `ffmpeg` found a hole in, which the strip says.
 
@@ -61,7 +61,29 @@ MP4 keeps a track's name under `name`, which `ffmpeg` drops unless it is given i
 
 A file with a track that its container can't take from `ffmpeg`, such as some cameras' data in MOV, isn't made, and the strip says so.
 
-For new files `ffmpeg` is used and not `mkvmerge`, because it handles MP4 as well and converting will need it too.
+For new files `ffmpeg` is used and not `mkvmerge`, because it handles MP4 as well and converting needs it too.
+
+## Convert to a smaller file
+
+It frees space on the disk: `ffmpeg` encodes the picture of a video again, in the same containers that Edit tracks takes, and the original can be deleted at the end. A new file from WebM or AVI is an MKV, since those two don't take what is written.
+
+| Choice | Values |
+|---|---|
+| Resolution | Same, or 1080p, 720p, 480p where the picture is bigger than that; its shape stays. 4K starts with 1080p, and a file in HEVC, AV1 or VP9 with the next size down, since those hardly get smaller otherwise |
+| Format | HEVC, or H.264 for old players |
+| Quality | Smaller file, Balanced, Better picture |
+| Sound | Only where there is heavy sound (DTS-HD, TrueHD, FLAC, ALAC, PCM): to E-AC-3, 640 kb/s for 5.1, or as it is. More than 5.1 channels become 5.1, and Atmos is lost |
+| Made by | The processor (`libx265`, `libx264`), or the graphics chip through Media Foundation (`hevc_mf`, `h264_mf`) |
+
+All else is copied as in Edit tracks: other sound, subtitles, chapters, names, marks, covers and fonts. Interlaced pictures are made whole, and 10 bits stay 10 in HEVC by the processor.
+
+**The size before the work is an estimate.** With the processor the quality is given (`-crf`) and the size comes out as it does. The estimate in `media/converting.ts` goes by the pixels, the frames a second and how many bits the original spends, and was set by trials on films. A file for which it is over 95 % of the original is left alone, and one that comes out no smaller all the same isn't kept.
+
+**The graphics chip gets a bitrate**, because it has no quality to aim at that works everywhere, and by itself takes one far too low. It gets 1.8 times what the processor would need: several times faster, bigger, and still without some of the fine detail in dark pictures. It encodes 8 bits only. What it writes lacks the data that Matroska wants at the start of a track, so for an MKV the picture goes into an MP4 first (`….picture.mediadesk-part`) and is copied from there; for that time it is on the disk twice, which the space in the dialog counts.
+
+**HDR stays as it is**, Dolby Vision too: its colours would have to be kept with their data or brought down to SDR, and neither is built yet. So does a file with several pictures. For a folder the dialog says which files are left alone and why.
+
+`ffmpeg` runs with a lower priority, so that the computer can be used meanwhile.
 
 ## Modules
 
@@ -73,4 +95,4 @@ If tools from outside are needed later, the way is a description file that names
 
 ## What comes next
 
-"Convert to a lower resolution", also with `ffmpeg`.
+Converting HDR.

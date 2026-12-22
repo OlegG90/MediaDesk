@@ -88,27 +88,27 @@
   flex: 1;
 }
 
-.tracks-dialog {
+.tool-dialog {
   width: 600px;
 }
 
-.tracks-dialog h2 {
+.tool-dialog h2 {
   margin-bottom: 4px;
 }
 
-.tracks-dialog p {
+.tool-dialog p {
   margin: 4px 0 0;
   overflow-wrap: anywhere;
 }
 
-.tracks-dialog .groups {
+.tool-dialog .groups {
   max-height: 45vh;
   margin: 12px 0;
   padding-right: 8px;
   overflow: auto;
 }
 
-.tracks-dialog h3 {
+.tool-dialog h3 {
   margin: 12px 0 8px;
 }
 
@@ -120,7 +120,7 @@
   overflow-wrap: anywhere;
 }
 
-.tracks-dialog b {
+.tool-dialog b {
   font-weight: 600;
 }
 
@@ -167,7 +167,7 @@
   gap: 8px;
 }
 
-.tracks-dialog .hint {
+.tool-dialog .hint {
   margin-top: 8px;
 }
 
@@ -193,21 +193,98 @@
   text-decoration: line-through;
 }
 
-.tracks-dialog .notice {
+.tool-dialog .notice {
   margin: 0 0 12px;
   padding: 8px 12px;
   color: var(--warn);
 }
 
-.tracks-dialog .result {
+.tool-dialog .result {
   padding-top: 12px;
   border-top: 1px solid var(--stroke);
 }
 
-.tracks-dialog .dialog-buttons {
+.tool-dialog .dialog-buttons {
   margin-top: 16px;
 }
 
-.tracks-dialog .dialog-buttons button {
+.tool-dialog .dialog-buttons button {
   flex: 1;
+}
+
+.convert-dialog .groups {
+  display: grid;
+  gap: 12px;
+  /* All of it is in sight; in a low window the dialog itself scrolls. */
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+}
+
+.convert-dialog fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.convert-dialog legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.convert-dialog .facts {
+  grid-template-columns: minmax(88px, max-content) minmax(0, 1fr);
+}
+
+.convert-dialog .facts dt {
+  max-width: 200px;
+  overflow-wrap: anywhere;
+}
+
+.segments {
+  display: flex;
+  gap: 8px;
+}
+
+.segment {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.segment:hover {
+  background: var(--hover);
+}
+
+.segment:has(:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  font-weight: 600;
+}
+
+.segment:has(:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+/* The frame shows what is chosen. */
+.segment input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segment small {
+  font-size: 12px;
+  font-weight: 400;
 }

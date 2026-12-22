@@ -46,7 +46,7 @@ pub(crate) async fn room_beside(desk: State<'_, Desk>, id: String, keys: Vec<Str
         editable.clear();
     }
     let room = move || {
-        let extension = file.path.extension().unwrap_or_default().to_string_lossy().into_owned();
+        let extension = tool.extension(&file, &Value::Null);
         let free = file.path.parent().and_then(tools::free_space);
         Room { name: tools::new_name(&file, &extension), free, editable, wanted }
     };

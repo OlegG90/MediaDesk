@@ -80,7 +80,7 @@ const joined = (parts: (string | false | undefined)[]): string => parts.filter(B
 const codec = ({ codecName }: StreamInfo): string => (codecName ? formatCodec(codecName) : 'Unknown codec')
 
 /** DTS and Dolby say in the profile which of their kinds it is. */
-function soundCodec(stream: StreamInfo): string {
+export function soundCodec(stream: StreamInfo): string {
   const { codecName, profile = '' } = stream
   if (codecName === 'dts' && profile.startsWith('DTS')) return profile
   return profile.includes('Atmos') ? `${codec(stream)} Atmos` : codec(stream)

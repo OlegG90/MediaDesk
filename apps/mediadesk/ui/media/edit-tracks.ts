@@ -1,46 +1,16 @@
-import { invoke } from '@tauri-apps/api/core'
 import { newFiles } from '../outcome'
-import { attempt, button, el, factList, find } from '../shared/dom'
+import { button, el, factList, find } from '../shared/dom'
 import { formatSize } from '../shared/format'
 import { icon } from '../shared/icons'
 import type { Entry } from '../shared/types'
-import { readTracks } from './detail'
 import { trackText } from './details'
 import { isText, languages, trackLine } from './stream'
+import { ToolDialog } from './tool-dialog'
 import {
   abilities, changeOf, chosen, groupFiles, isMatroska, planOf, setDefault, settled, type Plan, type TrackGroup, type VideoFile,
 } from './tracks'
 
 export const EDIT_TRACKS = 'tool:edit-tracks'
-
-/** How many files are read at once: more of them would only wait for the disk. */
-const AT_ONCE = 4
-
-/** What can be done with the files. */
-interface Room {
-  /** The name of the first new one. */
-  name: string
-  /** The space beside them. */
-  free?: number
-  /** The keys of those that can be changed themselves. */
-  editable: string[]
-  /** The program with which others could be too. */
-  wanted?: string
-}
-
-const TEMPLATE = `
-  <h2>Edit tracks</h2>
-  <p class="what"></p>
-  <p class="muted">Ticked tracks stay. The pencil changes a name, a language or marks. The picture and sound aren't re-encoded.</p>
-  <form>
-    <div class="groups"></div>
-    <p class="notice silent" hidden>No audio track is left: the new file would have no sound.</p>
-    <div class="result"></div>
-    <p class="hint muted" hidden></p>
-    <p class="error" hidden></p>
-    <p class="dialog-buttons"><button type="submit" class="primary"></button></p>
-  </form>
-`
 
 function checkbox(checked: boolean): HTMLInputElement {
   const box = el('input')
@@ -50,110 +20,30 @@ function checkbox(checked: boolean): HTMLInputElement {
 }
 
 /** The dialog that leaves tracks out of a video or changes their names and marks, also in all the videos of a folder. */
-export class EditTracksDialog {
-  readonly element = el('section', 'dialog tracks-dialog')
-  private readonly what: HTMLElement
-  private readonly list: HTMLElement
+export class EditTracksDialog extends ToolDialog {
   private readonly silent: HTMLElement
-  private readonly result: HTMLElement
   private readonly hint: HTMLElement
-  private readonly error: HTMLElement
-  private readonly submit: HTMLButtonElement
-  private readonly onStarted: () => void
   private groups: TrackGroup[] = []
-  private room: Room | null = null
-  /** It was opened for a folder. */
-  private many = false
-  private reading = false
-  private starting = false
-  /** Counts the openings, so that what was read for an earlier one is dropped. */
-  private turn = 0
 
-  /** `onStarted` hears that the files are being worked on. */
   constructor(onStarted: () => void) {
-    this.onStarted = onStarted
-    this.element.hidden = true
-    this.element.setAttribute('role', 'dialog')
-    this.element.setAttribute('aria-label', 'Edit tracks')
-    this.element.innerHTML = TEMPLATE
-    this.what = find(this.element, '.what')
-    this.list = find(this.element, '.groups')
+    super({
+      id: EDIT_TRACKS,
+      title: 'Edit tracks',
+      className: 'tracks-dialog',
+      note: "Ticked tracks stay. The pencil changes a name, a language or marks. The picture and sound aren't re-encoded.",
+      more: '<p class="notice silent" hidden>No audio track is left: the new file would have no sound.</p>',
+    }, onStarted)
     this.silent = find(this.element, '.silent')
-    this.result = find(this.element, '.result')
     this.hint = find(this.element, '.hint')
-    this.error = find(this.element, '.error')
-    this.submit = find<HTMLButtonElement>(this.element, '.primary')
-    this.submit.after(button('cancel', ['Cancel'], () => this.hide()))
-    this.element.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') this.hide()
-    })
-    // On a tick it would start the work too.
-    this.list.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault()
-    })
-    find(this.element, 'form').addEventListener('submit', (event) => {
-      event.preventDefault()
-      void this.start()
-    })
   }
 
-  /** Opens it for the videos of a folder, or for one of them; `what` says which. */
-  show(what: string, entries: Entry[], many: boolean): void {
-    if (this.starting) return
-    this.what.textContent = what
-    this.many = many
-    this.groups = []
-    this.room = null
-    this.error.hidden = true
-    this.element.hidden = false
-    find(this.element, '.cancel').focus()
-    void this.read(entries)
+  protected take(files: VideoFile[]): HTMLElement[] {
+    this.groups = groupFiles(files)
+    return this.groups.map((group, i) => this.section(group, i))
   }
 
-  hide(): void {
-    if (this.starting) return
-    this.turn++
-    this.element.hidden = true
-  }
-
-  private async read(entries: Entry[]): Promise<void> {
-    const turn = ++this.turn
-    const read: (VideoFile | null)[] = entries.map(() => null)
-    const failed: string[] = []
-    let next = 0
-    let done = 0
-    this.reading = true
-    const say = (): void => {
-      const progress = this.many ? `Reading the tracks, ${done} of ${entries.length}…` : 'Reading the tracks…'
-      this.list.replaceChildren(el('p', 'muted', progress))
-    }
-    const reader = async (): Promise<void> => {
-      while (next < entries.length && turn === this.turn) {
-        const i = next++
-        try {
-          read[i] = await readTracks(entries[i])
-        } catch (why) {
-          failed.push(`${entries[i].name}: ${String(why)}`)
-        }
-        done++
-        if (turn === this.turn) say()
-      }
-    }
-    say()
-    this.renderPlan()
-    const room = invoke<Room>('room_beside', { id: EDIT_TRACKS, keys: entries.map(({ key }) => key) }).catch(() => null)
-    await Promise.all(Array.from({ length: AT_ONCE }, reader))
-    const found = await room
-    if (turn !== this.turn) return
-    this.reading = false
-    this.room = found
-    this.groups = groupFiles(read.filter((file) => file !== null))
-    this.list.replaceChildren(
-      ...this.groups.map((group, i) => this.section(group, i)),
-      ...failed.map((why) => el('p', 'error', why)),
-    )
-    this.renderPlan()
-    this.list.querySelector('input')?.focus()
+  protected tasks(): { entry: Entry; options: object }[] {
+    return planOf(this.groups, this.room?.editable).files.map(({ entry, ...options }) => ({ entry, options }))
   }
 
   /** The tracks of a group, each with a tick and a pencil. */
@@ -264,7 +154,7 @@ export class EditTracksDialog {
     return [el('li', '', el('div', 'track-row', label, pencil), editor), update]
   }
 
-  private renderPlan(): void {
+  protected renderPlan(): void {
     const plan = planOf(this.groups, this.room?.editable)
     this.silent.hidden = !plan.silent
     this.result.hidden = this.reading || !this.groups.length
@@ -305,23 +195,5 @@ export class EditTracksDialog {
       ['Disk space', `${about[0].toUpperCase()}${about.slice(1)} needed${free}`],
       stays,
     ]
-  }
-
-  private async start(): Promise<void> {
-    const { files } = planOf(this.groups, this.room?.editable)
-    if (!files.length || this.starting) return
-    const tasks = files.map(({ entry: { key, size, mtime }, ...options }) => ({ key, size, mtime, options }))
-    let started = false
-    this.starting = true
-    this.renderPlan()
-    await attempt(this.error, async () => {
-      await invoke('run_tool', { id: EDIT_TRACKS, files: tasks })
-      started = true
-    })
-    this.starting = false
-    this.renderPlan()
-    if (!started) return
-    this.hide()
-    this.onStarted()
   }
 }

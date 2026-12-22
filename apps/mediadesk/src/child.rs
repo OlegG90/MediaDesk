@@ -19,6 +19,14 @@ pub(crate) fn command(program: &Path) -> Command {
     command
 }
 
+/// The same for one that works for long: the other programs go first.
+pub(crate) fn background(program: &Path) -> Command {
+    const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+    let mut command = Command::new(program);
+    command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+    command
+}
+
 /// A child process with all it starts. They end when this is dropped, also when Media Desk crashes.
 pub(crate) struct Family(OwnedHandle);
 

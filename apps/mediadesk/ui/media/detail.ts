@@ -39,12 +39,13 @@ const CONTAINERS: Record<string, string> = {
 
 const CHANNELS: Record<number, string> = { 1: 'Mono', 2: 'Stereo', 6: '5.1', 8: '7.1' }
 
-/** The sound tracks and subtitles of a video. */
+/** The picture, sound tracks and subtitles of a video. */
 export async function readTracks(entry: Entry): Promise<VideoFile> {
   const info = await invoke<Info>('file_details', { key: entry.key })
   const streams = info.type === 'tracks' ? info.streams : []
   const tracks = streams.filter(({ codecType }) => codecType === 'audio' || codecType === 'subtitle')
-  return { entry, tracks, secs: info.durationSecs }
+  const pictures = streams.filter(({ codecType }) => codecType === 'video')
+  return { entry, tracks, pictures, secs: info.durationSecs }
 }
 
 /** What the file holds; `tags` hears how saving its tags went. */
