@@ -8,6 +8,7 @@ pub(crate) mod lookup;
 mod pi;
 mod pipe;
 mod places;
+pub(crate) mod web;
 
 use crate::catalogs::shelves::{self, Shelf};
 use crate::media::check_edit_tags;
@@ -404,10 +405,10 @@ async fn answer(app: AppHandle, Call { tool, args }: Call) -> Result<String, Str
                 let off = names_only(&desk.state::<Desk>()).filter(|_| any);
                 let without = (!with_tags && any).then(|| NO_TAGS.to_string());
                 let notes: Vec<_> = without.into_iter().chain(off).collect();
-                (described(&entries, files, with_tags), lookup::described(store), notes)
+                (described(&entries, files, with_tags), lookup::described(store), web::is_on(store), notes)
             });
-            let (files, databases, notes) = read.await.map_err(|e| e.to_string())?;
-            let mut answer = json!({ "files": files, "databases": databases });
+            let (files, databases, web, notes) = read.await.map_err(|e| e.to_string())?;
+            let mut answer = json!({ "files": files, "databases": databases, "webSearch": web });
             if !notes.is_empty() {
                 answer["note"] = json!(notes.join(" "));
             }
@@ -419,6 +420,11 @@ async fn answer(app: AppHandle, Call { tool, args }: Call) -> Result<String, Str
         "mediadesk_lookup" => {
             let ask: Ask = serde_json::from_value(args).map_err(|e| format!("the call can't be read: {e}"))?;
             let found = spawn_blocking(move || lookup::run(&desk.state::<Desk>().store, &ask)).await;
+            found.map_err(|e| e.to_string())?.map(|found| found.to_string())
+        }
+        "mediadesk_web" => {
+            let ask: web::Ask = serde_json::from_value(args).map_err(|e| format!("the call can't be read: {e}"))?;
+            let found = spawn_blocking(move || web::run(&desk.state::<Desk>().store, &ask)).await;
             found.map_err(|e| e.to_string())?.map(|found| found.to_string())
         }
         "mediadesk_propose" => {

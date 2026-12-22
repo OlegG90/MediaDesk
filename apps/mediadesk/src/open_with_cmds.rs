@@ -56,6 +56,12 @@ pub(crate) async fn choose_app(
     desk.store.change(|s| s.last_apps.remove(&extension))
 }
 
+/// Opens a page of the web in the browser.
+#[tauri::command(async)]
+pub(crate) async fn open_page(url: String) -> CmdResult<()> {
+    run(move || open_with::open_page(&url)).await
+}
+
 /// Runs what waits for Windows on a thread of its own.
 async fn run<T: Send + 'static>(f: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
     spawn_blocking(f).await.map_err(|e| e.to_string())?

@@ -32,7 +32,8 @@ Not checked: real libraries, messy names in bulk, tags, other providers.
 - **The panel** is a view of the window's right panel, under a tab of its own. Hiding it, or looking at the details, doesn't end the chat.
 - **The agent is utilitarian.** It acts on what is selected: a file or a folder, not the whole library. Usually one item, at most 200 files per request (a downloaded series by seasons). Questions about one item are fine ("find the plot and the cast of this film"); broad questions over the library are not a goal.
 - **What it may change:** names, audio tags, and the place of files: it may propose new folders and moves, such as `Title.(Year)/Season 1/`. It never deletes.
-- **Lookups:** Pi gets only Media Desk's lookup tools (TMDb, TVDB, OMDb, MusicBrainz…). No file tools, no shell, no free web. The list of sources is editable in the settings.
+- **Lookups:** Pi gets only Media Desk's lookup tools (TMDb, TVDB, OMDb, MusicBrainz…). No file tools, no shell. The list of sources is editable in the settings.
+- **The web** *(changed on 2026-12-22; it was "no free web" before)*: when the databases have no answer, the agent may search the web, and names the page it found. Names of files may go to the search engine.
 - **Undo:** every apply is logged, and "Undo last" reverses it.
 - **The cloud warning** (names and relative paths go to the model's provider) is shown once and stays in the settings.
 - **Without Pi** a notice at the start says the agent is off, and the panel says how to install it; Media Desk doesn't install it.
@@ -71,8 +72,9 @@ A small Pi extension that ships with Media Desk. Its tools don't do the work: ea
 
 | Tool | What it does |
 |---|---|
-| `mediadesk_selection` | The selected files: an `id` per file and its path relative to the added folder, its size, and the tags and length of music once the notice about tags or the one about catalogs is accepted; and the databases that can be searched, with what each is for |
+| `mediadesk_selection` | The selected files: an `id` per file and its path relative to the added folder, its size, and the tags and length of music once the notice about tags or the one about catalogs is accepted; the databases that can be searched, with what each is for; and `webSearch`, whether the web can be |
 | `mediadesk_lookup` | A search in one of the sources from the settings: `{source, query, artist?, year?, kind?, season?, language?}` → up to five candidates, and the episodes of the season; `{source, id}` → the plot and the cast of one, or the tracks of an album |
+| `mediadesk_web` | `{query}` → up to five pages of the web: title, address and a part of the text (see The web search) |
 | `mediadesk_propose` | Hands Media Desk a plan (below). Media Desk checks it and opens the preview; the tool's answer says what passed |
 | `mediadesk_catalogs` | The libraries of the connected catalogs, but those of services turned off in System, under Modules: a number, the name, the kind, what each is the main library for, and a few of its files as they are laid out; the templates for new folders |
 | `mediadesk_find` | `{query, kind?}` → folders and files in the libraries whose names have all the words, and what a service that knows titles, such as Jellyfin, has by that one; `{library, folder}` → what is in one folder |
@@ -81,6 +83,16 @@ A small Pi extension that ships with Media Desk. Its tools don't do the work: ea
 Media Desk makes the HTTP requests itself. The sources' API keys are in Windows Credential Manager; neither the extension nor the model sees them. A source is `{name, kind, url}`, its key is kept under its name, and the list can be changed in the settings. The kinds are TVmaze (series, no key), TMDb, OMDb and MusicBrainz (music, no key) *(planned: TVDB)*. MusicBrainz wants at most one request a second: they wait for each other, and one it was too busy for is sent again up to three times.
 
 The ids hold for one selection only, and a new selection never uses the old ones again; Media Desk keeps which file each stands for. Neither keys nor full paths leave the app.
+
+### The web search
+
+A module, `web-search`, in `agent/web.rs`; it is on until it is turned off in System > Modules. While it is off the tool refuses, and the agent is told so with the selection.
+
+- **The databases come first.** The system prompt and the tool's description say so; the app doesn't check it, since only the model knows whether an answer was good enough.
+- **Tavily** is asked. Google's Custom Search takes no new customers and ends on 2027-01-01. Brave has a price for each search, with a monthly credit. Tavily answers without an account, by its [keyless access](https://docs.tavily.com/documentation/keyless), as long as it isn't asked often; how often it doesn't say. A free key gives 1,000 searches a month and is entered in System > Agent. It is kept in Windows Credential Manager, and the model doesn't see it.
+- **What goes there** is the query alone, at most 300 characters. The prompt asks for the title and the year rather than whole file names.
+- **What comes back** is untrusted text, as from the databases. The agent can't open an address: it gets only the part of each page that the search gives, at most 1,500 characters.
+- **Addresses in the agent's answers** are links once the answer is complete, and open in the browser. The app opens nothing but `http` and `https` addresses that way.
 
 ### The plan
 
