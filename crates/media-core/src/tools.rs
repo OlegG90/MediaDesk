@@ -222,10 +222,11 @@ pub fn new_name(file: &Entry, extension: &str) -> String {
     file_name(&free(&file.path, extension))
 }
 
-/// Gives the file at `made` the name of the original, which is gone. Never
-/// writes over anything.
+/// Gives the file at `made` the name of the original, which is gone, but for
+/// the extension if it is of another type. Never writes over anything.
 pub fn take_name(made: &Path, original: &Path) -> Result<(), String> {
-    move_file(made, original).map_err(|e| e.to_string())
+    let name = made.extension().map_or_else(|| original.to_path_buf(), |extension| original.with_extension(extension));
+    move_file(made, &name).map_err(|e| e.to_string())
 }
 
 /// A name beside the file that nothing has: `Film (2).mkv`, as Explorer does.
@@ -341,10 +342,13 @@ mod tests {
         assert_eq!((fs::read(&made).unwrap(), job.percent()), (b"0123".to_vec(), 50));
         assert_eq!(fs::read(&file.path).unwrap(), b"0123456789");
         assert_eq!(names(dir.path()), ["Film (2).mp4", "Film.mkv"]);
+        fs::write(dir.path().join("Film.mp4"), "other").unwrap();
         assert!(take_name(&made, &file.path).is_err());
+        fs::remove_file(dir.path().join("Film.mp4")).unwrap();
         fs::remove_file(&file.path).unwrap();
         take_name(&made, &file.path).unwrap();
-        assert_eq!(names(dir.path()), ["Film.mkv"]);
+        // What is in it is still an MP4.
+        assert_eq!(names(dir.path()), ["Film.mp4"]);
         assert!(free_space(dir.path()).is_some());
     }
 

@@ -3,29 +3,19 @@
 //! they are, without encoding anything again. When nothing is removed,
 //! mkvpropedit can change a Matroska file itself.
 
-use crate::child::{command, Family};
+use super::ffmpeg::{compare, extension, ffmpeg_run, format_of, is_whole, kept, mapping, trouble, Change, Covers, Temporary, Toward, TELLING};
+use crate::child::command;
 use crate::media::video::{self, FfStream};
 use media_core::library::Entry;
 use media_core::media::FileKind;
 use media_core::programs::{Program, FFMPEG, FFPROBE, MKVPROPEDIT};
-use media_core::tools::{Job, Run, Tool};
+use media_core::tools::{Run, Tool};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
-use std::os::windows::io::AsRawHandle;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
-
-/// The containers ffmpeg writes without losing anything, by extension, with its names for them.
-const FORMATS: &[(&str, &str)] =
-    &[("mkv", "matroska"), ("webm", "webm"), ("mp4", "mp4"), ("m4v", "mp4"), ("mov", "mov"), ("avi", "avi")];
-/// How often it is looked whether the job was cancelled.
-const CHECK: Duration = Duration::from_millis(100);
 
 pub(crate) struct EditTracks;
 
@@ -36,18 +26,6 @@ struct Options {
     /// The numbers of the tracks to leave out, as ffprobe counts them.
     without: Vec<u32>,
     changes: Vec<Change>,
-}
-
-/// What is to be different about a track that stays.
-#[derive(Default, Deserialize)]
-struct Change {
-    index: u32,
-    /// Empty for none.
-    name: Option<String>,
-    /// Its code of three letters, `und` for none.
-    language: Option<String>,
-    default: Option<bool>,
-    forced: Option<bool>,
 }
 
 impl Tool for EditTracks {
@@ -88,12 +66,12 @@ impl Tool for EditTracks {
         check(streams, &without, &changes)?;
 
         let covers = Covers::take(ffmpeg, run.file, streams, format, run.job)?;
-        let mut arguments: Vec<OsString> = ["-xerror", "-stats_period", "0.25", "-progress", "pipe:1", "-i"].map(Into::into).into();
-        arguments.push(run.file.path.clone().into());
+        let mut arguments: Vec<OsString> = TELLING.map(Into::into).into();
+        arguments.extend(["-i".into(), run.file.path.clone().into()]);
         arguments.extend(mapping(streams, &without, &changes, format, &covers.0));
         arguments.push(run.output.into());
         let gone: u64 = streams.iter().filter(|stream| without.contains(&stream.index)).filter_map(FfStream::bytes).sum();
-        let said = ffmpeg_run(ffmpeg, &arguments, run.file.size.saturating_sub(gone), run.job)?;
+        let said = ffmpeg_run(ffmpeg, &arguments, Toward::Bytes(run.file.size.saturating_sub(gone)), run.job)?;
 
         let after = video::read(ffprobe, run.output).map_err(|_| "the new file can't be read")?;
         let kept = kept(streams, &without, format);
@@ -205,16 +183,6 @@ fn mkvpropedit_run(mkvpropedit: &Path, file: &Path, edits: &[String]) -> Result<
     Err(error.map_or(format!("mkvpropedit ended with {status}"), |error| format!("mkvpropedit: {error}")))
 }
 
-fn extension(name: &str) -> &str {
-    name.rsplit_once('.').map_or("", |(_, extension)| extension)
-}
-
-/// What ffmpeg calls the container of a file with this name.
-fn format_of(name: &str) -> Option<&'static str> {
-    let extension = extension(name).to_lowercase();
-    FORMATS.iter().find(|(known, _)| *known == extension).map(|(_, format)| *format)
-}
-
 /// Fails unless there is something to do, and only with sound tracks and subtitles.
 fn check(streams: &[FfStream], without: &[u32], changes: &[Change]) -> Result<(), String> {
     if without.is_empty() && changes.is_empty() {
@@ -225,217 +193,6 @@ fn check(streams: &[FfStream], without: &[u32], changes: &[Change]) -> Result<()
         return Ok(());
     }
     Err("its tracks aren't those that were shown".into())
-}
-
-/// The tracks that stay. MP4 keeps the names of its chapters in a track too, which
-/// ffmpeg writes anew from the chapters.
-fn kept<'a>(streams: &'a [FfStream], without: &[u32], format: &str) -> Vec<&'a FfStream> {
-    let is_chapters = |stream: &FfStream| {
-        ["mp4", "mov"].contains(&format) && stream.codec_type == "data" && stream.codec_tag_string.as_deref() == Some("text")
-    };
-    streams.iter().filter(|stream| !without.contains(&stream.index) && !is_chapters(stream)).collect()
-}
-
-/// What tells ffmpeg to copy the tracks that stay, as they were but for the
-/// changes, and the chapters and tags. The `covers` of a Matroska file are attached again.
-fn mapping(streams: &[FfStream], without: &[u32], changes: &[Change], format: &str, covers: &[(u32, Temporary)]) -> Vec<OsString> {
-    let mut arguments: Vec<OsString> = Vec::new();
-    let mut add = |name: String, value: OsString| arguments.extend([name.into(), value]);
-    let is_cover = |stream: &FfStream| covers.iter().any(|(index, _)| *index == stream.index);
-    let kept = kept(streams, without, format);
-    let copied: Vec<_> = kept.iter().filter(|stream| !is_cover(stream)).collect();
-    for stream in &copied {
-        add("-map".into(), format!("0:{}", stream.index).into());
-    }
-    for (number, stream) in copied.iter().enumerate() {
-        // Left to itself, ffmpeg makes the first track of each kind the default one.
-        let change = changes.iter().find(|change| change.index == stream.index);
-        add(format!("-disposition:{number}"), marks(stream, change).into());
-        // MP4 loses the names it isn't given again.
-        let name = change.and_then(|change| change.name.as_deref()).or(stream.tag("title").filter(|_| ["mp4", "mov"].contains(&format)));
-        if let Some(name) = name {
-            add(format!("-metadata:s:{number}"), format!("title={}", name.trim()).into());
-        }
-        if let Some(language) = change.and_then(|change| change.language.as_ref()) {
-            add(format!("-metadata:s:{number}"), format!("language={language}").into());
-        }
-    }
-    for (number, (index, cover)) in covers.iter().enumerate() {
-        add("-attach".into(), cover.0.clone().into());
-        let stream = streams.iter().find(|stream| stream.index == *index);
-        for tag in ["filename", "mimetype"] {
-            if let Some(value) = stream.and_then(|stream| stream.tag(tag)) {
-                add(format!("-metadata:s:{}", copied.len() + number), format!("{tag}={value}").into());
-            }
-        }
-    }
-    for (name, value) in [("-map_metadata", "0"), ("-map_chapters", "0"), ("-c", "copy")] {
-        add(name.into(), value.into());
-    }
-    // MP4 gets its note about Dolby Vision only so.
-    add("-strict".into(), "unofficial".into());
-    add("-f".into(), format.into());
-    // The file is there already, empty.
-    arguments.push("-y".into());
-    arguments
-}
-
-/// How ffmpeg is told the marks of a track, with the change to them. ffprobe calls the cover of an MP4 a
-/// set of thumbnails as well, and as such it wouldn't be written as a cover.
-fn marks(stream: &FfStream, change: Option<&Change>) -> String {
-    if stream.is("attached_pic") {
-        return "attached_pic".into();
-    }
-    let mut marks: Vec<_> = stream.disposition.iter().filter(|(_, set)| **set != 0).map(|(mark, _)| mark.as_str()).collect();
-    for (mark, on) in [("default", change.and_then(|change| change.default)), ("forced", change.and_then(|change| change.forced))] {
-        if let Some(on) = on {
-            marks.retain(|other| *other != mark);
-            marks.extend(on.then_some(mark));
-        }
-    }
-    if marks.is_empty() { "0".into() } else { marks.join("+") }
-}
-
-/// A file among the temporary ones, which goes with this.
-struct Temporary(PathBuf);
-
-impl Temporary {
-    /// Only makes up the name.
-    fn new(extension: &str) -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let name = format!("mediadesk-{}-{}.{extension}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-        Temporary(std::env::temp_dir().join(name))
-    }
-}
-
-impl Drop for Temporary {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-/// The covers of a Matroska file, each in a file of its own while this lives:
-/// ffmpeg reads them as pictures, and would write them as one more video track.
-struct Covers(Vec<(u32, Temporary)>);
-
-impl Covers {
-    fn take(ffmpeg: &Path, file: &Entry, streams: &[FfStream], format: &str, job: &Job) -> Result<Self, String> {
-        let mut covers = Covers(Vec::new());
-        if format != "matroska" {
-            return Ok(covers);
-        }
-        for stream in streams.iter().filter(|stream| stream.is("attached_pic")) {
-            let cover = Temporary::new("cover");
-            let mut arguments: Vec<OsString> = vec!["-i".into(), file.path.clone().into()];
-            arguments.extend(["-map".into(), format!("0:{}", stream.index).into()]);
-            arguments.extend(["-c", "copy", "-frames:v", "1", "-f", "image2", "-update", "1", "-y"].map(Into::into));
-            arguments.push(cover.0.clone().into());
-            covers.0.push((stream.index, cover));
-            ffmpeg_run(ffmpeg, &arguments, 0, job).map_err(|e| format!("its cover can't be read: {e}"))?;
-        }
-        Ok(covers)
-    }
-}
-
-/// Runs ffmpeg until it ends or the job is cancelled, and returns what it said. `size` is about what it writes.
-fn ffmpeg_run(ffmpeg: &Path, arguments: &[OsString], size: u64, job: &Job) -> Result<Vec<String>, String> {
-    let mut command = command(ffmpeg);
-    command.args(["-hide_banner", "-nostdin", "-v", "error"]).args(arguments);
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = command.spawn().map_err(|e| format!("ffmpeg can't be started: {e}"))?;
-    let family = Family::of(Some(child.as_raw_handle()));
-    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
-    std::thread::scope(|scope| {
-        scope.spawn(|| follow(stdout, size, job));
-        let said = scope.spawn(|| words(stderr));
-        let ended = loop {
-            match child.try_wait() {
-                Ok(None) if job.is_cancelled() => {
-                    let _ = child.kill();
-                    break child.wait();
-                }
-                Ok(None) => std::thread::sleep(CHECK),
-                Ok(Some(status)) => break Ok(status),
-                Err(e) => {
-                    let _ = child.kill();
-                    break Err(e);
-                }
-            }
-        };
-        drop(family);
-        let said = said.join().unwrap_or_default();
-        match ended {
-            Ok(status) if status.success() => Ok(said),
-            Ok(status) => Err(said.last().map_or(format!("ffmpeg ended with {status}"), |last| format!("ffmpeg: {last}"))),
-            Err(e) => Err(e.to_string()),
-        }
-    })
-}
-
-/// Tells the job how much of the file is written; 100 is for one that is done.
-fn follow(stdout: Option<impl Read>, size: u64, job: &Job) {
-    let Some(stdout) = stdout else { return };
-    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-        let written = line.strip_prefix("total_size=").and_then(|written| written.trim().parse::<u64>().ok());
-        if let Some(written) = written.filter(|_| size > 0) {
-            job.progress((written.saturating_mul(100) / size).min(99) as u8);
-        }
-    }
-}
-
-/// The last lines ffmpeg says that tell something.
-fn words(stderr: Option<impl Read>) -> Vec<String> {
-    const MOST: usize = 100;
-    let mut said = VecDeque::new();
-    for line in stderr.into_iter().flat_map(|stderr| BufReader::new(stderr).split(b'\n').map_while(Result::ok)) {
-        let line = String::from_utf8_lossy(&line).trim().to_string();
-        if !line.is_empty() && line != "Conversion failed!" {
-            said.push_back(line);
-            if said.len() > MOST {
-                said.pop_front();
-            }
-        }
-    }
-    said.into()
-}
-
-/// What ffmpeg had against the file it read. It goes past a hole in it without
-/// failing; what it says about the file it writes comes to nothing once that was checked.
-fn trouble(said: &[String]) -> Option<&String> {
-    const READERS: [&str; 4] = ["[in#", "[matroska,webm @", "[mov,mp4,", "[avi @"];
-    said.iter().find(|line| READERS.iter().any(|reader| line.starts_with(reader)) && !line.contains("chapter track"))
-}
-
-/// Fails unless the new file has the tracks that were to stay.
-fn compare(kept: &[&FfStream], made: &[FfStream]) -> Result<(), String> {
-    let looks = |stream: &FfStream| {
-        let hdr = stream.color_transfer.clone().filter(|curve| ["smpte2084", "arib-std-b67"].contains(&curve.as_str()));
-        let codec = stream.codec_name.clone();
-        (stream.codec_type.clone(), codec, stream.is("attached_pic"), stream.dolby_vision(), hdr)
-    };
-    let sorted = |streams: &mut dyn Iterator<Item = &FfStream>| {
-        // ffmpeg adds a track of its own for the chapters of an MP4.
-        let mut all: Vec<_> = streams.filter(|stream| stream.codec_type != "data").map(looks).collect();
-        all.sort();
-        all
-    };
-    if sorted(&mut kept.iter().copied()) == sorted(&mut made.iter()) {
-        return Ok(());
-    }
-    Err("the new file didn't get all that was to stay, so it wasn't kept".into())
-}
-
-/// Fails when the new file is shorter than what stays: ffmpeg is content with a
-/// file that breaks off.
-fn is_whole(kept: &[&FfStream], before: Option<f64>, after: Option<f64>) -> Result<(), String> {
-    let (Some(before), Some(after)) = (before, after) else { return Ok(()) };
-    let timed = kept.iter().filter(|stream| ["video", "audio", "subtitle"].contains(&stream.codec_type.as_str()) && !stream.is("attached_pic"));
-    let longest = timed.map(|stream| stream.seconds()).try_fold(0.0, |most: f64, secs| secs.map(|secs| most.max(secs)));
-    let expected = longest.map_or(before, |longest| longest.min(before));
-    if after + (expected * 0.1).clamp(1.0, 10.0) >= expected {
-        return Ok(());
-    }
-    Err(format!("the new file came out {after:.0} s long instead of {expected:.0} s: the original may be damaged or still downloading"))
 }
 
 #[cfg(test)]

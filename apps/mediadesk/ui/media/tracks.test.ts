@@ -9,6 +9,7 @@ const track = (index: number, codecType: string, language: string, sizeBytes?: n
 const file = (name: string, tracks: StreamInfo[]): VideoFile => ({
   entry: { key: name, name, size: 1000, mtime: 1, folder: '', sourceId: 's', kind: 'video', tags: false } satisfies Entry,
   tracks,
+  pictures: [],
 })
 
 it('puts files with the same tracks together, wherever the tracks are in the file', () => {

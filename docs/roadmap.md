@@ -14,7 +14,7 @@ On 2026-12-19 the idea changed: MediaHub, an umbrella over media apps, became **
 8. Names, languages and marks of tracks, in the same dialog. Done.
 9. Jellyfin, Navidrome and Edit tags as modules of their own, with switches in System. Done.
 10. The agent searches the web when the databases have no answer. Done.
-11. Converting videos to a lower resolution.
+11. Converting videos to smaller files, HDR aside. Done.
 
 ## What was built as MediaHub
 

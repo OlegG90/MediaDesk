@@ -2,7 +2,9 @@
 //! user does something else.
 
 pub(crate) mod cmds;
+mod convert;
 mod edit_tracks;
+mod ffmpeg;
 
 use crate::file_ops::{self, Operation};
 use media_core::busy::Write;
@@ -13,10 +15,10 @@ use serde_json::Value;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Every tool, in the order of the menu.
-pub(crate) const ALL: &[&dyn Tool] = &[&edit_tracks::EditTracks];
+pub(crate) const ALL: &[&dyn Tool] = &[&edit_tracks::EditTracks, &convert::Convert];
 
 /// A file waiting for its tool.
 pub(crate) struct Task {
@@ -39,6 +41,8 @@ struct Made {
 struct Now {
     doing: &'static str,
     name: String,
+    size: u64,
+    started: Instant,
     job: Arc<Job>,
 }
 
@@ -74,6 +78,8 @@ pub(crate) enum Progress {
         at: usize,
         total: usize,
         percent: u8,
+        /// About how many seconds all of it still takes, once that can be told.
+        left: Option<u64>,
     },
     Over(Report),
 }
@@ -124,7 +130,7 @@ impl Runs {
             return None;
         };
         let job = Arc::new(Job::default());
-        state.now = Some(Now { doing: task.tool.doing(), name: task.file.name.clone(), job: job.clone() });
+        state.now = Some(Now { doing: task.tool.doing(), name: task.file.name.clone(), size: task.file.size, started: Instant::now(), job: job.clone() });
         Some((task, job))
     }
 
@@ -178,6 +184,10 @@ impl Runs {
                 at: (state.over + 1).min(state.total),
                 total: state.total,
                 percent: now.map_or(0, |now| now.job.percent()),
+                left: now.and_then(|now| {
+                    let waiting = state.waiting.iter().map(|task| task.file.size).sum();
+                    left(now.started.elapsed(), now.job.percent(), now.size, waiting)
+                }),
             };
         }
         if state.total == 0 {
@@ -212,6 +222,17 @@ impl Runs {
     fn replaced(&self, gone: &[PathBuf]) {
         self.0.lock().unwrap().made.retain(|made| !gone.contains(&made.original.path));
     }
+}
+
+/// How many seconds are left by the time that a part of this file took. Those
+/// that wait take as long for their size. The first moments tell nothing yet.
+fn left(took: Duration, percent: u8, size: u64, waiting: u64) -> Option<u64> {
+    if took < Duration::from_secs(10) || percent < 2 {
+        return None;
+    }
+    let whole = took.as_secs_f64() * 100.0 / f64::from(percent);
+    let others = if size == 0 { 0.0 } else { whole * waiting as f64 / size as f64 };
+    Some((whole - took.as_secs_f64() + others) as u64)
 }
 
 /// The new files that can take the place of their originals: not where the
@@ -370,6 +391,14 @@ mod tests {
         assert_eq!(runs.made().unwrap().len(), 1);
         runs.forget();
         assert!(matches!(runs.progress(), Progress::Idle));
+    }
+
+    #[test]
+    fn tells_how_long_the_rest_takes() {
+        let took = Duration::from_secs(60);
+        assert_eq!(left(took, 25, 100, 0), Some(180));
+        assert_eq!(left(took, 25, 100, 150), Some(180 + 360));
+        assert_eq!((left(took, 1, 100, 0), left(Duration::from_secs(5), 50, 100, 0)), (None, None));
     }
 
     #[test]

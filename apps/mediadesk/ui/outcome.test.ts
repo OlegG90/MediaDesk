@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { outcome } from './outcome'
+import { outcome, timeLeft } from './outcome'
 
 const over = { state: 'over', made: [] as string[], edited: [] as string[], saved: 0, notes: [] as string[], stopped: false, replaceable: 0 } as const
 
@@ -13,4 +13,11 @@ it('says what came of the tools', () => {
   expect(outcome({ ...over, edited: ['A.mkv'] })).toBe('A.mkv is changed')
   expect(outcome({ ...over, edited: ['a', 'b'], made: ['c'], saved: 9 })).toBe('2 files are changed, 1 new file is ready')
   expect(outcome({ ...over, edited: ['a', 'b'], stopped: true })).toBe('Stopped. 2 files are changed')
+})
+
+it('says how long the rest takes', () => {
+  expect([10, 60, 300, 3570, 3600, 6030, 7100].map(timeLeft)).toEqual([
+    'less than a minute left', 'about 1 min left', 'about 5 min left', 'about 1 h left', 'about 1 h left',
+    'about 1 h 40 min left', 'about 2 h left',
+  ])
 })

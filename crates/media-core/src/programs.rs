@@ -32,7 +32,7 @@ pub const FFMPEG: Program = Program {
     label: "ffmpeg (a part of FFmpeg)",
     files: &["ffmpeg.exe"],
     folders: Vec::new,
-    without: "Tracks of videos can't be removed or named.",
+    without: "Videos can't be converted, and their tracks can't be removed or named.",
     optional: false,
 };
 

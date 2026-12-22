@@ -6,6 +6,8 @@ export interface VideoFile {
   entry: Entry
   /** Its sound tracks and subtitles. */
   tracks: StreamInfo[]
+  /** Its pictures: mostly one. */
+  pictures: StreamInfo[]
   secs?: number
 }
 
@@ -51,7 +53,8 @@ const looks = ({ codecType, codecName, profile, channels, channelLayout, languag
   codecType, codecName, profile, channels, channelLayout, language, title, marks,
 ]
 
-const extension = (name: string): string => name.slice(name.lastIndexOf('.') + 1).toLowerCase()
+/** The end of a file's name, e.g. `mkv`. */
+export const extension = (name: string): string => name.slice(name.lastIndexOf('.') + 1).toLowerCase()
 const isMp4 = (name: string): boolean => ['mp4', 'm4v', 'mov'].includes(extension(name))
 /** Whether it is a file that MKVToolNix can change. */
 export const isMatroska = (name: string): boolean => ['mkv', 'webm'].includes(extension(name))

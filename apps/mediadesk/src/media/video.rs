@@ -103,15 +103,15 @@ pub struct FfStream {
     duration: Option<String>,
     profile: Option<String>,
     level: Option<i32>,
-    width: Option<u32>,
-    height: Option<u32>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
     display_aspect_ratio: Option<String>,
     avg_frame_rate: Option<String>,
-    field_order: Option<String>,
-    pix_fmt: Option<String>,
+    pub field_order: Option<String>,
+    pub pix_fmt: Option<String>,
     pub color_transfer: Option<String>,
     color_primaries: Option<String>,
-    channels: Option<u32>,
+    pub channels: Option<u32>,
     channel_layout: Option<String>,
     sample_rate: Option<String>,
     bit_rate: Option<String>,
@@ -156,6 +156,31 @@ impl FfStream {
     /// The profile of Dolby Vision, when the track has it.
     pub fn dolby_vision(&self) -> Option<u32> {
         self.side_data_list.iter().find_map(|data| data.dv_profile)
+    }
+
+    /// The curve of an HDR picture.
+    pub fn hdr_curve(&self) -> Option<&str> {
+        self.color_transfer.as_deref().filter(|curve| ["smpte2084", "arib-std-b67"].contains(curve))
+    }
+
+    pub fn is_hdr(&self) -> bool {
+        self.hdr_curve().is_some() || self.dolby_vision().is_some()
+    }
+
+    pub fn is_interlaced(&self) -> bool {
+        matches!(self.field_order.as_deref(), Some("tt" | "bb" | "tb" | "bt"))
+    }
+
+    /// Whether its colours have more than 8 bits.
+    pub fn is_deep(&self) -> bool {
+        self.pix_fmt.as_deref().is_some_and(|format| ["p10", "p12", "p14", "p16"].iter().any(|bits| format.contains(bits)))
+    }
+
+    /// The tags in which mkvmerge notes what a track takes.
+    pub fn statistics(&self) -> impl Iterator<Item = &str> {
+        const TAGS: [&str; 6] =
+            [BYTES, BITS, "NUMBER_OF_FRAMES", "_STATISTICS_TAGS", "_STATISTICS_WRITING_APP", "_STATISTICS_WRITING_DATE_UTC"];
+        self.tags.keys().map(String::as_str).filter(|key| TAGS.iter().any(|tag| is_tag(key, tag)))
     }
 
     /// How many seconds it lasts, when the file states it. Matroska does in a tag,
@@ -286,7 +311,7 @@ const MARKS: [(&str, &str); 5] = [
 fn into_stream(stream: FfStream) -> StreamInfo {
     StreamInfo {
         index: stream.index,
-        interlaced: matches!(stream.field_order.as_deref(), Some("tt" | "bb" | "tb" | "bt")),
+        interlaced: stream.is_interlaced(),
         dolby_vision: stream.dolby_vision(),
         bit_rate: stream.number(stream.bit_rate.as_deref(), BITS),
         size_bytes: stream.bytes(),

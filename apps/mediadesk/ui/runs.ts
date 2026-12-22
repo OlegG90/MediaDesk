@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { outcome, type Progress } from './outcome'
+import { outcome, timeLeft, type Progress } from './outcome'
 import { button, el, whenReleased } from './shared/dom'
 import { icon } from './shared/icons'
 
@@ -64,11 +64,12 @@ export class RunStrip {
     this.close.hidden = running
     this.remove.hidden = true
     if (progress.state === 'running') {
-      const { doing, name, at, total, percent } = progress
+      const { doing, name, at, total, percent, left } = progress
       const text = [doing, name].filter(Boolean).join(' · ')
       // Said aloud when it changes, and not more often.
       if (this.text.textContent !== text) this.text.textContent = text
-      this.note.textContent = total > 1 ? `${at} of ${total} · ${percent}%` : `${percent}%`
+      const parts = [total > 1 && `${at} of ${total}`, `${percent}%`, left !== undefined && timeLeft(left)]
+      this.note.textContent = parts.filter(Boolean).join(' · ')
       this.bar.value = ((at - 1 + percent / 100) / total) * 100
       this.showNotes([])
     } else if (progress.state === 'over') {

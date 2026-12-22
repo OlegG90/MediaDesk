@@ -5,6 +5,7 @@ import type { FlyoutEntry, FlyoutItem, Point } from '../shared/flyout'
 import { EDIT_TAGS, isOn } from '../shared/modules'
 import type { AskedFile, Entry, Source, Target } from '../shared/types'
 import { fileDetails } from './detail'
+import { CONVERT, ConvertDialog } from './convert'
 import { DetailsPane } from './details'
 import { openFileMenu, openFolderMenu, openWithMenu, type ToolRunners } from './file-menu'
 import { FolderDialog } from './folder-dialog'
@@ -48,10 +49,12 @@ export class MediaPage {
   private readonly network = new NetworkDialog()
   private readonly newFolder = new FolderDialog()
   private readonly editTracks = new EditTracksDialog(() => this.options.onToolStarted())
-  private readonly dialogs = [this.rename, this.arrange, this.network, this.newFolder, this.editTracks]
+  private readonly convert = new ConvertDialog(() => this.options.onToolStarted())
+  private readonly dialogs = [this.rename, this.arrange, this.network, this.newFolder, this.editTracks, this.convert]
   /** What opens the tools, by their ids. */
   private readonly tools: ToolRunners = {
     [EDIT_TRACKS]: (what, entries, isFolder) => this.editTracks.show(what, entries, isFolder),
+    [CONVERT]: (what, entries, isFolder) => this.convert.show(what, entries, isFolder),
   }
   private readonly options: PageOptions
   private items: Item[] = []
