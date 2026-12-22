@@ -3,7 +3,7 @@
 //! All else is copied as it is.
 
 use super::ffmpeg::{
-    compare, extension, ffmpeg_run, format_of, is_whole, kept, mapping, picture_is_whole, trouble, Covers, Toward, TELLING,
+    compare, extension, ffmpeg_run, format_of, is_whole, kept, mapping, picture_is_whole, trouble, Covers, Temporary, Toward, TELLING,
 };
 use crate::media::video::{self, FfStream};
 use media_core::library::{Entry, PART};
@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::ffi::OsString;
 use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 pub(crate) struct Convert;
@@ -100,6 +101,7 @@ impl Tool for Convert {
         let mut arguments = begin();
         arguments.extend(["-i".into(), run.file.path.clone().into()]);
         let plan = Plan { streams, picture, options: &options, format };
+        let frames = options.chip.map(|_| Frames::new());
         // The chip leaves out what Matroska needs at the start of a track. MP4
         // does without, and from there the picture can be copied.
         if options.chip.is_some() && format == "matroska" {
@@ -107,9 +109,13 @@ impl Tool for Convert {
             let only = Part::beside(run.output)?;
             arguments.extend(["-map".into(), format!("0:{}", picture.index).into()]);
             arguments.extend(plan.picture_as(0));
+            arguments.extend(frames.iter().flat_map(|frames| frames.counted(0)));
             arguments.extend(["-f", "mp4", "-y"].map(Into::into));
             arguments.push(only.0.clone().into());
             said.extend(ffmpeg_run(ffmpeg, &arguments, Toward::Seconds(secs, 0, ENCODED), run.job)?);
+            if let Some(frames) = &frames {
+                frames.check()?;
+            }
 
             arguments = begin();
             for input in [&run.file.path, &only.0] {
@@ -120,8 +126,13 @@ impl Tool for Convert {
             said.extend(ffmpeg_run(ffmpeg, &arguments, Toward::Seconds(secs, ENCODED, 99), run.job)?);
         } else {
             arguments.extend(plan.all(&covers));
+            let number = plan.number(picture.index, &covers);
+            arguments.extend(frames.iter().flat_map(|frames| frames.counted(number)));
             arguments.push(run.output.into());
             said.extend(ffmpeg_run(ffmpeg, &arguments, Toward::Seconds(secs, 0, 99), run.job)?);
+            if let Some(frames) = &frames {
+                frames.check()?;
+            }
         }
 
         let after = video::read(ffprobe, run.output).map_err(|_| "the new file can't be read")?;
@@ -231,6 +242,8 @@ impl Plan<'_> {
             Some(bits) => {
                 add("c", if *codec == Codec::Hevc { "hevc_mf" } else { "h264_mf" }.into());
                 add("hw_encoding", "1".into());
+                // The other kinds of control leave out frames to keep to the bitrate.
+                add("rate_control", "u_vbr".into());
                 add("b", bits.to_string());
                 add("pix_fmt", "nv12".into());
             }
@@ -319,6 +332,42 @@ fn crf(codec: Codec, quality: Quality) -> u8 {
     }
 }
 
+/// The frames that go into the graphics chip and those that come out, a line for
+/// each: it may leave some out without a word, and the film is as long all the same.
+struct Frames {
+    before: Temporary,
+    after: Temporary,
+}
+
+impl Frames {
+    fn new() -> Self {
+        Frames { before: Temporary::new("frames"), after: Temporary::new("frames") }
+    }
+
+    /// What makes ffmpeg count them for the track of this number.
+    fn counted(&self, number: usize) -> [OsString; 4] {
+        let [before, after] = [&self.before, &self.after].map(|file| file.0.clone().into());
+        [format!("-stats_enc_pre:{number}").into(), before, format!("-stats_enc_post:{number}").into(), after]
+    }
+
+    fn check(&self) -> Result<(), String> {
+        let count = |file: &Temporary| -> Result<usize, String> {
+            let file = File::open(&file.0).map_err(|e| format!("its frames can't be counted: {e}"))?;
+            Ok(BufReader::new(file).split(b'\n').map_while(Result::ok).filter(|line| !line.is_empty()).count())
+        };
+        no_gaps(count(&self.before)?, count(&self.after)?)
+    }
+}
+
+/// Fails when more than a frame in a thousand is gone.
+fn no_gaps(before: usize, after: usize) -> Result<(), String> {
+    let gone = before.saturating_sub(after);
+    if gone <= before / 1000 {
+        return Ok(());
+    }
+    Err(format!("the graphics chip left out {gone} of {before} frames, so the new file wasn't kept: choose the processor"))
+}
+
 /// The picture on its way into the new file; it goes with this.
 struct Part(PathBuf);
 
@@ -341,7 +390,6 @@ impl Drop for Part {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::ffmpeg::Temporary;
     use serde_json::json;
 
     fn film() -> Vec<FfStream> {
@@ -392,7 +440,7 @@ mod tests {
         let (streams, options) = (film(), options(json!({"chip": 3_000_000, "codec": "h264"})));
         let covers = Covers(vec![(0, Temporary("c.tmp".into()))]);
         let plan = plan(&streams, &options, "matroska");
-        assert!(text(plan.picture_as(0)).contains("-c:0 h264_mf -hw_encoding:0 1 -b:0 3000000 -pix_fmt:0 nv12"));
+        assert!(text(plan.picture_as(0)).contains("-c:0 h264_mf -hw_encoding:0 1 -rate_control:0 u_vbr -b:0 3000000 -pix_fmt:0 nv12"));
         let copied = text(plan.with_picture_from(1, &covers));
         assert!(copied.starts_with("-map 1:0 -map 0:2 ") && copied.contains("-metadata:s:0 language=eng"), "{copied}");
         assert!(!copied.contains("h264_mf"));
@@ -455,5 +503,16 @@ mod tests {
         let new = ["a.avi", "b.webm", "c.mkv", "d.M4V"].map(|name| Convert.extension(&file(name), &Value::Null));
         assert_eq!(new, ["mkv", "mkv", "mkv", "M4V"]);
         assert!(!Convert.accepts(&file("e.ts")));
+    }
+
+    #[test]
+    fn notices_frames_that_are_gone() {
+        assert_eq!((no_gaps(480, 480), no_gaps(5000, 4995)), (Ok(()), Ok(())));
+        assert!(no_gaps(480, 469).unwrap_err().contains("11 of 480"));
+
+        let frames = Frames::new();
+        std::fs::write(&frames.before.0, "0 0 0 0\n0 0 1 1\n").unwrap();
+        std::fs::write(&frames.after.0, "0 0 0 0\n").unwrap();
+        assert!(frames.check().unwrap_err().contains("1 of 2"));
     }
 }
