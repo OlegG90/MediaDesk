@@ -31,7 +31,7 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
   - **File identity** — each file gets an opaque `key` (`sourceId:relativePath`); the backend resolves keys back to paths, which never leave the core. Content identity (a fingerprint that survives rename/move) arrives with sync.
   - **Codecs and tags** — a background task reads each file's codec, and the words of a sound file's tags for the search, once and keeps them in the index cache until the file's size or time changes. Files in an unavailable source wait until it is back.
   - **Copies** — a file with the same name and size in another source is marked as being there too. The link is only shown: sources are never synced or merged.
-- **State** — everything is in `mediadesk.json`: the folders, custom actions, name templates, the apps last used, the tray, the programs' paths, the agent's settings and the catalogs. The index cache is beside it in `mediadesk-cache`, and the log for undoing the agent's renames and moves in `mediadesk.undo.json`. They are next to the exe when that folder is writable, otherwise in `%APPDATA%\mediadesk`.
+- **State** — everything is in `mediadesk.json`: the folders, custom actions, name templates, the apps last used, the theme, the tray, the programs' paths, the agent's settings and the catalogs. The index cache is beside it in `mediadesk-cache`, and the log for undoing the agent's renames and moves in `mediadesk.undo.json`. They are next to the exe when that folder is writable, otherwise in `%APPDATA%\mediadesk`.
   - The first start takes over what MediaHub, VDesk and MDesk kept (`mediahub.json`, `vdesk.json`, `mdesk.json`), when their files are beside the exe or in their folders in `%APPDATA%`. Those files stay as they are, so the old apps can still be used; only a `mediahub.json` from the time before VDesk and MDesk is split first, with a copy kept as `mediahub.before-split.json`. If that fails, the app says why and doesn't start, and the next start tries again.
 - *(planned)* A network policy.
 
@@ -49,7 +49,9 @@ The look is WinUI 3. The window has three parts: the navigation on the left, the
 
 The right panel has two views, one at a time, with their tabs in the bar: **Details** of the file chosen in Media, and **Agent**. A click on a file changes what Details shows and neither opens the panel nor switches its tab; "Details", "Edit tags", "Ask the agent…" and "Put into a catalog…" in the menus do, and so does a file opened from Explorer. The app starts with Details, so that Pi runs only once the agent is opened. The layout is part of the core: it is the frame of the whole app. A new view is one more entry in `main.ts`.
 
-The navigation has two items: **Media**, which unfolds into the added folders, and **System**, which unfolds into the panels of settings: General (tray, startup), File names, Catalogs (the services that keep media in libraries), Actions, Programs, Agent (the databases), and Modules.
+The navigation has two items: **Media**, which unfolds into the added folders, and **System**, which unfolds into the panels of settings: General (theme, tray, startup), File names, Catalogs (the services that keep media in libraries), Actions, Programs, Agent (the databases), and Modules.
+
+**The look.** The bar at the top is one colour across the window; under it the navigation has a colour of its own, a shade darker than the bar. Each kind of file has its colour wherever its icon is: video blue, audio pink, subtitles teal, network folders purple. Folders in the list have Windows' own folder icon. The theme follows Windows until Light or Dark is chosen in System > General; the choice changes the title bar too. All of this is core: it is the look of the whole app.
 
 ## Media
 

@@ -17,6 +17,7 @@ import {
   type Item,
   type SortKey,
 } from './library'
+import { folderPicture, readFolderPictures } from './folder-picture'
 import { Selection } from './selection'
 import { addFolder, rescan, signIn } from './sources'
 import type { AskedFile, FileKind, Source } from '../shared/types'
@@ -165,6 +166,7 @@ export class FileList {
     this.bar.setAttribute('role', 'toolbar')
     this.bar.setAttribute('aria-label', 'Selected files')
     window.addEventListener('keydown', (event) => this.onKey(event))
+    void readFolderPictures().then((read) => read && this.render())
     this.error.hidden = true
     this.list.addEventListener('contextmenu', (event) => {
       const row = (event.target as HTMLElement).closest<HTMLElement>('[data-key], [data-folder]')
@@ -606,7 +608,7 @@ export class FileList {
     const row = button(
       'entry folder',
       [
-        el('span', 'entry-icon', icon('folder')),
+        el('span', 'entry-icon', folderPicture(this.layout === 'icons') ?? icon('folder')),
         el('span', 'entry-title', name),
         el('span', 'entry-place', el('span', 'ellipsis', placeOf(this.nameOf(source), this.at))),
         el('span', 'entry-meta', this.countOf(inside)),
