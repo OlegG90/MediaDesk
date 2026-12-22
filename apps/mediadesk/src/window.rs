@@ -1,6 +1,8 @@
 //! The app's own window.
 
 use crate::tray;
+use media_core::desk::Desk;
+use media_core::settings::Theme;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -18,9 +20,25 @@ pub(crate) fn open(app: &AppHandle) -> tauri::Result<()> {
         .title(&app.package_info().name)
         .inner_size(1100.0, 800.0)
         .min_inner_size(400.0, 300.0)
+        .theme(in_tauri(app.try_state::<Desk>().and_then(|desk| desk.store.read(|s| s.theme))))
         .initialization_script_for_all_frames(NO_CONTEXT_MENU_SCRIPT)
         .build()
         .map(|_| ())
+}
+
+/// A theme of the settings in Tauri's terms; none follows Windows.
+fn in_tauri(theme: Option<Theme>) -> Option<tauri::Theme> {
+    theme.map(|theme| match theme {
+        Theme::Light => tauri::Theme::Light,
+        Theme::Dark => tauri::Theme::Dark,
+    })
+}
+
+/// Gives the window, its title bar and its page the colours of `theme`.
+pub(crate) fn set_theme(app: &AppHandle, theme: Option<Theme>) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let _ = window.set_theme(in_tauri(theme));
+    }
 }
 
 /// The window's handle, for the dialogs Windows shows over it.
