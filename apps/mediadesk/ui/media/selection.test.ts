@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest'
 import type { Item } from './library'
-import { Selection } from './selection'
+import { filesOf, keyOf, Selection, type Row } from './selection'
 
 /** Files by their keys; those in capitals are in a folder that is offline. */
-const items = (keys: string): Item[] =>
+const files = (keys: string): Item[] =>
   [...keys].map((key) => ({ entry: { key }, source: { status: { state: key < 'a' ? 'unavailable' : 'available' } } }) as Item)
-const ticked = (selection: Selection): string => selection.items.map(({ entry }) => entry.key).join('')
+const items = (keys: string): Row[] => files(keys).map((item) => ({ item }))
+const ticked = (selection: Selection): string => selection.rows.map(keyOf).join('')
 
 test('ticks files one by one, in the order of the list', () => {
   const selection = new Selection()
@@ -39,4 +40,16 @@ test('a file that is no longer shown is no longer ticked', () => {
   selection.show(items('bc'))
   selection.show(items('abc'))
   expect([ticked(selection), selection.isAll]).toEqual(['b', false])
+})
+
+test('ticks folders with files, and counts a file once', () => {
+  const [a, b] = files('ab')
+  const folder: Row = { folder: { source: a.source, path: ['Old', 'S01'], inside: [a, b] } }
+  const selection = new Selection()
+  selection.show([folder, ...items('ac')])
+  selection.toggle(keyOf(folder))
+  selection.extend('a')
+  expect(selection.rows.length).toBe(2)
+  expect(filesOf(selection.rows).map(({ entry }) => entry.key).join('')).toBe('ab')
+  expect(keyOf(folder)).not.toBe('Old/S01')
 })

@@ -13,6 +13,7 @@ import { FileList } from './list'
 import { NetworkDialog } from './network-dialog'
 import { EDIT_TRACKS, EditTracksDialog } from './edit-tracks'
 import { RenameDialog } from './rename'
+import { filesOf, sourceOf, type Row } from './selection'
 import './style.css'
 
 /** Coming back to the window rescans the folders, but not more often than this. */
@@ -75,7 +76,7 @@ export class MediaPage {
     this.list = new FileList({
       onSelect: (item) => void this.choose(item),
       onContextMenu: (item, at) => void openFileMenu(item, at, this.fileMenu(item), this.tools),
-      selectionMenu: (items) => this.selectionMenu(items),
+      selectionMenu: (rows) => this.selectionMenu(rows),
       onNewFolder: (source, at) => this.showNewFolder(source, at),
       onFolderMenu: (source, folder, at) => void this.openFolderMenu(source, folder, at),
       onPlace: options.onPlace,
@@ -178,20 +179,29 @@ export class MediaPage {
     ]
   }
 
-  /** What can be done with the files ticked in the list. */
-  private selectionMenu(items: Item[]): FlyoutItem[] {
-    const targets = items.map(({ entry }): Target => ({ kind: 'file', key: entry.key }))
-    const from = new Set(items.map(({ source }) => source.id))
-    const named = items.map(({ entry }) => entry).filter(hasName)
+  /** What can be done with the files and folders ticked in the list. */
+  private selectionMenu(rows: Row[]): FlyoutItem[] {
+    const targets = rows.map((row): Target =>
+      'item' in row
+        ? { kind: 'file', key: row.item.entry.key }
+        : { kind: 'folder', sourceId: row.folder.source.id, folder: row.folder.path.join('/') },
+    )
+    const from = new Set(rows.map((row) => sourceOf(row).id))
+    const named = filesOf(rows).map(({ entry }) => entry).filter(hasName)
     const what = named.length === 1 ? named[0].name : 'the selection'
     return [
       { label: 'Ask the agent…', run: () => this.options.ask(what, named), disabled: !named.length },
-      ...this.carryMenu(targets, from.size === 1 ? [...from][0] : null, false, () => void this.list.done(items)),
+      ...this.carryMenu(targets, from.size === 1 ? [...from][0] : null, false, () => void this.list.done(rows)),
     ]
   }
 
   private showNewFolder(source: Source, at: string[]): void {
-    this.newFolder.show(source, at, placeOf(sourceNames(this.folders).get(source.id) ?? source.path, at))
+    this.newFolder.show(source, at, this.placeIn(source, at))
+  }
+
+  /** Where a folder of a source is, in words. */
+  private placeIn(source: Source, at: string[]): string {
+    return placeOf(sourceNames(this.folders).get(source.id) ?? source.path, at)
   }
 
   /** Copying, moving and deleting. `from` is the added folder the targets are in, if it is one; `then` runs once all of it is done. */
@@ -227,6 +237,7 @@ export class MediaPage {
       { label: 'Rename files…', run: () => this.rename.show(`the files in ${name}`, named), disabled: away || !named.length },
       { label: 'Put into a catalog…', run: () => this.options.put(name, named), disabled: away || !named.length },
       { label: 'Ask the agent…', run: () => this.options.ask(name, named), disabled: away || !named.length },
+      { label: 'Rename folder…', run: () => this.newFolder.rename(source, folder, this.placeIn(source, folder.slice(0, -1))), disabled: away },
       { label: 'New folder…', run: () => this.showNewFolder(source, folder), disabled: away },
       ...this.carryMenu(targets, source.id, away),
     ]

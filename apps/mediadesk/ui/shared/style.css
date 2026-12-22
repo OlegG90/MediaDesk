@@ -730,6 +730,11 @@ input[type="radio"] {
   background: var(--card);
 }
 
+/* The count keeps its words on one line; the buttons go below when there is no room. */
+.selection-bar .grow {
+  flex: 1 0 auto;
+}
+
 .toolbar button[aria-pressed='true'] {
   background: var(--selected);
 }
