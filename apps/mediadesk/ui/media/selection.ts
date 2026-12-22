@@ -18,7 +18,7 @@ export function keyOf(row: Row): string {
   return 'item' in row ? row.item.entry.key : `\0${row.folder.path.join('/')}`
 }
 
-const sourceOf = (row: Row): Source => ('item' in row ? row.item.source : row.folder.source)
+export const sourceOf = (row: Row): Source => ('item' in row ? row.item.source : row.folder.source)
 
 /** The files and folders ticked in the list. Only those that are shown and can be reached are ever in it. */
 export class Selection {

@@ -96,11 +96,7 @@ pub(crate) async fn create_folder(desk: State<'_, Desk>, source_id: String, with
 pub(crate) async fn rename_folder(desk: State<'_, Desk>, source_id: String, folder: String, name: String) -> CmdResult<()> {
     let name = name.trim().to_string();
     rename::check(&name).map_err(|why| why.replace("file name", "folder's name"))?;
-    // Never the source itself.
-    if folder.is_empty() {
-        return Err(NOT_A_FOLDER.into());
-    }
-    let from = path_in(&desk, &source_id, &folder)?;
+    let from = folder_path(&desk, &source_id, &folder)?;
     let to = from.with_file_name(&name);
     let renamed = tauri::async_runtime::spawn_blocking(move || {
         // An app closed meanwhile waits for the folder.
@@ -135,13 +131,7 @@ async fn run(app: &AppHandle, desk: &Desk, operation: Operation, paths: Vec<Path
 fn paths_of(desk: &Desk, targets: &[Target]) -> CmdResult<Vec<PathBuf>> {
     let path = |target: &Target| match target {
         Target::File { key } => desk.library.resolve(key),
-        Target::Folder { source_id, folder } => {
-            // Never the source itself.
-            if folder.is_empty() {
-                return Err(NOT_A_FOLDER.into());
-            }
-            path_in(desk, source_id, folder)
-        }
+        Target::Folder { source_id, folder } => folder_path(desk, source_id, folder),
     };
     let mut paths = targets.iter().map(path).collect::<CmdResult<Vec<_>>>()?;
     let mut seen = HashSet::new();
@@ -150,6 +140,14 @@ fn paths_of(desk: &Desk, targets: &[Target]) -> CmdResult<Vec<PathBuf>> {
 }
 
 const NOT_A_FOLDER: &str = "not a folder of the library";
+
+/// The path of a folder in a source, never the source itself.
+fn folder_path(desk: &Desk, source_id: &str, folder: &str) -> CmdResult<PathBuf> {
+    if folder.is_empty() {
+        return Err(NOT_A_FOLDER.into());
+    }
+    path_in(desk, source_id, folder)
+}
 
 /// The path of a folder in a source, or of the source itself when `folder` is empty.
 fn path_in(desk: &Desk, source_id: &str, folder: &str) -> CmdResult<PathBuf> {

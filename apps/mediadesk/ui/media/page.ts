@@ -13,7 +13,7 @@ import { FileList } from './list'
 import { NetworkDialog } from './network-dialog'
 import { EDIT_TRACKS, EditTracksDialog } from './edit-tracks'
 import { RenameDialog } from './rename'
-import { filesOf, type Row } from './selection'
+import { filesOf, sourceOf, type Row } from './selection'
 import './style.css'
 
 /** Coming back to the window rescans the folders, but not more often than this. */
@@ -186,7 +186,7 @@ export class MediaPage {
         ? { kind: 'file', key: row.item.entry.key }
         : { kind: 'folder', sourceId: row.folder.source.id, folder: row.folder.path.join('/') },
     )
-    const from = new Set(rows.map((row) => ('item' in row ? row.item : row.folder).source.id))
+    const from = new Set(rows.map((row) => sourceOf(row).id))
     const named = filesOf(rows).map(({ entry }) => entry).filter(hasName)
     const what = named.length === 1 ? named[0].name : 'the selection'
     return [

@@ -164,7 +164,7 @@ export class FileList {
     this.count.setAttribute('role', 'status')
     this.bar.append(this.count, this.allButton, ...this.commands)
     this.bar.setAttribute('role', 'toolbar')
-    this.bar.setAttribute('aria-label', 'Selected files')
+    this.bar.setAttribute('aria-label', 'Selected files and folders')
     window.addEventListener('keydown', (event) => this.onKey(event))
     void readFolderPictures().then((read) => {
       if (read && this.element.checkVisibility()) this.render()
@@ -277,7 +277,7 @@ export class FileList {
     this.render()
   }
 
-  /** A click on a file: with Ctrl or Shift it starts to select, as in Explorer. */
+  /** A click on a row: with Ctrl or Shift it starts to select, as in Explorer; else `plain` runs. */
   private clicked(key: string, plain: () => void, { ctrlKey, shiftKey }: MouseEvent): void {
     if (!this.selecting && !ctrlKey && !shiftKey) {
       plain()
@@ -293,7 +293,7 @@ export class FileList {
     this.showTicks()
   }
 
-  /** Ctrl+A ticks every file shown, Escape ends the selection. */
+  /** Ctrl+A ticks every row shown, Escape ends the selection. */
   private onKey(event: KeyboardEvent): void {
     const { target, key, code, ctrlKey, altKey, shiftKey } = event
     const isElsewhere =
@@ -324,7 +324,7 @@ export class FileList {
     this.bar.hidden = !this.selecting
     if (!this.selecting) return
     const { rows, isAll } = this.ticked
-    const folders = rows.length - rows.filter((row) => 'item' in row).length
+    const folders = rows.filter((row) => 'folder' in row).length
     const files = filesOf(rows)
     const size = formatSize(files.reduce((sum, { entry }) => sum + entry.size, 0))
     const counted = [...(folders ? [`${folders} ${folders === 1 ? 'folder' : 'folders'}`] : []), countFiles(files.length)]
@@ -401,16 +401,25 @@ export class FileList {
     const { folders, files } = searching ? { folders: [], files: shown } : folderContents(shown, this.at, empty)
     // Folders have only a name to go by.
     if (this.view.sort === 'name' && !this.view.ascending) folders.reverse()
-    const folderRows = source ? folders.map(([name, inside]): { folder: Folder } => ({ folder: { source, path: [...this.at, name], inside } })) : []
-    this.ticked.show([...folderRows, ...files.map((item) => ({ item }))])
+    // A ticked folder goes whole, with what the filter and the settings hide in it.
+    const folderRows = source
+      ? folders.map(([name, inside]) => {
+          const path = [...this.at, name]
+          const all = this.items.filter((item) => item.source === source && isInside(item, path))
+          return { row: { folder: { source, path, inside: all } }, inside }
+        })
+      : []
+    // Under a filter a folder holds more than is shown: only files are ticked then.
+    const tickable = filter ? [] : folderRows.map(({ row }) => row)
+    this.ticked.show([...tickable, ...files.map((item) => ({ item }))])
     this.list.className = `entries ${this.layout}${this.selecting ? ' selecting' : ''}`
     redraw(
       this.list,
       [
-        ...folderRows.map((row) => this.folderRow(row)),
+        ...folderRows.map(({ row, inside }) => this.folderRow(row, inside, !filter)),
         ...files.map((item) => this.fileRow(item)),
       ],
-      (element) => element.dataset.key ?? element.dataset.folder,
+      (element) => element.dataset.tick,
     )
     this.renderBar()
     this.renderEmpty(!folders.length && !files.length)
@@ -609,8 +618,9 @@ export class FileList {
     ]
   }
 
-  private folderRow(row: { folder: Folder }): HTMLElement {
-    const { source, path, inside } = row.folder
+  /** A folder's row; `inside` are the files in it that are shown. */
+  private folderRow(row: { folder: Folder }, inside: Item[], canTick: boolean): HTMLElement {
+    const { source, path } = row.folder
     const name = path[path.length - 1]
     const key = keyOf(row)
     const element = button(
@@ -625,7 +635,7 @@ export class FileList {
     )
     element.dataset.folder = name
     element.classList.toggle('offline', isOffline(source))
-    this.tickable(element, key, isOffline(source))
+    this.tickable(element, key, isOffline(source) || !canTick)
     return el('li', '', element)
   }
 
@@ -636,7 +646,7 @@ export class FileList {
     this.element.scrollTop = 0
   }
 
-  /** Gives a row its tick while files are being ticked. */
+  /** Gives a row its tick while rows are being ticked; one `away` can't have it. */
   private tickable(row: HTMLButtonElement, key: string, away: boolean): void {
     row.dataset.tick = key
     if (!this.selecting) return
