@@ -12,6 +12,8 @@ interface Episode {
   name: string
   old: string
   along: number
+  /** Why it keeps its name though the episodes are renamed. */
+  unnamed?: string
   conflict?: string
 }
 
@@ -105,9 +107,9 @@ export class ArrangeDialog {
     this.where.textContent = ''
     this.element.hidden = false
     this.closeButton.focus()
-    void invoke<NameTemplates>('name_templates').then(({ episode }) => {
-      find(this.element, '.arrange-rename span').textContent = `Also rename the episodes: ${episode}`
-    })
+    const label = find(this.element, '.arrange-rename span')
+    label.textContent = 'Also rename the episodes'
+    invoke<NameTemplates>('name_templates').then(({ episode }) => (label.textContent = `Also rename the episodes: ${episode}`), console.error)
     void this.load()
   }
 
@@ -167,7 +169,7 @@ export class ArrangeDialog {
     return row
   }
 
-  private row({ key, name, old, along, conflict }: Episode, depth: number): HTMLElement {
+  private row({ key, name, old, along, unnamed, conflict }: Episode, depth: number): HTMLElement {
     const tick = el('input')
     tick.type = 'checkbox'
     tick.checked = !conflict && !this.unticked.has(key)
@@ -179,6 +181,7 @@ export class ArrangeDialog {
     })
     const text = el('div', '', name)
     if (old !== name) text.append(el('div', 'note muted', `now ${old}`))
+    if (unnamed) text.append(el('div', 'note muted', `Keeps its name: ${unnamed}`))
     if (along) text.append(el('div', 'note muted', along === 1 ? 'A file beside it goes with it.' : `${along} files beside it go with it.`))
     if (conflict) text.append(el('div', 'note warn', conflict))
     const row = el('li', '', el('label', '', tick, text))
@@ -210,10 +213,16 @@ export class ArrangeDialog {
     })
     this.setBusy(false)
     this.onChanged()
+    if (!outcome) {
+      // The plan is used up: what is there now is shown again, under the trouble.
+      const why = this.error.textContent
+      await this.load()
+      if (this.error.hidden) [this.error.textContent, this.error.hidden] = [why, false]
+      return
+    }
     this.applyButton.hidden = true
     this.rename.disabled = true
     this.closeButton.textContent = 'Close'
-    if (!outcome) return
     this.showOutcome(`${episodes(outcome.done)} moved.`, outcome)
     this.undoButton.hidden = !outcome.done
   }

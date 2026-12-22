@@ -78,10 +78,15 @@ pub fn series_folders(template: &str, series: &Series) -> Result<Vec<String>, St
     media_core::placing::way(&fill(template, &facts)?)
 }
 
-/// The series a folder is named for, without its year or season: `Show` for
-/// `Show (2010)`, nothing for `Season 1`.
-pub fn series_of_folder(dir: &str) -> String {
-    read(before_season(dir)).title
+/// The series a folder is named for, with its year if it says it: `Show` and
+/// 2010 for `Show (2010)`. A folder that names a season, like `Season 1` or
+/// the release `Show.S01.1080p`, is no series' folder.
+pub fn series_of_folder(dir: &str) -> Option<(String, Option<String>)> {
+    if before_season(dir) != dir {
+        return None;
+    }
+    let Facts { title, year, .. } = read(dir);
+    Some((title, year)).filter(|(title, _)| !title.is_empty())
 }
 
 /// The season a folder is for, when it says no more than that: 1 for
@@ -491,8 +496,8 @@ mod tests {
         let found = series("S01E03.mkv", "TV/Condor.(2018)/Season 1").unwrap();
         assert_eq!(series_folders(template, &found).unwrap(), ["Condor (2018)", "Season 01"]);
         assert_eq!(series("Sintel (2010).mkv", "Films"), None);
-        assert_eq!(series_of_folder("Pioneer One (2010)"), "Pioneer One");
-        assert_eq!(series_of_folder("Season 2"), "");
+        assert_eq!(series_of_folder("Pioneer One (2010)"), Some(("Pioneer One".into(), Some("2010".into()))));
+        assert_eq!([series_of_folder("Season 2"), series_of_folder("Show.S01.1080p")], [None, None]);
         let seasons = ["Season 01", "S2", "3 сезон", "Specials", "Show S01"].map(season_of_folder);
         assert_eq!(seasons, [Some(1), Some(2), Some(3), None, None]);
     }

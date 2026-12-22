@@ -13,7 +13,7 @@ use media_core::modules::{self, Module};
 use media_core::placing::{self, Placed};
 use media_core::rename::{self, stem, Outcome, Skipped, UndoLog};
 use media_core::scanner;
-use media_core::settings::Settings;
+use media_core::settings::{NameTemplates, Settings};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
@@ -75,6 +75,7 @@ struct ShownFolder {
     episodes: Vec<Episode>,
 }
 
+/// An episode, the name it gets, and why it can't go if it can't.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Episode {
@@ -85,6 +86,9 @@ struct Episode {
     old: String,
     /// The files that go with it, like subtitles: how many.
     along: usize,
+    /// Why it keeps its name though the episodes are renamed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unnamed: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     conflict: Option<String>,
 }
@@ -105,19 +109,27 @@ pub(crate) async fn arrange_preview(
     let videos: Vec<Entry> = files.into_iter().filter(|entry| entry.kind == FileKind::Video).collect();
     let beside = desk.library.beside(&videos);
     let (template, names) = desk.store.read(|s| (Settings::folder_templates(s).series, Settings::templates(s)));
-    let rename = rename.then_some(names.episode);
-    let own = names::series_of_folder(root.file_name().map(|name| name.to_string_lossy()).as_deref().unwrap_or_default());
+    let rename = rename.then(|| NameTemplates { episode: names.episode, ..NameTemplates::default() });
+    // A later preview makes this one out of date, whichever ends first.
+    let id = {
+        let mut kept = arranging.plan.lock().unwrap();
+        kept.0 += 1;
+        kept.1.clear();
+        kept.0
+    };
     let plan = move || {
-        let mut plan = Plan { root, own, template, rename, ..Plan::default() };
+        let mut plan = Plan::new(root, template, rename);
         plan.arrange(videos.into_iter().zip(beside).collect());
         let checked = placing::look(&mut plan.placed);
         (plan, checked)
     };
     let (plan, checked) = spawn_blocking(plan).await.map_err(|_| "the plan crashed".to_string())?;
+    let shown = plan.shown(id, &checked);
     let mut kept = arranging.plan.lock().unwrap();
-    kept.0 += 1;
-    let shown = plan.shown(kept.0, checked);
-    kept.1 = plan.placed;
+    if kept.0 == id {
+        // Only what can be done is kept.
+        kept.1 = plan.placed.into_iter().zip(checked).filter(|(_, checked)| checked.conflict.is_none()).map(|(place, _)| place).collect();
+    }
     Ok(shown)
 }
 
@@ -135,30 +147,40 @@ pub(crate) async fn arrange_apply(desk: State<'_, Desk>, arranging: State<'_, Ar
         std::mem::take(&mut kept.1)
     };
     let placed = placed.into_iter().filter(|place| keys.contains(&place.files[0].key)).collect();
-    let outcome = placing::apply(placed, false, arranging.log.clone(), |_, _, _| true).await;
-    scanner::rescan(&desk).await?;
-    outcome
+    let outcome = placing::apply(placed, false, arranging.log.clone(), |_, _, _| true).await?;
+    Ok(rescanned(&desk, outcome).await)
 }
 
 /// Puts the episodes moved last back where they were, with their old names.
 #[tauri::command(async)]
 pub(crate) async fn arrange_undo(desk: State<'_, Desk>, arranging: State<'_, Arranging>) -> CmdResult<Outcome> {
-    let outcome = rename::undo_last(arranging.log.clone(), |_, _, _| true).await;
-    scanner::rescan(&desk).await?;
+    let outcome = rename::undo_last(arranging.log.clone(), |_, _, _| true).await?;
+    Ok(rescanned(&desk, outcome).await)
+}
+
+/// Looks at the folders again after files were moved. What was done stands,
+/// and can be undone, also when that fails: it goes into the notes.
+async fn rescanned(desk: &Desk, mut outcome: Outcome) -> Outcome {
+    if let Err(why) = scanner::rescan(desk).await {
+        outcome.notes.push(format!("the folders can't be looked at again: {why}"));
+    }
     outcome
 }
 
 /// A plan being made.
-#[derive(Default)]
 struct Plan {
     /// The folder arranged.
     root: PathBuf,
-    /// The series it is named for, if any.
-    own: String,
+    /// The series it is named for, if any, with its year if the name says it.
+    own: Option<(String, Option<String>)>,
     template: String,
-    /// The template for episodes, when they get new names too.
-    rename: Option<String>,
+    /// The templates, when the episodes get new names too.
+    rename: Option<NameTemplates>,
+    /// The folders in a folder, as read once.
+    folders: HashMap<PathBuf, Vec<String>>,
     placed: Vec<Placed>,
+    /// Why an episode keeps its name, by its key.
+    unnamed: HashMap<String, String>,
     /// Some episodes are of the series the folder is named for.
     inside: bool,
     left: Vec<Skipped>,
@@ -166,25 +188,37 @@ struct Plan {
 }
 
 impl Plan {
+    fn new(root: PathBuf, template: String, rename: Option<NameTemplates>) -> Self {
+        let own = root.file_name().and_then(|name| names::series_of_folder(&name.to_string_lossy()));
+        let (folders, placed, unnamed, left) = Default::default();
+        Plan { root, own, template, rename, folders, placed, unnamed, inside: false, left, unchanged: 0 }
+    }
+
     /// Finds the places of the videos, each with the files beside it. The
-    /// episodes of a series are written alike, by the one that has capitals,
-    /// and have its year if one of them says it.
+    /// episodes of a series are written alike: as the folder named for it, or
+    /// the one that has capitals.
+    /// One without a year gets the year the others say, when they say one.
     fn arrange(&mut self, videos: Vec<(Entry, Vec<Entry>)>) {
         let found: Vec<Option<Series>> = videos.iter().map(|(video, _)| names::series(&video.name, &video.folder)).collect();
-        let mut best: HashMap<String, (String, Option<String>)> = HashMap::new();
+        let mut best: HashMap<String, (String, Vec<String>)> = HashMap::new();
+        // The folder named for a series writes it as the user does.
+        if let Some((title, _)) = &self.own {
+            best.insert(title.to_lowercase(), (title.clone(), Vec::new()));
+        }
         for series in found.iter().flatten() {
-            let (title, year) = best.entry(series.title.to_lowercase()).or_insert_with(|| (series.title.clone(), None));
+            let (title, years) = best.entry(series.title.to_lowercase()).or_insert_with(|| (series.title.clone(), Vec::new()));
             if *title == title.to_lowercase() {
                 title.clone_from(&series.title);
             }
-            if year.is_none() {
-                year.clone_from(&series.year);
+            if let Some(year) = series.year.as_ref().filter(|year| !years.contains(year)) {
+                years.push(year.clone());
             }
         }
         for ((video, beside), series) in videos.into_iter().zip(found) {
             let series = series.map(|series| {
-                let (title, year) = best[&series.title.to_lowercase()].clone();
-                Series { title, year, ..series }
+                let (title, years) = &best[&series.title.to_lowercase()];
+                let year = series.year.or_else(|| (years.len() == 1).then(|| years[0].clone()));
+                Series { title: title.clone(), year, ..series }
             });
             self.add(video, beside, series);
         }
@@ -196,71 +230,89 @@ impl Plan {
             let why = "No episode number in its name or folder".into();
             return self.left.push(Skipped { name: video.name, why });
         };
-        let own = !self.own.is_empty() && self.own.to_lowercase() == series.title.to_lowercase();
+        let own = self.own.as_ref().is_some_and(|own| fits(own, &series));
         let way = match self.way(&series, own) {
             Ok(way) => way,
             Err(why) => return self.left.push(Skipped { name: video.name, why }),
         };
-        let name = self.rename.as_ref().and_then(|template| {
-            let templates = media_core::settings::NameTemplates { episode: template.clone(), ..Default::default() };
-            let given = names::Given { title: Some(series.title.clone()), year: None };
-            names::new_name(&video.name, &video.folder, &templates, &given).ok()
-        });
-        let name = name.unwrap_or_else(|| video.name.clone());
-        let folder = way.iter().fold(self.root.clone(), |folder, name| folder.join(name));
-        if same(&video.path, &folder.join(&name)) {
+        let name = match &self.rename {
+            None => video.name.clone(),
+            Some(templates) => {
+                let given = names::Given { title: Some(series.title.clone()), year: series.year.clone() };
+                names::new_name(&video.name, &video.folder, templates, &given).unwrap_or_else(|why| {
+                    self.unnamed.insert(video.key.clone(), why);
+                    video.name.clone()
+                })
+            }
+        };
+        let place = Placed { files: vec![video], root: self.root.clone(), way, names: vec![name] };
+        let video = &place.files[0];
+        let is_there = video.path.parent().is_some_and(|folder| same(folder, &place.folder()));
+        if is_there && video.name == place.names[0] {
             self.unchanged += 1;
             return;
         }
         // Those beside it keep what comes after its name: `.ukr.srt`.
-        let (old, new) = (stem(&video.name).len(), stem(&name).to_string());
-        let along = beside.iter().map(|other| format!("{new}{}", other.name.get(old..).unwrap_or_default()));
-        let names = std::iter::once(name).chain(along).collect();
+        let (old, new) = (stem(&video.name).len(), stem(&place.names[0]).to_string());
+        let Placed { mut files, root, way, mut names } = place;
+        names.extend(beside.iter().map(|other| format!("{new}{}", other.name.get(old..).unwrap_or_default())));
+        files.extend(beside);
         self.inside |= own;
-        let files = std::iter::once(video).chain(beside).collect();
-        self.placed.push(Placed { files, root: self.root.clone(), way, names });
+        self.placed.push(Placed { files, root, way, names });
     }
 
     /// The folders below the one arranged that the episodes of the series go
     /// to; for the series the folder is named for, `own`, only its season's.
     /// Folders there already for the series or the season are used.
-    fn way(&self, series: &Series, own: bool) -> CmdResult<Vec<String>> {
+    fn way(&mut self, series: &Series, own: bool) -> CmdResult<Vec<String>> {
         let parts: Vec<&str> = self.template.split('/').collect();
         let at = parts.iter().position(|part| part.contains("{n}")).unwrap_or(0);
         let (outer, inner) = (parts[..=at].join("/"), parts[at + 1..].join("/"));
         let mut way = if own { Vec::new() } else { names::series_folders(&outer, series)? };
         if let [only] = way.as_mut_slice() {
-            let title = series.title.to_lowercase();
-            if let Some(there) = subfolders(&self.root).into_iter().find(|dir| names::series_of_folder(dir).to_lowercase() == title) {
-                *only = there;
+            let root = self.root.clone();
+            let fitting = |dir: &&String| names::series_of_folder(dir).is_some_and(|there| fits(&there, series));
+            // The folder the template names, if it is there, else another of the series.
+            if let Some(there) = self.subfolders(&root).iter().filter(fitting).max_by_key(|dir| *dir == only) {
+                *only = there.clone();
             }
         }
         let mut seasons = if inner.is_empty() { Vec::new() } else { names::series_folders(&inner, series)? };
         if let [only] = seasons.as_mut_slice() {
             let at = way.iter().fold(self.root.clone(), |folder, name| folder.join(name));
             let season = series.season.parse().ok();
-            if let Some(there) = subfolders(&at).into_iter().find(|dir| names::season_of_folder(dir) == season) {
-                *only = there;
+            if let Some(there) = self.subfolders(&at).iter().find(|dir| names::season_of_folder(dir) == season) {
+                *only = there.clone();
             }
         }
         way.extend(seasons);
         Ok(way)
     }
 
+    /// The names of the folders in a folder.
+    fn subfolders(&mut self, folder: &Path) -> &Vec<String> {
+        self.folders.entry(folder.to_path_buf()).or_insert_with(|| {
+            let Ok(read) = fs::read_dir(folder) else { return Vec::new() };
+            read.flatten().filter(|one| one.path().is_dir()).map(|one| one.file_name().to_string_lossy().into_owned()).collect()
+        })
+    }
+
     /// The plan grouped by the folders the episodes go to.
-    fn shown(&self, id: u64, checked: Vec<placing::Checked>) -> Shown {
+    fn shown(&self, id: u64, checked: &[placing::Checked]) -> Shown {
         let mut folders: Vec<ShownFolder> = Vec::new();
         for (place, checked) in self.placed.iter().zip(checked) {
+            let file = &place.files[0];
             let episode = Episode {
-                key: place.files[0].key.clone(),
+                key: file.key.clone(),
                 name: place.names[0].clone(),
-                old: place.files[0].name.clone(),
+                old: file.name.clone(),
                 along: place.files.len() - 1,
-                conflict: checked.conflict,
+                unnamed: self.unnamed.get(&file.key).cloned(),
+                conflict: checked.conflict.clone(),
             };
             match folders.iter_mut().find(|folder| folder.way == place.way) {
                 Some(folder) => folder.episodes.push(episode),
-                None => folders.push(ShownFolder { way: place.way.clone(), fresh: checked.fresh, episodes: vec![episode] }),
+                None => folders.push(ShownFolder { way: place.way.clone(), fresh: checked.fresh.clone(), episodes: vec![episode] }),
             }
         }
         folders.sort_by(|a, b| a.way.cmp(&b.way));
@@ -271,13 +323,13 @@ impl Plan {
     }
 }
 
-/// The names of the folders in a folder.
-fn subfolders(folder: &Path) -> Vec<String> {
-    let Ok(read) = fs::read_dir(folder) else { return Vec::new() };
-    read.flatten().filter(|one| one.path().is_dir()).map(|one| one.file_name().to_string_lossy().into_owned()).collect()
+/// Whether a folder named for this title and year is the series': the title
+/// is the same, and so is the year when both say one.
+fn fits((title, year): &(String, Option<String>), series: &Series) -> bool {
+    title.to_lowercase() == series.title.to_lowercase() && (year.is_none() || series.year.is_none() || *year == series.year)
 }
 
-/// Whether two paths are of one file, as Windows compares names.
+/// Whether two paths are of one folder, as Windows compares names.
 fn same(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
@@ -297,10 +349,8 @@ mod tests {
         let source = Source { id: "s".into(), path: dir.to_path_buf(), ..Source::default() };
         let mut entries = scan_source(&source).1.entries;
         entries.sort_by(|a, b| a.name.cmp(&b.name));
-        let own = names::series_of_folder(&dir.file_name().unwrap().to_string_lossy());
-        let template = "{n} ({y})/Season {s}".into();
-        let rename = rename.then(|| "{n}.{s00e00}.[{t}]".into());
-        let mut plan = Plan { root: dir.to_path_buf(), own, template, rename, ..Plan::default() };
+        let rename = rename.then(NameTemplates::default);
+        let mut plan = Plan::new(dir.to_path_buf(), "{n} ({y})/Season {s}".into(), rename);
         let (videos, others): (Vec<Entry>, Vec<Entry>) = entries.into_iter().partition(|entry| entry.kind == FileKind::Video);
         let with = |video: Entry| {
             let stem = format!("{}.", stem(&video.name));
@@ -355,5 +405,30 @@ mod tests {
 
         log.undo_last(&|_, _, _| true).unwrap();
         assert!(folder.join("Pioneer One.S01E01.Earthfall.eng.srt").exists() && !folder.join("Season 01").exists());
+    }
+
+    #[test]
+    fn keeps_series_of_other_years_and_release_folders_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("TV");
+        fs::create_dir_all(folder.join("Doctor Who (1963)")).unwrap();
+        let made = ["Doctor.Who.2005.S02E01.mkv", "Doctor Who S02E02.mkv", "Show.S01.1080p/Show.S01E01.mkv", "Show.S01.1080p/Show.S02E01.mkv"];
+        let (plan, _) = plan(&folder, &made, false);
+        let mut found = places(&plan);
+        found.sort();
+        assert_eq!(found, [
+            "Doctor Who (2005)/Season 02/Doctor Who S02E02.mkv",
+            "Doctor Who (2005)/Season 02/Doctor.Who.2005.S02E01.mkv",
+            "Show/Season 01/Show.S01E01.mkv",
+            "Show/Season 02/Show.S02E01.mkv",
+        ]);
+    }
+
+    #[test]
+    fn a_name_that_differs_in_case_alone_is_still_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Caminandes (2013)");
+        let (plan, _) = plan(&folder, &["Season 01/caminandes.S01E01.[Llama Drama].mkv"], true);
+        assert_eq!((places(&plan).as_slice(), plan.unchanged), (["Season 01/Caminandes.S01E01.[Llama Drama].mkv".to_string()].as_slice(), 0));
     }
 }
