@@ -23,6 +23,9 @@ pub struct Settings {
     pub last_apps: BTreeMap<String, String>,
     /// Closing the window hides the app in the tray.
     pub tray: bool,
+    /// The window's colours; Windows' own until one is chosen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Theme>,
     /// How files are named; the usual way until it is set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name_templates: Option<NameTemplates>,
@@ -47,6 +50,14 @@ pub struct Settings {
     /// The library chosen for what is new, by its kind.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub main_libraries: BTreeMap<Kind, LibraryRef>,
+}
+
+/// The colours the user chose for the window, over those of Windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    Light,
+    Dark,
 }
 
 impl Settings {

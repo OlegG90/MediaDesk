@@ -10,6 +10,7 @@ mod console;
 mod dialogs;
 mod file_ops;
 mod file_ops_cmds;
+mod folder_icon;
 mod library_cmds;
 mod media;
 mod modules;
@@ -124,6 +125,8 @@ pub fn run() {
             system_cmds::get_settings,
             system_cmds::set_tray,
             system_cmds::set_autostart,
+            system_cmds::set_theme,
+            folder_icon::folder_icon,
             agent::cmds::agent_open,
             agent::cmds::agent_set_model,
             agent::cmds::keep_agent_model,

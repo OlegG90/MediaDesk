@@ -17,6 +17,11 @@
   --warn: #8a5200;
   --warn-bg: #fff4ce;
   --error: #c42b1c;
+  --pane: #eaeaea;
+  --tint-video: #0f6cbd;
+  --tint-audio: #c239b3;
+  --tint-subtitles: #0e7a6b;
+  --tint-network: #8764b8;
   --radius: 4px;
   --radius-large: 8px;
   --shadow: 0 8px 16px rgba(0, 0, 0, 0.2);
@@ -44,6 +49,11 @@
     --warn: #fce100;
     --warn-bg: #433519;
     --error: #ff99a4;
+    --pane: #1a1a1a;
+    --tint-video: #4cc2ff;
+    --tint-audio: #ee8ee4;
+    --tint-subtitles: #4fd1ba;
+    --tint-network: #b4a0ff;
   }
 }
 
@@ -331,6 +341,7 @@ input[type="radio"] {
 .pane {
   flex: none;
   width: var(--pane-width);
+  background: var(--pane);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -607,6 +618,35 @@ input[type="radio"] {
   color: var(--text2);
 }
 
+/* Each kind of file in a colour of its own, wherever its icon is. */
+.icon-video {
+  color: var(--tint-video);
+}
+
+.icon-music {
+  color: var(--tint-audio);
+}
+
+.icon-subtitles {
+  color: var(--tint-subtitles);
+}
+
+.icon-network {
+  color: var(--tint-network);
+}
+
+/* Windows' own folder icon, in place of the line one. */
+.folder-picture {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.entries.icons .folder-picture {
+  width: 56px;
+  height: 56px;
+}
+
 .entry-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -795,6 +835,7 @@ input[type="radio"] {
   stroke-width: 1.1;
 }
 
+/* The line icon, where Windows' couldn't be read. */
 .entries.icons .folder .entry-icon .icon {
   margin: 0;
 }
