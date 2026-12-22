@@ -286,6 +286,12 @@ impl Plan<'_> {
                 // ffmpeg writes no more of them.
                 add("ac", "6");
             }
+            if let Some(name) = stream.tag("title") {
+                let still = name_without_format(name, channels > 6);
+                if still != name.trim() {
+                    arguments.extend(set(number, "title", &still));
+                }
+            }
             arguments.extend(self.forget(stream, number));
         }
         arguments
@@ -316,6 +322,58 @@ impl Plan<'_> {
         };
         kept(self.streams, &[], self.format).into_iter().map(as_made).collect()
     }
+}
+
+/// The name of a sound track without what it says of the old format, such as
+/// `DTS-HD MA 5.1`; `fewer` when it loses channels as well. The rest stays.
+fn name_without_format(name: &str, fewer: bool) -> String {
+    const FORMATS: [&str; 8] = ["truehd", "true-hd", "flac", "alac", "pcm", "lpcm", "atmos", "lossless"];
+    // These say nothing of a format by themselves.
+    const DETAILS: [&str; 15] =
+        ["ma", "hra", "hd", "master", "audio", "dolby", "kbps", "mbps", "kb", "mb", "s", "khz", "bit", "bits", "ch"];
+    let is_format = |word: &str| FORMATS.contains(&word) || word.starts_with("dts");
+    let is_layout = |word: &str| matches!(word.trim_end_matches("ch").as_bytes(), [a, b'.', b] if a.is_ascii_digit() && b.is_ascii_digit());
+    let is_measure = |word: &str| {
+        let unit = word.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.').trim_start_matches('-');
+        let digits = word.len() - unit.len();
+        digits > 0 && (DETAILS.contains(&unit) || unit.is_empty() && (digits > 2 || ["16", "24", "48", "96"].contains(&word)))
+    };
+
+    // The words, and what is between them.
+    let mut parts: Vec<&str> = Vec::new();
+    let mut rest = name;
+    while let Some(first) = rest.chars().next() {
+        let is_word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '.' | '\'' | '’');
+        let end = rest.find(|c| is_word(c) != is_word(first)).unwrap_or(rest.len());
+        let (part, after) = rest.split_at(end);
+        parts.push(part);
+        rest = after;
+    }
+    let words = || parts.iter().map(|part| part.to_lowercase());
+    let has_format = words().any(|word| is_format(&word));
+    let goes = |word: &str| {
+        is_format(word) || is_layout(word) && (has_format || fewer) || has_format && (DETAILS.contains(&word) || is_measure(word))
+    };
+    if !words().any(|word| goes(&word)) {
+        return name.trim().into();
+    }
+    let mut left: String = words().zip(&parts).map(|(word, part)| if goes(&word) { "" } else { part }).collect();
+
+    // Brackets with nothing in them any more, then what joined the words.
+    for (open, close) in [('(', ')'), ('[', ']')] {
+        let mut from = 0;
+        while let Some(start) = left[from..].find(open).map(|at| from + at) {
+            let Some(end) = left[start..].find(close).map(|at| start + at) else { break };
+            if left[start..end].chars().any(char::is_alphanumeric) {
+                from = end;
+            } else {
+                left.replace_range(start..=end, " ");
+                from = start;
+            }
+        }
+    }
+    let left = left.split_whitespace().collect::<Vec<_>>().join(" ");
+    left.trim_matches(|c: char| c.is_whitespace() || "-–—/|,:;@·+&".contains(c)).into()
 }
 
 fn set(number: usize, tag: &str, value: &str) -> [OsString; 2] {
@@ -514,5 +572,36 @@ mod tests {
         std::fs::write(&frames.before.0, "0 0 0 0\n0 0 1 1\n").unwrap();
         std::fs::write(&frames.after.0, "0 0 0 0\n").unwrap();
         assert!(frames.check().unwrap_err().contains("1 of 2"));
+    }
+
+    #[test]
+    fn takes_the_old_format_out_of_the_name() {
+        for (name, still) in [
+            ("DTS-HD MA 5.1", ""),
+            ("Dolby TrueHD 7.1 Atmos", ""),
+            ("DTS-HD Master Audio / 5.1 / 48 kHz / 3500 kbps / 24-bit", ""),
+            ("Lossless", ""),
+            ("English DTS-HD MA 5.1", "English"),
+            ("Дубляж [DTS-HD MA 5.1 @ 3500 kb/s]", "Дубляж"),
+            ("FLAC 2.0 - Commentary 2 (with the director)", "Commentary 2 (with the director)"),
+            // Nothing in these is wrong now.
+            ("Director's commentary", "Director's commentary"),
+            ("Original audio 5.1", "Original audio 5.1"),
+        ] {
+            assert_eq!(name_without_format(name, false), still, "{name}");
+        }
+        assert_eq!(name_without_format("Surround 7.1", true), "Surround");
+    }
+
+    #[test]
+    fn names_only_the_compressed_sound_anew() {
+        let mut streams = film();
+        for index in [2, 3] {
+            streams[index].tags.insert("title".into(), "English FLAC".into());
+        }
+        let options = options(json!({"sound": [2]}));
+        let all = text(plan(&streams, &options, "matroska").all(&Covers(Vec::new())));
+        assert_eq!(all.matches("title=English").count(), 1, "{all}");
+        assert!(!all.contains("title=English FLAC"), "{all}");
     }
 }

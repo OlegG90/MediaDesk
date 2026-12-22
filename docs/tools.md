@@ -75,6 +75,8 @@ It frees space on the disk: `ffmpeg` encodes the picture of a video again, in th
 | Sound | Only where there is heavy sound (DTS-HD, TrueHD, FLAC, ALAC, PCM): to E-AC-3, 640 kb/s for 5.1, or as it is. More than 5.1 channels become 5.1, and Atmos is lost |
 | Made by | The processor (`libx265`, `libx264`), or the graphics chip through Media Foundation (`hevc_mf`, `h264_mf`) |
 
+A compressed track loses from its name what it said of the old format, such as `DTS-HD MA 5.1`; the rest of the name stays.
+
 All else is copied as in Edit tracks: other sound, subtitles, chapters, names, marks, covers and fonts. Interlaced pictures are made whole, and 10 bits stay 10 in HEVC by the processor.
 
 **The size before the work is an estimate.** With the processor the quality is given (`-crf`) and the size comes out as it does. The estimate in `media/converting.ts` goes by the pixels, the frames a second and how many bits the original spends, and was set by trials on films. A file for which it is over 95 % of the original is left alone, and one that comes out no smaller all the same isn't kept.
