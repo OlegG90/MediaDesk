@@ -542,6 +542,15 @@ impl Library {
         wanted.into_iter().collect()
     }
 
+    /// The files in a folder of a source and in the folders within it, if the
+    /// source is within reach. `folder` is `/`-separated; empty is the source.
+    pub fn inside(&self, source_id: &str, folder: &str) -> Vec<Entry> {
+        let is_in = |entry: &Entry| {
+            folder.is_empty() || entry.folder == folder || entry.folder.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'))
+        };
+        self.collect(|cache, entry| (entry.source_id == source_id && is_in(entry) && cache.is_within_reach(entry)).then(|| entry.clone()))
+    }
+
     /// The entries with these keys that are in the sources within reach.
     pub fn within_reach(&self, keys: &[String]) -> Vec<Entry> {
         let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();

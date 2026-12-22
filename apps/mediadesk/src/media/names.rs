@@ -48,6 +48,56 @@ pub fn new_name(name: &str, folder: &str, templates: &NameTemplates, given: &Giv
     Ok(format!("{}{}", fill(template, &facts)?, extension(name)))
 }
 
+/// What an episode's name, or the folders it is in, say of its series.
+#[derive(Debug, PartialEq)]
+pub struct Series {
+    pub title: String,
+    pub year: Option<String>,
+    /// Two digits at least: `01`.
+    pub season: String,
+}
+
+/// The series of an episode, or `None` for a file that isn't one. `folder` is
+/// the way to it, `/`-separated.
+pub fn series(name: &str, folder: &str) -> Option<Series> {
+    let mut facts = read(stem(name));
+    fill_from_folders(&mut facts, folder);
+    let season = season(&facts)?.to_string();
+    Some(Series { title: facts.title, year: facts.year, season }).filter(|series| !series.title.is_empty())
+}
+
+/// The folders a template gives an episode of the series, from `{n}`, `{y}`
+/// and `{s}`. Without a year, the brackets around it go too.
+pub fn series_folders(template: &str, series: &Series) -> Result<Vec<String>, String> {
+    let facts = Facts {
+        title: series.title.clone(),
+        year: Some(series.year.clone().unwrap_or_default()),
+        episode: Some(format!("S{}E01", series.season)),
+        episode_title: None,
+    };
+    media_core::placing::way(&fill(template, &facts)?)
+}
+
+/// The series a folder is named for, without its year or season: `Show` for
+/// `Show (2010)`, nothing for `Season 1`.
+pub fn series_of_folder(dir: &str) -> String {
+    read(before_season(dir)).title
+}
+
+/// The season a folder is for, when it says no more than that: 1 for
+/// `Season 01`, `S1` or `1 сезон`.
+pub fn season_of_folder(dir: &str) -> Option<u32> {
+    if !before_season(dir).is_empty() {
+        return None;
+    }
+    dir.split(|c: char| !c.is_ascii_digit()).find(|digits| !digits.is_empty())?.parse().ok()
+}
+
+/// The season of an episode, as in `S01E02`.
+fn season(facts: &Facts) -> Option<&str> {
+    facts.episode.as_deref()?.get(1..)?.split('E').next()
+}
+
 /// The name the template gives a sound file with these tags, or why there is none.
 pub fn track_name(name: &str, template: &str, tags: &AudioInfo) -> Result<String, String> {
     Ok(format!("{}{}", fill_track(template, tags)?, extension(name)))
@@ -138,6 +188,7 @@ fn fill(template: &str, facts: &Facts) -> Result<String, String> {
             "n" => Some(facts.title.as_str()).filter(|title| !title.is_empty()).ok_or("no title in the name")?,
             "y" => facts.year.as_deref().ok_or("no year in the name")?,
             "s00e00" => facts.episode.as_deref().ok_or("no episode number in the name")?,
+            "s" => season(facts).ok_or("no season in the name")?,
             "t" => facts.episode_title.as_deref().unwrap_or_default(),
             _ => return Err(format!("{{{key}}} is not known here")),
         };
@@ -429,6 +480,21 @@ mod tests {
         for template in ["{artist}", "{title} {n}", "{artist}/{title}", "%artist% - %title%"] {
             assert!(track_sample(template).is_err(), "{template}");
         }
+    }
+
+    #[test]
+    fn tells_the_series_and_its_folders() {
+        let template = "{n} ({y})/Season {s}";
+        let found = series("Pioneer One 2x01 Home.mkv", "Old seasons").unwrap();
+        assert_eq!((found.title.as_str(), found.year.as_deref(), found.season.as_str()), ("Pioneer One", None, "02"));
+        assert_eq!(series_folders(template, &found).unwrap(), ["Pioneer One", "Season 02"]);
+        let found = series("S01E03.mkv", "TV/Condor.(2018)/Season 1").unwrap();
+        assert_eq!(series_folders(template, &found).unwrap(), ["Condor (2018)", "Season 01"]);
+        assert_eq!(series("Sintel (2010).mkv", "Films"), None);
+        assert_eq!(series_of_folder("Pioneer One (2010)"), "Pioneer One");
+        assert_eq!(series_of_folder("Season 2"), "");
+        let seasons = ["Season 01", "S2", "3 сезон", "Specials", "Show S01"].map(season_of_folder);
+        assert_eq!(seasons, [Some(1), Some(2), Some(3), None, None]);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 pub(crate) mod audio;
 pub(crate) mod cmds;
-mod names;
+pub(crate) mod names;
 pub(crate) mod video;
 
 use crate::CmdResult;
