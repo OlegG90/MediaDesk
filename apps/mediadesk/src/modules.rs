@@ -1,7 +1,7 @@
 //! The modules of the app, all that System > Modules lists.
 
 use crate::agent::web;
-use crate::{catalogs, media, tools, CmdResult};
+use crate::{arrange, catalogs, media, tools, CmdResult};
 use media_core::desk::Desk;
 use media_core::modules::Module;
 use serde::Serialize;
@@ -19,7 +19,7 @@ pub(crate) struct Modules {
 #[tauri::command(async)]
 pub(crate) fn modules(desk: State<Desk>) -> Modules {
     let off = desk.store.read(|s| s.disabled_modules.clone());
-    let mut files = vec![media::edit_tags(&off)];
+    let mut files = vec![media::edit_tags(&off), arrange::module(&off)];
     files.extend(media_core::tools::modules(tools::ALL, &off, &|program| desk.find(program)));
     Modules { files, agent: vec![web::module(&off)], catalogs: catalogs::modules(&off) }
 }

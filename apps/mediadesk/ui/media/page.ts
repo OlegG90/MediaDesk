@@ -13,6 +13,7 @@ import { buildItems, isInside, isOffline, isPlayable, placeOf, sourceNames, type
 import { FileList } from './list'
 import { NetworkDialog } from './network-dialog'
 import { EDIT_TRACKS, EditTracksDialog } from './edit-tracks'
+import { ArrangeDialog, ARRANGE_SERIES } from './arrange'
 import { RenameDialog } from './rename'
 import { filesOf, sourceOf, type Row } from './selection'
 import './style.css'
@@ -44,11 +45,12 @@ export class MediaPage {
   private readonly list: FileList
   readonly details: DetailsPane
   private readonly rename = new RenameDialog(() => this.rescan())
+  private readonly arrange = new ArrangeDialog(() => this.rescan())
   private readonly network = new NetworkDialog()
   private readonly newFolder = new FolderDialog()
   private readonly editTracks = new EditTracksDialog(() => this.options.onToolStarted())
   private readonly convert = new ConvertDialog(() => this.options.onToolStarted())
-  private readonly dialogs = [this.rename, this.network, this.newFolder, this.editTracks, this.convert]
+  private readonly dialogs = [this.rename, this.arrange, this.network, this.newFolder, this.editTracks, this.convert]
   /** What opens the tools, by their ids. */
   private readonly tools: ToolRunners = {
     [EDIT_TRACKS]: (what, entries, isFolder) => this.editTracks.show(what, entries, isFolder),
@@ -238,6 +240,7 @@ export class MediaPage {
     const name = folder[folder.length - 1]
     const menu = [
       { label: 'Rename files…', run: () => this.rename.show(`the files in ${name}`, named), disabled: away || !named.length },
+      ...(isOn(ARRANGE_SERIES) ? [{ label: 'Arrange series…', run: () => this.arrange.show(source.id, folder.join('/')), disabled: away || !entries.some(isVideo) }] : []),
       { label: 'Put into a catalog…', run: () => this.options.put(name, named), disabled: away || !named.length },
       { label: 'Ask the agent…', run: () => this.options.ask(name, named), disabled: away || !named.length },
       { label: 'Rename folder…', run: () => this.newFolder.rename(source, folder, this.placeIn(source, folder.slice(0, -1))), disabled: away },
