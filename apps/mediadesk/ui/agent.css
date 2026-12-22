@@ -47,6 +47,10 @@
   overflow-wrap: anywhere;
 }
 
+.agent-message a {
+  color: var(--accent);
+}
+
 .agent-message.mine {
   align-self: flex-end;
   max-width: 90%;

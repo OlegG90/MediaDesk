@@ -1,4 +1,5 @@
 import { attempt, button, card, el, find } from './shared/dom'
+import { WebSearchSettings } from './web-search'
 import { invoke } from '@tauri-apps/api/core'
 
 type Kind = 'tvmaze' | 'tmdb' | 'omdb' | 'musicbrainz'
@@ -29,14 +30,16 @@ const TEMPLATE = `
   </form>
 `
 
-/** The agent's part of the app's settings: the databases it may search. */
+/** The agent's part of the app's settings: the databases it may search, and the web. */
 export class AgentSettings {
   readonly element = el('div')
   private readonly error: HTMLElement
   private readonly list: HTMLElement
+  private readonly web = new WebSearchSettings()
 
   constructor() {
     this.element.innerHTML = TEMPLATE
+    this.element.append(this.web.element)
     this.error = find(this.element, '.error')
     this.list = find(this.element, '.sources')
     const name = find<HTMLInputElement>(this.element, '.name')
@@ -53,8 +56,8 @@ export class AgentSettings {
   }
 
   /** Reads the settings in use. */
-  load(): Promise<void> {
-    return this.run(async () => {})
+  async load(): Promise<void> {
+    await Promise.all([this.run(async () => {}), this.web.load()])
   }
 
   /** Makes a change, then shows what the settings are. */

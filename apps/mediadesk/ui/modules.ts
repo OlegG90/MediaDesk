@@ -6,12 +6,14 @@ export class ModuleSettings {
   readonly element = el('div')
 
   async load(): Promise<void> {
-    const { files, catalogs } = await loadModules()
+    const { files, agent, catalogs } = await loadModules()
     const rows = (modules: Module[]): HTMLElement[] => modules.map((module) => this.row(module))
     this.element.replaceChildren(
       el('p', 'muted', 'A module that is off disappears from the menus.'),
       el('h2', '', 'Work on files'),
       ...rows(files),
+      el('h2', '', 'Agent'),
+      ...rows(agent),
       el('h2', '', 'Catalogs'),
       el('p', 'muted', 'The agent doesn’t see the libraries of one that is off. Its address and key are kept for when it is on again.'),
       ...rows(catalogs),
