@@ -3,7 +3,8 @@ import { listen } from '@tauri-apps/api/event'
 import { ChangeList, files } from './shared/changes'
 import { PlacesDialog, type Plan, type Progress } from './places'
 import { attempt, button, el, find } from './shared/dom'
-import { EDIT_TAGS, isOn, onModules } from './shared/modules'
+import { splitLinks } from './links'
+import { EDIT_TAGS, isOn, onModules, WEB_SEARCH } from './shared/modules'
 import type { Entry, Outcome, Preview } from './shared/types'
 
 const TEMPLATE = `
@@ -15,7 +16,8 @@ const TEMPLATE = `
   <p class="error" hidden></p>
   <div class="agent-notice" hidden>
     <p>The names of the files you select, with their folders inside the added ones, go to the provider of the model
-      chosen above. Titles go to the databases in the settings. The files themselves stay here.</p>
+      chosen above. Titles go to the databases in the settings<span class="agent-notice-web">,
+      and what they don't have is searched for on the web, with Tavily</span>. The files themselves stay here.</p>
     <p class="agent-notice-catalogs">To find places in your catalogs, the names of their libraries and of folders and
       files in them go to that provider too, and so do the tags of the music you select.</p>
     <p class="agent-notice-tags">To find names and tags for music, the title, artist, album and track number in the files
@@ -70,6 +72,7 @@ type News =
 const DOES: Record<string, string> = {
   mediadesk_selection: 'Looks at the selected files',
   mediadesk_lookup: 'Searches',
+  mediadesk_web: 'Searches the web',
   mediadesk_propose: 'Proposes changes',
   mediadesk_catalogs: 'Looks at your catalogs',
   mediadesk_find: 'Looks in the libraries',
@@ -359,6 +362,7 @@ export class AgentPanel {
     this.notice.hidden = this.accepted && !this.waiting
     find(this.notice, '.agent-notice-catalogs').hidden = this.waiting !== 'places'
     find(this.notice, '.agent-notice-tags').hidden = this.waiting !== 'tags'
+    find(this.notice, '.agent-notice-web').hidden = !isOn(WEB_SEARCH)
     const can = this.ready && this.accepted && !this.busy && !this.switching
     this.model.disabled = !this.ready || this.switching
     find<HTMLButtonElement>(this.form, '.send').hidden = this.busy
@@ -403,7 +407,7 @@ export class AgentPanel {
   private hear(news: News): void {
     switch (news.type) {
       case 'message':
-        this.message = null
+        this.finish()
         break
       case 'text':
         this.message ??= this.add(el('div', 'agent-message'))
@@ -411,7 +415,7 @@ export class AgentPanel {
         this.follow()
         break
       case 'tool':
-        this.message = null
+        this.finish()
         this.add(el('div', 'note muted', [DOES[news.name] ?? news.name, news.about].filter(Boolean).join(' · ')))
         break
       case 'note':
@@ -426,7 +430,7 @@ export class AgentPanel {
         break
       case 'settled':
         this.busy = false
-        this.message = null
+        this.finish()
         this.render()
         break
       case 'ended':
@@ -437,6 +441,27 @@ export class AgentPanel {
         this.render()
         break
     }
+  }
+
+  /** The message is complete: the addresses in it become links. */
+  private finish(): void {
+    const { message } = this
+    this.message = null
+    message?.replaceChildren(...splitLinks(message.textContent).map(({ text, isLink }) => (isLink ? this.link(text) : text)))
+  }
+
+  private link(url: string): HTMLElement {
+    const link = el('a', '', url)
+    link.href = url
+    const open = (event: MouseEvent): void => {
+      // In the browser, not in this window.
+      event.preventDefault()
+      void attempt(this.error, () => invoke('open_page', { url }))
+    }
+    link.addEventListener('click', open)
+    // The wheel's button; the right one opens nothing.
+    link.addEventListener('auxclick', (event) => event.button === 1 && open(event))
+    return link
   }
 
   /** Adds to the end of the chat. */
@@ -469,7 +494,7 @@ export class AgentPanel {
       list.lock()
       apply.remove()
     }
-    this.message = null
+    this.finish()
     this.add(el('div', 'agent-names', list.element, summary, apply))
   }
 

@@ -37,10 +37,11 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 ### Layer 1 — optional modules
 
-`disabledModules` in the settings; a module that is off disappears from the menus and refuses its actions with `"<Label> is turned off in System > Modules"`. All of them are built into the app. There are three kinds:
+`disabledModules` in the settings; a module that is off disappears from the menus and refuses its actions with `"<Label> is turned off in System > Modules"`. All of them are built into the app. There are four kinds:
 
 - **Edit tags** (`edit-tags`), the changing of tags by hand and by the agent. While it is off, tags are still shown, and the agent proposes only names.
 - **Tools** (`tool:…`), operations on a file such as Edit tracks; how they plug in is in [tools.md](tools.md).
+- **Web search** (`web-search`), what the agent falls back on when the databases have no answer. While it is off, the agent has only the databases.
 - **Services of catalogs** (`catalog:…`), Jellyfin and Navidrome; see [Catalogs](#catalogs). While one is off, it can't be added, nothing asks it, and the agent doesn't see its libraries. Its catalogs stay on the list with their addresses, folders and keys for when it is on again.
 
 ## The window
@@ -49,7 +50,7 @@ The look is WinUI 3. The window has three parts: the navigation on the left, the
 
 The right panel has two views, one at a time, with their tabs in the bar: **Details** of the file chosen in Media, and **Agent**. A click on a file changes what Details shows and neither opens the panel nor switches its tab; "Details", "Edit tags", "Ask the agent…" and "Put into a catalog…" in the menus do, and so does a file opened from Explorer. The app starts with Details, so that Pi runs only once the agent is opened. The layout is part of the core: it is the frame of the whole app. A new view is one more entry in `main.ts`.
 
-The navigation has two items: **Media**, which unfolds into the added folders, and **System**, which unfolds into the panels of settings: General (theme, tray, startup), File names, Catalogs (the services that keep media in libraries), Actions, Programs, Agent (the databases), and Modules.
+The navigation has two items: **Media**, which unfolds into the added folders, and **System**, which unfolds into the panels of settings: General (theme, tray, startup), File names, Catalogs (the services that keep media in libraries), Actions, Programs, Agent (the databases and the web search), and Modules.
 
 **The look.** The bar at the top is one colour across the window; under it the navigation has a colour of its own, a shade darker than the bar. Each kind of file has its colour wherever its icon is: video blue, audio pink, subtitles teal, network folders purple; the items of the navigation with those icons, Media and Catalogs, take them too. Folders in the list have Windows' own folder icon. The theme follows Windows until Light or Dark is chosen in System > General; the choice changes the title bar too. All of this is core: it is the look of the whole app.
 
@@ -89,7 +90,8 @@ By template, of a file or of all the videos and sound files in a folder, from th
 
 - A chat in the right panel over the installed **Pi Coding Agent** in RPC mode. Media Desk lists the models Pi has and remembers the one chosen; until then it is Pi's default.
 - Acts on the file or folder chosen with "Ask the agent…" in Media's menus (up to 200): names for videos, names and tags for music, and places in the catalogs. It never deletes.
-- Pi has only Media Desk's tools: the selection, lookups in the databases from the settings (TVmaze, TMDb, OMDb, MusicBrainz; *planned:* TVDB), and handing over a plan. No file tools, no shell.
+- Pi has only Media Desk's tools: the selection, lookups in the databases from the settings (TVmaze, TMDb, OMDb, MusicBrainz; *planned:* TVDB), a search of the web, and handing over a plan. No file tools, no shell.
+- **Web search**: when the databases have no answer, the agent searches the web with Tavily and gives the address of the page it used, as a link. It works without a key for a few searches; a free key is entered in System > Agent.
 - **Music**: **Propose names and tags** has the agent compare the title, artist, album and track number with the file's name, its folder and MusicBrainz, and propose what is missing or wrong, with a name by the template. The first time the panel says that tags go to the model's provider too. Covers and lyrics are left alone.
 - **Safety contract**: the agent hands over a JSON plan and **never writes files itself** — the app checks it, shows a `preview` (old → new, for names and for each tag) → the user ticks → the app applies through the same code as ordinary operations, logs it, and can undo the last apply.
 - The call, the JSON and the checks are in [agent.md](agent.md).

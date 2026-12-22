@@ -13,7 +13,8 @@ On 2026-12-19 the idea changed: MediaHub, an umbrella over media apps, became **
 7. Removing sound tracks and subtitles from videos, one file or a folder. Done.
 8. Names, languages and marks of tracks, in the same dialog. Done.
 9. Jellyfin, Navidrome and Edit tags as modules of their own, with switches in System. Done.
-10. Converting videos to a lower resolution.
+10. The agent searches the web when the databases have no answer. Done.
+11. Converting videos to a lower resolution.
 
 ## What was built as MediaHub
 

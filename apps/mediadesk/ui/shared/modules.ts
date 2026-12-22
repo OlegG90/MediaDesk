@@ -12,11 +12,15 @@ export interface Module {
 
 export interface Modules {
   files: Module[]
+  agent: Module[]
   catalogs: Module[]
 }
 
 /** The module that changes tags. */
 export const EDIT_TAGS = 'edit-tags'
+
+/** The module that searches the web for the agent. */
+export const WEB_SEARCH = 'web-search'
 
 /** The ids of those that are off, as last read. */
 let off = new Set<string>()
@@ -36,7 +40,7 @@ export async function loadModules(): Promise<Modules> {
   const before = turned
   const modules = await invoke<Modules>('modules')
   if (before === turned) {
-    off = new Set([...modules.files, ...modules.catalogs].filter(({ on }) => !on).map(({ id }) => id))
+    off = new Set([...modules.files, ...modules.agent, ...modules.catalogs].filter(({ on }) => !on).map(({ id }) => id))
     tell()
   }
   return modules
