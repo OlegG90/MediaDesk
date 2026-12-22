@@ -35,7 +35,25 @@ pub(crate) fn extension(path: &Path) -> String {
 pub(crate) fn open_default(path: &Path) -> Result<(), String> {
     // The shell would show an error of its own for a file that is gone.
     path.metadata().map_err(|e| e.to_string())?;
-    let name = HSTRING::from(path.as_os_str());
+    shell_open(HSTRING::from(path.as_os_str()))
+}
+
+/// Opens a page of the web in the browser. The address may come from the agent,
+/// so it can be nothing but that: the shell would run a program just as well. Blocks.
+pub(crate) fn open_page(url: &str) -> Result<(), String> {
+    if !is_page(url) {
+        return Err("this is not an address of a web page".into());
+    }
+    shell_open(HSTRING::from(url))
+}
+
+fn is_page(url: &str) -> bool {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
+    rest.is_some_and(|rest| rest.starts_with(char::is_alphanumeric)) && !url.contains(|c: char| c.is_whitespace() || c.is_control() || "\"<>\\".contains(c))
+}
+
+/// Has the shell open what the name stands for.
+fn shell_open(name: HSTRING) -> Result<(), String> {
     on_com_thread(move || {
         let mut info = SHELLEXECUTEINFOW {
             cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -168,6 +186,16 @@ mod tests {
         assert!(apps.iter().all(|app| !app.id.is_empty() && !app.name.is_empty()));
         assert!(!apps.is_empty());
         assert!(super::apps(Path::new("noext")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_a_web_page_is_opened_by_its_address() {
+        for url in ["https://example.org/a_(film)?x=1&y=%20", "http://uk.wikipedia.org/wiki/Сутінки"] {
+            assert!(is_page(url), "{url}");
+        }
+        for url in ["", "https://", "https:///x", r"C:\Windows\notepad.exe", "file:///C:/x", "ms-settings:", "javascript:x", "https://a.org/ x", "https://a.org/\"x", r"https://a\b", " https://a.org"] {
+            assert!(!is_page(url), "{url}");
+        }
     }
 
     #[test]

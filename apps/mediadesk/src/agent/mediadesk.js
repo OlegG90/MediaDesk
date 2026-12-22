@@ -37,7 +37,7 @@ const TOOLS = [
   {
     name: 'mediadesk_selection',
     label: 'Selected files',
-    description: 'Lists the files the user selected: an id, a relative path and the size of each, and the tags and length of music; and the databases, with what each is for.',
+    description: 'Lists the files the user selected: an id, a relative path and the size of each, and the tags and length of music; and the databases, with what each is for, and whether the web can be searched.',
     parameters: object({}),
   },
   {
@@ -58,6 +58,13 @@ const TOOLS = [
       },
       ['source'],
     ),
+  },
+  {
+    name: 'mediadesk_web',
+    label: 'Web search',
+    description:
+      'Searches the web: the last resort, for what mediadesk_lookup did not find or no database is for. Gives up to five pages, each with its title, address and a part of its text.',
+    parameters: object({ query: string('A few words to search for, such as the title, the year and what is wanted') }, ['query']),
   },
   {
     name: 'mediadesk_propose',

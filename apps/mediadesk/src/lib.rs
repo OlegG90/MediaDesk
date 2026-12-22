@@ -109,6 +109,7 @@ pub fn run() {
             open_with_cmds::open_file,
             open_with_cmds::open_with,
             open_with_cmds::choose_app,
+            open_with_cmds::open_page,
             dialogs::pick_folder,
             file_ops_cmds::copy_to,
             file_ops_cmds::create_folder,
@@ -141,6 +142,8 @@ pub fn run() {
             agent::cmds::add_lookup_source,
             agent::cmds::remove_lookup_source,
             agent::cmds::set_lookup_key,
+            agent::web::has_web_search_key,
+            agent::web::set_web_search_key,
         ])
         .build(context)
         .expect("error while starting the app")
