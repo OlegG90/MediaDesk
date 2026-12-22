@@ -130,7 +130,7 @@ pub struct FolderTemplates {
 
 impl Default for FolderTemplates {
     fn default() -> Self {
-        FolderTemplates { films: "{n} ({y})".into(), series: "{n}/Season {s}".into(), music: "{artist}/{album}".into() }
+        FolderTemplates { films: "{n} ({y})".into(), series: "{n} ({y})/Season {s}".into(), music: "{artist}/{album}".into() }
     }
 }
 

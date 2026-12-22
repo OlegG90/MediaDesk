@@ -112,7 +112,7 @@ They are a panel of System. A catalog is a service that keeps media in libraries
 - **Each service is a module** in a file of its own in the app's `catalogs`. It describes itself (its id, name, usual port, how one signs in, a line of help), checks what the user entered, and signs in for a connection that lists libraries, names files in a folder, looks for titles if the service can, and has it look again. The rest of the app, the window included, uses only that. Another service, such as Plex, needs such a file and an entry in `service::ALL`.
 - **Remove** takes the catalog off the list with its key or password, and changes nothing in the service.
 - **Put into a catalog…**, in the menu of a file or a folder in Media, has the agent tell a film from an episode or a track and find its library and the folder of its series, season, artist or album, or propose new ones. A window shows the places, with the new folders marked; each can be changed, and nothing is moved before the user says so. The files are moved with their subtitles and sound tracks, or copied with **Keep a copy**; the service is asked to look there again, and the move can be undone. How it works is in [agent.md](agent.md).
-- **New folders** are named the way the library's others are. Where there is nothing to follow, the templates on this page are used, at first `{n} ({y})` for films, `{n}/Season {s}` for series and `{artist}/{album}` for music.
+- **New folders** are named the way the library's others are. Where there is nothing to follow, the templates on this page are used, at first `{n} ({y})` for films, `{n} ({y})/Season {s}` for series and `{artist}/{album}` for music.
 
 ## Programs
 
