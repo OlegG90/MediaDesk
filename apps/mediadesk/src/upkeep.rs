@@ -49,7 +49,7 @@ pub(crate) fn init() -> TauriPlugin<Wry> {
 }
 
 /// The first start takes over what MediaHub, VDesk and MDesk kept, when their
-/// files are beside this exe or in their folders in `%APPDATA%`.
+/// files are where its own would be or in their folders in `%APPDATA%`.
 fn move_old_settings(state: &Path) -> Result<(), String> {
     if state.exists() {
         return Ok(());

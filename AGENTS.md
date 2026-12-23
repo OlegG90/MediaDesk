@@ -59,6 +59,6 @@ npm run clean        # removes apps/mediadesk/dist and target
 cargo clippy --workspace --all-targets
 ```
 
-- `npm run clean` keeps `node_modules`. The settings of an app started from `target` are beside its exe, so they go with it.
+- `npm run clean` keeps `node_modules` and `.dev-data`, where an app started from `target` has its settings. An exe copied elsewhere keeps them beside itself.
 - For a build on Windows on ARM64, see `.cargo/config.toml`.
 - CI runs on every pull request: types, both test suites, clippy, a build of the app, `clean` with a new build of the page, and an audit of the dependencies.

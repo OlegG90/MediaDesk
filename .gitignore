@@ -6,7 +6,8 @@ dist/
 target/
 apps/*/gen/schemas/
 
-# Local app data written next to the exe during development
+# Local app data: of an app started from target/, and of an exe copied here
+.dev-data/
 mediadesk.json
 mediadesk.undo.json
 *-cache/
