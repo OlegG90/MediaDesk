@@ -30,5 +30,5 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      actions:
-        patterns: ['*']
+      minor-and-patch:
+        update-types: [minor, patch]
