@@ -27,6 +27,7 @@ Needs Node.js, Rust and, on Windows on ARM64, LLVM's clang (see `.cargo/config.t
 npm install
 npm run dev
 npm run build        # the page and the release executable
+npm run clean        # remove build outputs (apps/mediadesk/dist, target), with the settings of an app run from there
 npm test             # vitest and cargo test
 ```
 
