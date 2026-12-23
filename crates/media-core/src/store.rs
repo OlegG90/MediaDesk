@@ -62,20 +62,24 @@ pub fn next_id<'a>(ids: impl Iterator<Item = &'a str>, prefix: &str) -> String {
 /// The folder for the data of an app started from a checkout's `target`.
 const DEV_DATA: &str = ".dev-data";
 
-/// The folder the app keeps its data in when it can: the exe's own. An exe in
-/// the `target` of a checkout uses `.dev-data` at its root instead, so that
-/// `npm run clean` doesn't take the data with the build.
+/// The folder the app keeps its data in when it can.
 fn own_folder() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    Some(checkout_of(dir).map_or_else(|| dir.to_path_buf(), |root| root.join(DEV_DATA)))
+    exe.parent().map(data_folder)
 }
 
-/// The root of the checkout that `dir` is a build folder of.
-fn checkout_of(dir: &Path) -> Option<&Path> {
-    dir.ancestors()
-        .filter(|folder| folder.file_name().is_some_and(|name| name == "target"))
-        .find_map(|target| target.parent().filter(|root| root.join("Cargo.toml").is_file()))
+/// The folder for the data of an exe in `dir`: the same one. For a build folder
+/// of a checkout, such as `target/debug`, it is `.dev-data/debug` at the
+/// checkout's root, so that `npm run clean` doesn't take the data with the build.
+fn data_folder(dir: &Path) -> PathBuf {
+    let targets = dir.ancestors().filter(|folder| folder.file_name().is_some_and(|name| name == "target"));
+    for target in targets {
+        let Some(root) = target.parent().filter(|root| root.join("Cargo.toml").is_file()) else { continue };
+        if let Ok(build) = dir.strip_prefix(target) {
+            return root.join(DEV_DATA).join(build);
+        }
+    }
+    dir.to_path_buf()
 }
 
 /// Where the settings file of `app` lives: `<app>.json` in its own folder when
@@ -185,19 +189,21 @@ mod tests {
     }
 
     #[test]
-    fn only_a_build_folder_of_a_checkout_has_a_checkout() {
+    fn only_a_build_folder_of_a_checkout_keeps_its_data_elsewhere() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let debug = root.join("target").join("debug");
         let cross = root.join("target").join("x86_64-pc-windows-msvc").join("release");
         // A folder that is only called `target`.
-        assert_eq!(checkout_of(&debug), None);
+        assert_eq!(data_folder(&debug), debug);
         std::fs::write(root.join("Cargo.toml"), "").unwrap();
-        assert_eq!(checkout_of(&debug), Some(root));
-        assert_eq!(checkout_of(&cross), Some(root));
+        // Each build has its own: a debug one may run beside a release one.
+        let dev = root.join(DEV_DATA);
+        assert_eq!(data_folder(&debug), dev.join("debug"));
+        assert_eq!(data_folder(&cross), dev.join("x86_64-pc-windows-msvc").join("release"));
         // An exe copied elsewhere is portable, in the checkout too.
-        assert_eq!(checkout_of(root), None);
-        assert_eq!(checkout_of(&root.join("tools")), None);
+        assert_eq!(data_folder(root), root);
+        assert_eq!(data_folder(&root.join("tools")), root.join("tools"));
     }
 
     #[test]
