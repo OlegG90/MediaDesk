@@ -152,7 +152,7 @@ A Cargo workspace and one npm package:
 - `crates/media-core` — the library without Tauri: kinds of files, sources, scanning, settings, actions, names and renames, `--print-library`'s listing.
 - `apps/mediadesk` — the app: the window, the tray, the commands, the agent, the command line; its pages are in `ui`.
 
-`npm run dev` starts it; `npm run build` builds the page and the release executable; `npm run clean` removes what they built; `npm test` runs vitest and `cargo test`. `npm run typecheck` checks the page's types. CI runs these on every pull request and shows that the page builds again after a clean. Building for Windows on ARM64 needs LLVM's clang (see `.cargo/config.toml`).
+`npm run dev` starts it; `npm run build` builds the page and the release executable; `npm run clean` removes what they built; `npm test` runs vitest and `cargo test`. `npm run typecheck` checks the page's types. CI runs the checks and builds the app on every pull request. Building for Windows on ARM64 needs LLVM's clang (see `.cargo/config.toml`).
 
 ## Out of scope (first version)
 
