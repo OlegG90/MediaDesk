@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Item } from './library'
-import { filesOf, keyOf, Selection, type Row } from './selection'
+import { filesOf, isFolderKey, keyOf, Selection, type Row } from './selection'
 
 /** Files by their keys; those in capitals are in a folder that is offline. */
 const files = (keys: string): Item[] =>
@@ -52,4 +52,5 @@ test('ticks folders with files, and counts a file once', () => {
   expect(selection.rows.length).toBe(2)
   expect(filesOf(selection.rows).map(({ entry }) => entry.key).join('')).toBe('ab')
   expect(keyOf(folder)).not.toBe('Old/S01')
+  expect([keyOf(folder), 'a'].map(isFolderKey)).toEqual([true, false])
 })

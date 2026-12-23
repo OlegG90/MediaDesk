@@ -18,6 +18,9 @@ export function keyOf(row: Row): string {
   return 'item' in row ? row.item.entry.key : `\0${row.folder.path.join('/')}`
 }
 
+/** Whether the key `keyOf` gave is a folder's. */
+export const isFolderKey = (key: string): boolean => key.startsWith('\0')
+
 export const sourceOf = (row: Row): Source => ('item' in row ? row.item.source : row.folder.source)
 
 /** The files and folders ticked in the list. Only those that are shown and can be reached are ever in it. */
