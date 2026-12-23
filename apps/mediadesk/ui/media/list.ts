@@ -179,6 +179,8 @@ export class FileList {
       const at = event.button === 2 ? { x: event.clientX, y: event.clientY } : { x: left + 24, y: top + 24 }
       const { key, folder } = row.dataset
       const item = key !== undefined && this.items.find(({ entry }) => entry.key === key)
+      // The menu gives the focus back to it, not to the row of a menu before.
+      row.focus({ preventScroll: true })
       // The menu is about what is marked, as in Explorer: the ticked rows, or this one alone, which is then chosen.
       if (this.selecting && this.ticked.has(row.dataset.tick ?? '')) openFlyout(at, options.selectionMenu(this.ticked.rows))
       else if (item) {

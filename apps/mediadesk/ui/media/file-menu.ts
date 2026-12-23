@@ -33,11 +33,16 @@ async function tools(
   }))
 }
 
+/** Counts the menus asked for: one still waiting for its tools gives way to a later one. */
+let latest = 0
+
 /** Opens the menu over a folder: `menu`, then the tools for the files in it. */
 export async function openFolderMenu(
   name: string, entries: Entry[], away: boolean, at: Point, menu: FlyoutEntry[], runners: ToolRunners,
 ): Promise<void> {
+  const turn = ++latest
   const own = entries.length ? await tools(name, entries, true, away, runners) : []
+  if (turn !== latest) return
   openFlyout(at, [...menu, ...(own.length ? ['separator' as const] : []), ...own])
 }
 
@@ -58,7 +63,9 @@ export async function toolMenu({ entry, source }: Item, runners: ToolRunners): P
 
 /** Opens the menu over a file: `entries`, then its tools and custom actions. */
 export async function openFileMenu(item: Item, at: Point, entries: FlyoutEntry[], runners: ToolRunners): Promise<void> {
+  const turn = ++latest
   const more = await toolMenu(item, runners)
+  if (turn !== latest) return
   openFlyout(at, [...entries, ...(more.length ? ['separator' as const] : []), ...more])
 }
 

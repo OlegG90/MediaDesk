@@ -32,11 +32,18 @@ export function openFlyout(at: HTMLElement | Point, entries: FlyoutEntry[]): voi
     window.removeEventListener('resize', close)
     if (opener instanceof HTMLElement) opener.focus({ preventScroll: true })
   }
-  for (const type of ['click', 'contextmenu']) {
-    backdrop.addEventListener(type, (event) => {
-      if (event.target === backdrop) close()
-    })
-  }
+  backdrop.addEventListener('click', (event) => {
+    if (event.target === backdrop) close()
+  })
+  // A right click is meant for what is below: its menu takes the place of this one.
+  backdrop.addEventListener('contextmenu', (event) => {
+    if (event.target !== backdrop) return
+    event.preventDefault()
+    close()
+    const { clientX, clientY, button } = event
+    const below = document.elementFromPoint(clientX, clientY)
+    below?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY, button }))
+  })
   window.addEventListener('resize', close)
 
   const menu = buildMenu(entries, close, close)
