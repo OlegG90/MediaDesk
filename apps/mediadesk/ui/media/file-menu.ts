@@ -35,6 +35,8 @@ async function tools(
 
 /** Counts the menus asked for: one still waiting for its tools gives way to a later one. */
 let latest = 0
+// So does one when something else is clicked meanwhile.
+window.addEventListener('pointerdown', () => latest++, { capture: true })
 
 /** Opens the menu over a folder: `menu`, then the tools for the files in it. */
 export async function openFolderMenu(
