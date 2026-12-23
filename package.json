@@ -8,6 +8,7 @@
     "build:web": "tsc --noEmit && vite build apps/mediadesk/ui -c vite.config.ts",
     "build": "npm run build:web && cargo build --release -p mediadesk --features tauri/custom-protocol",
     "clean": "node scripts/clean.mjs",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run && cargo test --workspace"
   },
   "devDependencies": {

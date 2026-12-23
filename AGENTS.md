@@ -1,9 +1,64 @@
-# Instructions for agents
+# Working on Media Desk
 
-## Starting a task
+Instructions for coding agents (and people) changing this repository. The rules are here; `CLAUDE.md` only adds what is specific to Claude Code.
 
-1. **Analyse the requirements first.** Before writing code, work out what is asked for, what it changes for the user, and what is unclear. Compare it with [docs/spec.md](docs/spec.md) and with what the app already does.
-2. **Decide where the functionality belongs.** Make it a module of its own by default. Make it part of the core only if it really applies to the whole app.
-3. **Say which one it is and why**, in the plan or in the pull request.
+## The project
 
-A module is optional: it has a switch in System > Modules, it lives in files of its own, and the rest of the app works without it. The kinds of modules there are, and what one that is off does, are in [docs/spec.md](docs/spec.md) under "Layer 1"; how a tool plugs in is in [docs/tools.md](docs/tools.md). If none of those kinds fits, add a new kind instead of putting the functionality into the core.
+Media Desk (`mediadesk.exe`) is a portable Windows 11 app for work on media files: video, audio and subtitles, in local and network folders. It isn't a player, and it doesn't replace Jellyfin or Navidrome. What it does is specified in [docs/spec.md](docs/spec.md); the order of work is in [docs/roadmap.md](docs/roadmap.md), the agent in [docs/agent.md](docs/agent.md), the tools on files in [docs/tools.md](docs/tools.md).
+
+| Path | What |
+|---|---|
+| `crates/media-core` | The core without Tauri: the library, the scanner, settings, renaming, tags |
+| `apps/mediadesk/src` | The app: Tauri commands, the agent, catalogs, tools |
+| `apps/mediadesk/ui` | The page: TypeScript with no framework |
+| `docs` | The only place where a rule of behaviour is written down |
+| `scripts` | `clean.mjs`, `make_icons.py` |
+
+## Rules
+
+- **`docs/` changes with the code**, in the same branch.
+- **A module by default.** New functionality is a module of its own; it is part of the core only if it really applies to the whole app. Say which one it is and why, in the plan or in the pull request. A module is optional: it has a switch in System > Modules, it lives in files of its own, and the rest of the app works without it. The kinds of modules there are, and what one that is off does, are in [docs/spec.md](docs/spec.md) under "Layer 1"; how a tool plugs in is in [docs/tools.md](docs/tools.md). If none of those kinds fits, add a new kind instead of putting the functionality into the core.
+- **A mockup before UI code.** A change of the window is shown to the maintainer as a mockup and approved first.
+- **Nothing changes files unseen.** Renaming, moving and writing tags show what will happen and wait for the user.
+- **Made-up data only.** Tests and trial runs use folders and files made for them, never the maintainer's media, catalogs or accounts. Keys of catalogs are in Windows Credential Manager, which every copy of the app shares.
+- **The repository is public.** No keys, passwords, names of hosts, or paths with a user's name in code, tests, docs, commits or pull requests.
+- **English** in everything written into the repository.
+- Deleting files, branches or data the task didn't create needs the maintainer's word.
+
+## Workflow
+
+0. **Record first, then do.** The task has a ticket on the board before the first edit: `todo`, with a description and acceptance criteria. Set it to `progress` before starting. No ticket, no work; a small fix needs one line. Work found on the way gets a ticket of its own.
+1. **Requirements.** Work out what is asked for, what it changes for the user, and what is unclear. Compare it with the spec and with what the app already does. Ask before writing code.
+2. **Sync:** `git fetch`, switch to `main`, `git pull --ff-only`. If there are uncommitted changes, stop and ask; never stash or discard them silently. When someone else may be working in the same checkout, use a separate `git worktree`.
+3. **Branch** from the updated `main`: `feat/…`, `fix/…`, `docs/…`, `chore/…`.
+4. **Implement**, with tests where logic changes. Check what the user sees in the running app.
+5. **Review** the branch diff for bugs and against the spec, and fix what the review confirms.
+6. **Simplify:** a quality pass over the diff, with no change in behaviour.
+7. **Pull request** against `main`, never against another branch: what changed and why, how it was verified, what wasn't checked, and any breaking change. The checks must be green; a red one is fixed, not bypassed.
+8. **Merging is the maintainer's call.** After it, check that the commit is in `main`, delete the branch, and set the ticket to `done`.
+
+Pull requests of Dependabot need no ticket. They are merged by the maintainer once the checks are green; one that needs changes in the code gets a ticket first.
+
+A milestone closes when the maintainer has walked its scenario in a real build, not when the tests pass. A change of concept stops new tasks and goes back to the spec.
+
+## Board
+
+The tickets are in the maintainer's Obsidian vault, in Ukrainian: `C:\Workspace\Library\Obsidian\myVault\40 Проєкти\MediaHub\Board`. The rules of that folder are in the `AGENTS.md` beside it. Without access to the vault, say in the pull request which ticket it needs.
+
+## Commands
+
+```
+npm install
+npm run dev          # the app with the page on port 1422
+npm run typecheck    # types of the page
+npm test             # vitest, then cargo test
+npm run build:web    # types and the page
+npm run build        # the page and target/release/mediadesk.exe
+npm run clean        # removes apps/mediadesk/dist and target
+cargo clippy --workspace --all-targets
+```
+
+- cargo needs the built page: run `npm run build:web` once in a fresh checkout and after `npm run clean`.
+- `npm run clean` keeps `node_modules`. The settings of an app started from `target` are beside its exe, so they go with it.
+- For a build on Windows on ARM64, see `.cargo/config.toml`.
+- CI runs the types, both test suites, clippy and `clean` on every pull request, and audits the dependencies.
