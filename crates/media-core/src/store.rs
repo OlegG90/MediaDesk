@@ -59,13 +59,32 @@ pub fn next_id<'a>(ids: impl Iterator<Item = &'a str>, prefix: &str) -> String {
     format!("{needle}{}", max + 1)
 }
 
-/// Where the settings file of `app` lives: `<app>.json` next to the exe when
-/// that folder is writable (portable mode), otherwise in `%APPDATA%\<app>`.
+/// The folder for the data of an app started from a checkout's `target`.
+const DEV_DATA: &str = ".dev-data";
+
+/// The folder the app keeps its data in when it can: the exe's own. An exe in
+/// the `target` of a checkout uses `.dev-data` at its root instead, so that
+/// `npm run clean` doesn't take the data with the build.
+fn own_folder() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    Some(checkout_of(dir).map_or_else(|| dir.to_path_buf(), |root| root.join(DEV_DATA)))
+}
+
+/// The root of the checkout that `dir` is a build folder of.
+fn checkout_of(dir: &Path) -> Option<&Path> {
+    dir.ancestors()
+        .filter(|folder| folder.file_name().is_some_and(|name| name == "target"))
+        .find_map(|target| target.parent().filter(|root| root.join("Cargo.toml").is_file()))
+}
+
+/// Where the settings file of `app` lives: `<app>.json` in its own folder when
+/// that is writable (portable mode), otherwise in `%APPDATA%\<app>`.
 pub fn state_file(app: &str) -> PathBuf {
     let file_name = format!("{app}.json");
-    let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    let own = own_folder();
     let app_data = std::env::var_os("APPDATA").map(PathBuf::from);
-    match (exe, app_data) {
+    match (own, app_data) {
         (Some(dir), _) if is_writable(&dir, app) => dir.join(file_name),
         (_, Some(app_data)) => app_data.join(app).join(file_name),
         (Some(dir), None) => dir.join(file_name),
@@ -74,15 +93,15 @@ pub fn state_file(app: &str) -> PathBuf {
 }
 
 /// Where the settings file of `app` is, if there is one, without writing
-/// anything to find out: beside the exe first, then in `%APPDATA%\<app>`.
+/// anything to find out: in the app's own folder first, then in `%APPDATA%\<app>`.
 pub fn existing_state_file(app: &str) -> PathBuf {
     let file_name = format!("{app}.json");
-    let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(&file_name)));
+    let own = own_folder().map(|dir| dir.join(&file_name));
     let app_data = std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join(app).join(&file_name));
-    match (beside, app_data) {
-        (Some(beside), _) if beside.exists() => beside,
+    match (own, app_data) {
+        (Some(own), _) if own.exists() => own,
         (_, Some(app_data)) => app_data,
-        (beside, None) => beside.unwrap_or_else(|| file_name.into()),
+        (own, None) => own.unwrap_or_else(|| file_name.into()),
     }
 }
 
@@ -128,6 +147,10 @@ pub(crate) fn failed(path: &Path, error: impl Display) -> String {
 }
 
 fn is_writable(dir: &Path, app: &str) -> bool {
+    // The exe's folder is there; `.dev-data` isn't at the first start.
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
     let probe = dir.join(format!(".{app}-probe-{}", std::process::id()));
     match std::fs::File::create(&probe) {
         Ok(_) => {
@@ -159,6 +182,22 @@ mod tests {
         store.save().unwrap();
         let loaded = Store::<Settings>::load(path.clone());
         assert_eq!(loaded.read(|s| s.sources.len()), 1);
+    }
+
+    #[test]
+    fn only_a_build_folder_of_a_checkout_has_a_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let debug = root.join("target").join("debug");
+        let cross = root.join("target").join("x86_64-pc-windows-msvc").join("release");
+        // A folder that is only called `target`.
+        assert_eq!(checkout_of(&debug), None);
+        std::fs::write(root.join("Cargo.toml"), "").unwrap();
+        assert_eq!(checkout_of(&debug), Some(root));
+        assert_eq!(checkout_of(&cross), Some(root));
+        // An exe copied elsewhere is portable, in the checkout too.
+        assert_eq!(checkout_of(root), None);
+        assert_eq!(checkout_of(&root.join("tools")), None);
     }
 
     #[test]

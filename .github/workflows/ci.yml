@@ -63,13 +63,16 @@ jobs:
 
       - run: npm ci
       - run: npm run build:web
-      # Stands in for what cargo builds: nothing here runs it.
-      - run: mkdir target && touch target/built
+      # Stand-ins: for what cargo builds, and for the settings of a development build.
+      - run: |
+          mkdir target .dev-data
+          touch target/built .dev-data/mediadesk.json
       - run: npm run clean
-      - name: The outputs are gone, the sources and node_modules are not
+      - name: The outputs are gone, the sources, node_modules and settings are not
         run: |
           test ! -e apps/mediadesk/dist
           test ! -e target
           test -d node_modules
+          test -e .dev-data/mediadesk.json
           test -z "$(git status --porcelain)"
       - run: npm run build:web
