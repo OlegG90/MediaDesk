@@ -18,7 +18,7 @@ import {
   type SortKey,
 } from './library'
 import { folderPicture, readFolderPictures } from './folder-picture'
-import { filesOf, keyOf, Selection, type Folder, type Row } from './selection'
+import { filesOf, isFolderKey, keyOf, Selection, type Folder, type Row } from './selection'
 import { addFolder, rescan, signIn } from './sources'
 import type { AskedFile, FileKind, Source } from '../shared/types'
 
@@ -122,6 +122,7 @@ export class FileList {
   /** The folder open in the source. */
   private at: string[] = []
   private filter: Filter | undefined
+  /** The key of the row chosen: the file whose details are open, or the folder whose menu was opened. */
   private selected: string | null = null
   private readonly ticked = new Selection()
   /** A click ticks a file instead of showing its details. */
@@ -178,10 +179,19 @@ export class FileList {
       const at = event.button === 2 ? { x: event.clientX, y: event.clientY } : { x: left + 24, y: top + 24 }
       const { key, folder } = row.dataset
       const item = key !== undefined && this.items.find(({ entry }) => entry.key === key)
+      // The menu gives the focus back to it, not to the row of a menu before.
+      row.focus({ preventScroll: true })
+      // The menu is about what is marked, as in Explorer: the ticked rows, or this one alone, which is then chosen.
       if (this.selecting && this.ticked.has(row.dataset.tick ?? '')) openFlyout(at, options.selectionMenu(this.ticked.rows))
-      else if (item) options.onContextMenu(item, at)
-      else if (folder !== undefined && this.source) options.onFolderMenu(this.source, [...this.at, folder], at)
-      else return
+      else if (item) {
+        this.endSelection()
+        options.onSelect(item)
+        options.onContextMenu(item, at)
+      } else if (folder !== undefined && this.source) {
+        this.endSelection()
+        this.select(row.dataset.tick ?? null)
+        options.onFolderMenu(this.source, [...this.at, folder], at)
+      } else return
       event.preventDefault()
     })
     this.element.append(
@@ -213,6 +223,8 @@ export class FileList {
   open(source?: Source): void {
     this.source = source
     this.at = []
+    // Its key says nothing of the source: another one may have a folder like it.
+    if (this.selected !== null && isFolderKey(this.selected)) this.selected = null
     this.filter = undefined
     this.search.value = ''
     this.endSelection()
@@ -251,12 +263,17 @@ export class FileList {
     this.offer.replaceChildren(notice)
   }
 
-  /** Marks the file whose details are open. */
+  /** Marks the row chosen, a file or a folder. */
   select(key: string | null): void {
     this.selected = key
-    for (const row of this.list.querySelectorAll<HTMLElement>('[data-key]')) {
-      row.classList.toggle('selected', row.dataset.key === key)
+    for (const row of this.list.querySelectorAll<HTMLElement>('[data-tick]')) {
+      row.classList.toggle('selected', row.dataset.tick === key)
     }
+  }
+
+  /** No file's details are open any more; a folder stays marked. */
+  detailsClosed(): void {
+    if (this.selected !== null && !isFolderKey(this.selected)) this.select(null)
   }
 
   /** Takes all ticks off, and shows details on a click again. */
@@ -285,7 +302,7 @@ export class FileList {
     }
     if (!this.selecting) {
       this.setSelecting(true)
-      // The file whose details are open counts as the first one.
+      // The row chosen counts as the first one.
       if (this.selected !== null && this.selected !== key) this.ticked.toggle(this.selected)
     }
     if (shiftKey) this.ticked.extend(key)
@@ -635,6 +652,7 @@ export class FileList {
     )
     element.dataset.folder = name
     element.classList.toggle('offline', isOffline(source))
+    element.classList.toggle('selected', key === this.selected)
     this.tickable(element, key, isOffline(source) || !canTick)
     return el('li', '', element)
   }

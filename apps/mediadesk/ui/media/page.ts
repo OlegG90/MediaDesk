@@ -76,14 +76,18 @@ export class MediaPage {
           onFailed: (why) => void this.list.run(() => Promise.reject(why)),
         }),
       tools: this.tools,
-      onClear: () => this.list.select(null),
+      onClear: () => this.list.detailsClosed(),
     })
     this.list = new FileList({
       onSelect: (item) => void this.choose(item),
       onContextMenu: (item, at) => void openFileMenu(item, at, this.fileMenu(item), this.tools),
       selectionMenu: (rows) => this.selectionMenu(rows),
       onNewFolder: (source, at) => this.showNewFolder(source, at),
-      onFolderMenu: (source, folder, at) => void this.openFolderMenu(source, folder, at),
+      onFolderMenu: (source, folder, at) => {
+        // The folder is chosen now, not the file shown.
+        this.details.clear()
+        void this.openFolderMenu(source, folder, at)
+      },
       onPlace: options.onPlace,
       onAddNetworkFolder: () => this.network.show(),
     })

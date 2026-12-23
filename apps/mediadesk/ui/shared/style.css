@@ -606,7 +606,8 @@ input[type="radio"] {
   background: var(--hover);
 }
 
-.entry.selected {
+.entry.selected,
+.entry.selected:not([aria-pressed]):hover {
   background: var(--selected);
 }
 

@@ -23,7 +23,7 @@ export interface Point {
   y: number
 }
 
-/** Opens a menu under a button, or at a point. What is below it waits until it closes. */
+/** Opens a menu under a button, or at a point. What is below it waits until it closes; a menu at a point lets a click on a row through. */
 export function openFlyout(at: HTMLElement | Point, entries: FlyoutEntry[]): void {
   const opener = document.activeElement
   const backdrop = el('div', 'flyout-backdrop')
@@ -32,11 +32,25 @@ export function openFlyout(at: HTMLElement | Point, entries: FlyoutEntry[]): voi
     window.removeEventListener('resize', close)
     if (opener instanceof HTMLElement) opener.focus({ preventScroll: true })
   }
-  for (const type of ['click', 'contextmenu']) {
-    backdrop.addEventListener(type, (event) => {
-      if (event.target === backdrop) close()
-    })
-  }
+  backdrop.addEventListener('click', (event) => {
+    if (event.target !== backdrop) return
+    close()
+    if (at instanceof HTMLElement) return
+    // The click that leaves a row's menu is a click on the row below it too, as in Explorer.
+    const { clientX, clientY, ctrlKey, shiftKey } = event
+    const row = document.elementFromPoint(clientX, clientY)?.closest<HTMLButtonElement>('.entry:enabled')
+    row?.focus({ preventScroll: true })
+    row?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY, ctrlKey, shiftKey }))
+  })
+  // A right click is meant for what is below: its menu takes the place of this one.
+  backdrop.addEventListener('contextmenu', (event) => {
+    if (event.target !== backdrop) return
+    event.preventDefault()
+    close()
+    const { clientX, clientY, button } = event
+    const below = document.elementFromPoint(clientX, clientY)
+    below?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY, button }))
+  })
   window.addEventListener('resize', close)
 
   const menu = buildMenu(entries, close, close)
