@@ -4,7 +4,7 @@ A Windows app for work on media files: video, audio and what lies beside them, i
 
 Guiding principles: **no installation step, small size, fast start, offline-first, a limited feature set, modular.** The network is optional; browsing local folders never needs it.
 
-This spec describes the whole product. What isn't built yet is marked *(planned)*; `docs/roadmap.md` has the order.
+This spec describes the whole product. What isn't built yet is marked *(planned)*; `docs/roadmap.md` has the order, [decisions.md](decisions.md) the reasons, and [CONTEXT.md](../CONTEXT.md) the words.
 
 ## Product
 
@@ -138,7 +138,7 @@ The app runs once: a second start brings the first one's window to the front, an
 `mediadesk.exe` takes:
 
 - `<file>` — shows the file in Media: its folder opens and its details are shown. A second start hands the file to the running app. A file newer than the last scan is found too, by scanning its folder again. A file in none of the added folders gets a notice with a button that adds its folder; a hidden file that the list leaves out, or one in a folder that doesn't answer, gets a notice that says so.
-- `--print-library [--json]` — prints the library as last scanned, also while the app runs. As text it is the path of every video and sound file, one per line. As JSON it is `{folders: [{path, state, reason}], files: [{path, kind, codec, size, modified, available}]}`; `kind` is `video`, `audio`, `subtitles` or `other`, `modified` is in ms since the Unix epoch, and `available` is false for the files of a folder that was offline at the last scan.
+- `--print-library [--json]` — prints the virtual library as last scanned, also while the app runs. As text it is the path of every video and sound file, one per line. As JSON it is `{folders: [{path, state, reason}], files: [{path, kind, codec, size, modified, available}]}`; `kind` is `video`, `audio`, `subtitles` or `other`, `modified` is in ms since the Unix epoch, and `available` is false for the files of a folder that was offline at the last scan.
 - `--quit`, `--help` and `--version`.
 
 The release exe has no console of its own: it prints into the console it was started from, or into a pipe or a file. Started from Explorer or a shortcut, it shows the text in a message box instead. Bad arguments end with code 2, and a missing file, or settings that can't be read, with code 1; PowerShell and cmd wait for the exit code only when the output is redirected.
@@ -149,7 +149,7 @@ An app that is closed while it writes tags or renames files finishes that first,
 
 A Cargo workspace and one npm package:
 
-- `crates/media-core` — the library without Tauri: kinds of files, sources, scanning, settings, actions, names and renames, `--print-library`'s listing.
+- `crates/media-core` — the core without Tauri: kinds of files, sources, scanning, settings, actions, names and renames, `--print-library`'s listing.
 - `apps/mediadesk` — the app: the window, the tray, the commands, the agent, the command line; its pages are in `ui`.
 
 `npm run dev` starts it; `npm run build` builds the page and the release executable; `npm run clean` removes what they built; `npm test` runs vitest and `cargo test`. `npm run typecheck` checks the page's types. CI runs the checks and builds the app on every pull request. Building for Windows on ARM64 needs LLVM's clang (see `.cargo/config.toml`).

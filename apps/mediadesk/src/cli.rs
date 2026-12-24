@@ -88,7 +88,7 @@ Usage:
   {exe} --help | --version
 
 Options:
-  <file>             Show the file in the library, with its details
+  <file>             Show the file in Media, with its details
   --print-library    List the videos and sound files as last scanned; --json gives every file and detail
   --quit             Close the running {name}, also from the tray
   --help, -h         Show this help

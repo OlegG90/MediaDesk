@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 
 type Kind = 'tvmaze' | 'tmdb' | 'omdb' | 'musicbrainz'
 
-interface Source {
+interface Database {
   name: string
   kind: Kind
   url: string
@@ -21,7 +21,7 @@ const TEMPLATE = `
   <p class="error" hidden></p>
   <h2>Databases</h2>
   <p class="muted">Titles, episode names and albums are looked up here. Keys are kept in Windows Credential Manager; the model doesn't see them.</p>
-  <ul class="sources cards"></ul>
+  <ul class="databases cards"></ul>
   <form class="inline-form" autocomplete="off">
     <input class="name" type="text" placeholder="Name" aria-label="Name" />
     <select class="kind" aria-label="Kind"></select>
@@ -41,7 +41,7 @@ export class AgentSettings {
     this.element.innerHTML = TEMPLATE
     this.element.append(this.web.element)
     this.error = find(this.element, '.error')
-    this.list = find(this.element, '.sources')
+    this.list = find(this.element, '.databases')
     const name = find<HTMLInputElement>(this.element, '.name')
     const kind = find<HTMLSelectElement>(this.element, '.kind')
     const url = find<HTMLInputElement>(this.element, '.url')
@@ -49,7 +49,7 @@ export class AgentSettings {
     find(this.element, 'form').addEventListener('submit', (event) => {
       event.preventDefault()
       void this.run(async () => {
-        await invoke('add_lookup_source', { name: name.value, kind: kind.value, url: url.value })
+        await invoke('add_lookup_database', { name: name.value, kind: kind.value, url: url.value })
         name.value = url.value = ''
       })
     })
@@ -64,12 +64,12 @@ export class AgentSettings {
   private run(change: () => Promise<unknown>): Promise<void> {
     return attempt(this.error, async () => {
       await change()
-      this.list.replaceChildren(...(await invoke<Source[]>('lookup_sources')).map((source) => this.row(source)))
+      this.list.replaceChildren(...(await invoke<Database[]>('lookup_databases')).map((database) => this.row(database)))
     })
   }
 
-  private row({ name, kind, url, needsKey, hasKey }: Source): HTMLElement {
-    const remove = button('', ['Remove'], () => void this.run(() => invoke('remove_lookup_source', { name })))
+  private row({ name, kind, url, needsKey, hasKey }: Database): HTMLElement {
+    const remove = button('', ['Remove'], () => void this.run(() => invoke('remove_lookup_database', { name })))
     const note = el('div', 'note muted', `${KINDS[kind]} · ${url}`)
     if (!needsKey) return card(name, note, remove)
     // Beside the panel there is little room: the key goes below.
