@@ -4,11 +4,11 @@ Instructions for coding agents (and people) changing this repository. The rules 
 
 ## The project
 
-Media Desk (`mediadesk.exe`) is a portable Windows 11 app for work on media files: video, audio and subtitles, in local and network folders. It isn't a player, and it doesn't replace Jellyfin or Navidrome. What it does is specified in [docs/spec.md](docs/spec.md); the order of work is in [docs/roadmap.md](docs/roadmap.md), the agent in [docs/agent.md](docs/agent.md), the tools on files in [docs/tools.md](docs/tools.md).
+Media Desk (`mediadesk.exe`) is a portable Windows 11 app for work on media files: video, audio and subtitles, in local and network folders. It isn't a player, and it doesn't replace Jellyfin or Navidrome. What it does is specified in [docs/spec.md](docs/spec.md); the order of work is in [docs/roadmap.md](docs/roadmap.md), the agent in [docs/agent.md](docs/agent.md), the tools on files in [docs/tools.md](docs/tools.md), the reasons in [docs/decisions.md](docs/decisions.md), the words in [CONTEXT.md](CONTEXT.md).
 
 | Path | What |
 |---|---|
-| `crates/media-core` | The core without Tauri: the library, the scanner, settings, renaming, tags |
+| `crates/media-core` | The core without Tauri: the virtual library, the scanner, settings, renaming, tags |
 | `apps/mediadesk/src` | The app: Tauri commands, the agent, catalogs, tools |
 | `apps/mediadesk/ui` | The page: TypeScript with no framework |
 | `docs` | The spec: where a rule of behaviour is decided. The README only summarises it |
@@ -16,7 +16,8 @@ Media Desk (`mediadesk.exe`) is a portable Windows 11 app for work on media file
 
 ## Rules
 
-- **`docs/` changes with the code**, in the same branch.
+- **`docs/` changes with the code**, in the same branch. A decision goes into `docs/decisions.md`, not only into the board.
+- **One word, one meaning:** the terms of [CONTEXT.md](CONTEXT.md) are used in code, docs and the window; a new one is added there.
 - **An approved spec before product code.** A new area is written into the spec and approved by the maintainer first. Throwaway probes go on `spike/…` branches.
 - **A module by default.** New functionality is a module of its own; it is part of the core only if it really applies to the whole app. Say which one it is and why, in the plan or in the pull request. A module is optional: it has a switch in System > Modules, it lives in files of its own, and the rest of the app works without it. The kinds of modules there are, and what one that is off does, are in [docs/spec.md](docs/spec.md) under "Layer 1"; how a tool plugs in is in [docs/tools.md](docs/tools.md). If none of those kinds fits, add a new kind instead of putting the functionality into the core.
 - **A mockup before UI code.** A change of the window is shown to the maintainer as a mockup and approved first.

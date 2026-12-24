@@ -23,37 +23,37 @@ const OLD_KEYS: &str = "MediaHub lookup";
 /// A database as the settings page shows it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SourceInfo {
+pub(crate) struct DatabaseInfo {
     #[serde(flatten)]
-    source: Database,
+    database: Database,
     needs_key: bool,
     has_key: bool,
 }
 
-impl SourceInfo {
+impl DatabaseInfo {
     fn is_ready(&self) -> bool {
         self.has_key || !self.needs_key
     }
 }
 
-pub(crate) fn sources(store: &Store<Settings>) -> Vec<SourceInfo> {
-    let info = |source: Database| SourceInfo {
-        needs_key: source.kind.needs_key(),
-        has_key: source.kind.needs_key() && key(&source.name).is_some(),
-        source,
+pub(crate) fn databases(store: &Store<Settings>) -> Vec<DatabaseInfo> {
+    let info = |database: Database| DatabaseInfo {
+        needs_key: database.kind.needs_key(),
+        has_key: database.kind.needs_key() && key(&database.name).is_some(),
+        database,
     };
     store.read(Settings::databases).into_iter().map(info).collect()
 }
 
 /// The names of the databases that can be asked.
 pub(crate) fn ready(store: &Store<Settings>) -> Vec<String> {
-    sources(store).into_iter().filter(SourceInfo::is_ready).map(|info| info.source.name).collect()
+    databases(store).into_iter().filter(DatabaseInfo::is_ready).map(|info| info.database.name).collect()
 }
 
 /// The same for the agent, with what each is for.
 pub(crate) fn described(store: &Store<Settings>) -> Value {
-    let ready = sources(store).into_iter().filter(SourceInfo::is_ready);
-    ready.map(|info| json!({ "name": info.source.name, "for": info.source.kind.holds() })).collect()
+    let ready = databases(store).into_iter().filter(DatabaseInfo::is_ready);
+    ready.map(|info| json!({ "name": info.database.name, "for": info.database.kind.holds() })).collect()
 }
 
 /// Adds a database; an empty `url` means the usual one.
@@ -66,12 +66,12 @@ pub(crate) fn add(store: &Store<Settings>, name: &str, kind: Kind, url: &str) ->
     if !is_safe(url) {
         return Err("the address has to start with https://".into());
     }
-    let mut sources = store.read(Settings::databases);
-    if sources.iter().any(|source| source.name.eq_ignore_ascii_case(name)) {
+    let mut databases = store.read(Settings::databases);
+    if databases.iter().any(|database| database.name.eq_ignore_ascii_case(name)) {
         return Err(format!("there is a database {name} already"));
     }
-    sources.push(Database { name: name.into(), kind, url: url.into() });
-    store.change(|s| s.lookups = Some(sources))
+    databases.push(Database { name: name.into(), kind, url: url.into() });
+    store.change(|s| s.lookups = Some(databases))
 }
 
 /// Whether a key sent there can't be read on the way: by HTTPS, or within this computer.
@@ -86,9 +86,9 @@ fn is_safe(url: &str) -> bool {
 /// Removes a database with its key.
 pub(crate) fn remove(store: &Store<Settings>, name: &str) -> Result<(), String> {
     set_key(name, "")?;
-    let mut sources = store.read(Settings::databases);
-    sources.retain(|source| source.name != name);
-    store.change(|s| s.lookups = Some(sources))
+    let mut databases = store.read(Settings::databases);
+    databases.retain(|database| database.name != name);
+    store.change(|s| s.lookups = Some(databases))
 }
 
 fn key(name: &str) -> Option<String> {
@@ -112,7 +112,7 @@ pub(crate) fn set_key(name: &str, key: &str) -> Result<(), String> {
 /// What the model asks for.
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct Ask {
-    source: String,
+    database: String,
     #[serde(default)]
     query: Option<String>,
     #[serde(default)]
@@ -140,15 +140,15 @@ enum Media {
 
 /// Answers the model's question, or says why not. Blocks while it waits for the network.
 pub(crate) fn run(store: &Store<Settings>, ask: &Ask) -> Result<Value, String> {
-    let sources = store.read(Settings::databases);
-    let Some(source) = sources.iter().find(|source| source.name.eq_ignore_ascii_case(ask.source.trim())) else {
-        return Err(format!("there is no database {}; there are: {}", ask.source, ready(store).join(", ")));
+    let databases = store.read(Settings::databases);
+    let Some(database) = databases.iter().find(|database| database.name.eq_ignore_ascii_case(ask.database.trim())) else {
+        return Err(format!("there is no database {}; there are: {}", ask.database, ready(store).join(", ")));
     };
-    let key = key(&source.name);
-    if key.is_none() && source.kind.needs_key() {
-        return Err(format!("{} has no key in Media Desk's settings; there are: {}", source.name, ready(store).join(", ")));
+    let key = key(&database.name);
+    if key.is_none() && database.kind.needs_key() {
+        return Err(format!("{} has no key in Media Desk's settings; there are: {}", database.name, ready(store).join(", ")));
     }
-    answer(source.kind, ask, &|path, query| get(source, key.as_deref(), path, query))
+    answer(database.kind, ask, &|path, query| get(database, key.as_deref(), path, query))
 }
 
 type Query<'a> = &'a [(&'a str, String)];
@@ -522,16 +522,16 @@ fn wait_for_turn(busy: u32) {
 
 /// Reads JSON from the database. What went wrong is told without the address:
 /// the key may be in it.
-fn get(source: &Database, key: Option<&str>, path: &str, query: Query) -> Result<Value, String> {
-    let name = &source.name;
+fn get(database: &Database, key: Option<&str>, path: &str, query: Query) -> Result<Value, String> {
+    let name = &database.name;
     let config = ureq::Agent::config_builder().timeout_global(Some(TIMEOUT)).http_status_as_error(false);
     let agent: ureq::Agent = config.build().into();
     let call = || {
-        let mut request = agent.get(format!("{}{path}", source.url)).header("Accept", "application/json");
+        let mut request = agent.get(format!("{}{path}", database.url)).header("Accept", "application/json");
         for (parameter, value) in query {
             request = request.query(parameter, value);
         }
-        request = match (source.kind, key) {
+        request = match (database.kind, key) {
             // TMDb has long tokens, and short keys of the older kind.
             (Kind::Tmdb, Some(key)) if key.len() > 40 => request.header("Authorization", format!("Bearer {key}")),
             (Kind::Tmdb, Some(key)) => request.query("api_key", key),
@@ -545,7 +545,7 @@ fn get(source: &Database, key: Option<&str>, path: &str, query: Query) -> Result
             _ => format!("{name} can't be reached"),
         })
     };
-    let mut response = if source.kind == Kind::MusicBrainz {
+    let mut response = if database.kind == Kind::MusicBrainz {
         let mut busy = 0;
         loop {
             wait_for_turn(busy);
@@ -560,7 +560,7 @@ fn get(source: &Database, key: Option<&str>, path: &str, query: Query) -> Result
     };
     match response.status().as_u16() {
         200 => {}
-        401 | 403 if source.kind.needs_key() => return Err(format!("{name} refused the key")),
+        401 | 403 if database.kind.needs_key() => return Err(format!("{name} refused the key")),
         404 => return Err(format!("{name} has nothing there")),
         429 | 503 => return Err(format!("{name} has too much to do now; try again later")),
         status => return Err(format!("{name} answered with the error {status}")),
@@ -590,7 +590,7 @@ mod tests {
             ])),
             _ => Err(path.into()),
         };
-        let found = answer(Kind::Tvmaze, &ask(json!({ "source": "x", "query": "condor", "year": 2018, "season": 1 })), &get).unwrap();
+        let found = answer(Kind::Tvmaze, &ask(json!({ "database": "x", "query": "condor", "year": 2018, "season": 1 })), &get).unwrap();
         assert_eq!(found["candidates"][0]["plot"], "A CIA analyst");
         assert_eq!(found["episodesOf"], "2");
         assert_eq!(found["episodes"], json!([{ "episode": 1, "name": "What Loneliness" }]));
@@ -606,17 +606,17 @@ mod tests {
             "/movie/7" => Ok(json!({ "id": 7, "title": "Dusk", "release_date": "", "credits": { "cast": [{ "name": "A" }] } })),
             _ => Err(path.into()),
         };
-        let found = answer(Kind::Tmdb, &ask(json!({ "source": "x", "query": "dusk" })), &get).unwrap();
+        let found = answer(Kind::Tmdb, &ask(json!({ "database": "x", "query": "dusk" })), &get).unwrap();
         assert_eq!(found["candidates"].as_array().unwrap().len(), 1);
         assert_eq!((&found["candidates"][0]["id"], &found["candidates"][0]["year"]), (&json!("movie/7"), &json!(2019)));
-        let found = answer(Kind::Tmdb, &ask(json!({ "source": "x", "id": "movie/7" })), &get).unwrap();
+        let found = answer(Kind::Tmdb, &ask(json!({ "database": "x", "id": "movie/7" })), &get).unwrap();
         assert_eq!((&found["cast"], &found["year"]), (&json!(["A"]), &Value::Null));
     }
 
     #[test]
     fn nothing_found_in_omdb_is_no_error_but_a_bad_key_is() {
         let says = |error: &'static str| move |_: &str, _: Query| Ok(json!({ "Response": "False", "Error": error }));
-        let ask = ask(json!({ "source": "x", "query": "dusk" }));
+        let ask = ask(json!({ "database": "x", "query": "dusk" }));
         assert_eq!(answer(Kind::Omdb, &ask, &says("Movie not found!")).unwrap()["candidates"], json!([]));
         assert!(answer(Kind::Omdb, &ask, &says("Invalid API key!")).is_err());
     }
@@ -644,17 +644,17 @@ mod tests {
             ] })),
             _ => Err(path.into()),
         };
-        let found = answer(Kind::MusicBrainz, &ask(json!({ "source": "x", "query": "Dusk OR (Dawn): 2", "artist": "A/B" })), &get).unwrap();
+        let found = answer(Kind::MusicBrainz, &ask(json!({ "database": "x", "query": "Dusk OR (Dawn): 2", "artist": "A/B" })), &get).unwrap();
         let ids: Vec<_> = list(&found["candidates"]).map(|one| one["id"].as_str().unwrap()).collect();
         assert_eq!((ids, &found["candidates"][0]["artist"]), (vec!["3", "2", "1"], &json!("A & B")));
-        let of_1997 = ask(json!({ "source": "x", "query": "dusk or dawn 2", "artist": "a b", "year": 1997 }));
+        let of_1997 = ask(json!({ "database": "x", "query": "dusk or dawn 2", "artist": "a b", "year": 1997 }));
         assert_eq!(answer(Kind::MusicBrainz, &of_1997, &get).unwrap()["candidates"][0]["id"], "5");
-        let found = answer(Kind::MusicBrainz, &ask(json!({ "source": "x", "id": ID })), &get).unwrap();
+        let found = answer(Kind::MusicBrainz, &ask(json!({ "database": "x", "id": ID })), &get).unwrap();
         assert_eq!(found["tracks"][0], json!({ "disc": 1, "track": 1, "title": "One", "seconds": 61 }));
         assert_eq!(found["tracks"][1]["artist"], "C");
-        assert!(answer(Kind::MusicBrainz, &ask(json!({ "source": "x", "query": "?!" })), &get).is_err());
-        assert!(answer(Kind::MusicBrainz, &ask(json!({ "source": "x", "query": "a", "kind": "film" })), &get).is_err());
-        assert!(answer(Kind::Tmdb, &ask(json!({ "source": "x", "query": "a", "kind": "album" })), &get).is_err());
+        assert!(answer(Kind::MusicBrainz, &ask(json!({ "database": "x", "query": "?!" })), &get).is_err());
+        assert!(answer(Kind::MusicBrainz, &ask(json!({ "database": "x", "query": "a", "kind": "film" })), &get).is_err());
+        assert!(answer(Kind::Tmdb, &ask(json!({ "database": "x", "query": "a", "kind": "album" })), &get).is_err());
     }
 
     #[test]
@@ -669,7 +669,7 @@ mod tests {
                 { "title": "one", "artist-credit": [{ "name": "a" }] },
             ] }))
         };
-        let found = answer(Kind::MusicBrainz, &ask(json!({ "source": "x", "query": "one", "kind": "track" })), &get).unwrap();
+        let found = answer(Kind::MusicBrainz, &ask(json!({ "database": "x", "query": "one", "kind": "track" })), &get).unwrap();
         assert_eq!(found["candidates"].as_array().unwrap().len(), 1);
         let album = &found["candidates"][0]["albums"][0];
         assert_eq!((&album["title"], &album["track"], &album["year"]), (&json!("Dusk"), &json!(7), &json!(2001)));
@@ -680,10 +680,10 @@ mod tests {
         let get = |path: &str, _: Query| panic!("asked for {path}");
         for kind in [Kind::Tvmaze, Kind::Tmdb, Kind::Omdb, Kind::MusicBrainz] {
             for id in ["../x", "tv/1?x", "tv/../1", "tt1/..", "person/1", "-1"] {
-                assert!(answer(kind, &ask(json!({ "source": "x", "id": id })), &get).is_err(), "{id}");
+                assert!(answer(kind, &ask(json!({ "database": "x", "id": id })), &get).is_err(), "{id}");
             }
         }
-        assert!(answer(Kind::Tmdb, &ask(json!({ "source": "x" })), &get).is_err());
+        assert!(answer(Kind::Tmdb, &ask(json!({ "database": "x" })), &get).is_err());
     }
 
     #[test]
@@ -693,10 +693,10 @@ mod tests {
             "/movie/7" => Ok(json!({ "id": 7, "title": "Dusk" })),
             _ => Err("nothing there".into()),
         };
-        let found = answer(Kind::Tmdb, &ask(json!({ "source": "x", "query": "dusk", "season": 5 })), &get).unwrap();
+        let found = answer(Kind::Tmdb, &ask(json!({ "database": "x", "query": "dusk", "season": 5 })), &get).unwrap();
         assert_eq!(found["candidates"].as_array().unwrap().len(), 2);
         assert_eq!(found["episodes"]["error"], "nothing there");
-        assert_eq!(answer(Kind::Tmdb, &ask(json!({ "source": "x", "id": "movie/7", "season": 1 })), &get), Err("movie/7 is a film".into()));
+        assert_eq!(answer(Kind::Tmdb, &ask(json!({ "database": "x", "id": "movie/7", "season": 1 })), &get), Err("movie/7 is a film".into()));
     }
 
     #[test]
@@ -712,8 +712,8 @@ mod tests {
                 write!(socket, "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").unwrap();
             }
         });
-        let source = Database { name: "x".into(), kind: Kind::MusicBrainz, url };
-        assert_eq!(get(&source, None, "/release", &[]), Ok(json!({})));
+        let database = Database { name: "x".into(), kind: Kind::MusicBrainz, url };
+        assert_eq!(get(&database, None, "/release", &[]), Ok(json!({})));
         serve.join().unwrap();
     }
 

@@ -1,6 +1,6 @@
 //! Commands of the agent's panel and of its settings.
 
-use super::lookup::{self, SourceInfo};
+use super::lookup::{self, DatabaseInfo};
 use super::pi::Pi;
 use super::{places, tell_services, Agent};
 use crate::catalogs::shelves;
@@ -224,18 +224,18 @@ pub(crate) fn accept_agent(desk: State<Desk>, catalogs: bool, tags: bool) -> Cmd
 }
 
 #[tauri::command(async)]
-pub(crate) fn lookup_sources(desk: State<Desk>) -> Vec<SourceInfo> {
-    lookup::sources(&desk.store)
+pub(crate) fn lookup_databases(desk: State<Desk>) -> Vec<DatabaseInfo> {
+    lookup::databases(&desk.store)
 }
 
 /// Adds a database the agent may search; an empty `url` means the usual one of its kind.
 #[tauri::command(async)]
-pub(crate) fn add_lookup_source(desk: State<Desk>, name: String, kind: Kind, url: String) -> CmdResult<()> {
+pub(crate) fn add_lookup_database(desk: State<Desk>, name: String, kind: Kind, url: String) -> CmdResult<()> {
     lookup::add(&desk.store, &name, kind, &url)
 }
 
 #[tauri::command(async)]
-pub(crate) fn remove_lookup_source(desk: State<Desk>, name: String) -> CmdResult<()> {
+pub(crate) fn remove_lookup_database(desk: State<Desk>, name: String) -> CmdResult<()> {
     lookup::remove(&desk.store, &name)
 }
 

@@ -1,0 +1,61 @@
+# Media Desk — Decisions
+
+The decisions in force, with the reasons. How the app behaves is in [spec.md](spec.md), [tools.md](tools.md) and [agent.md](agent.md); this says why. The words are explained in [CONTEXT.md](../CONTEXT.md).
+
+A new decision is added in the change that carries it out. One that no longer holds is replaced: the new entry says what it was before.
+
+## The app
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-19 | **One app of its own for work on media files.** Before, MediaHub was an umbrella over a book, a video and a music app; `zero_version_app` marks that code | It is for changing files, not a common door to three apps. Book Reader is for something else |
+| 2026-12-19 | **One page, Media**, for video and audio; all settings are in System | The base is what the Video section did already |
+| 2026-12-16 | **Tauri 2 with a page in the style of WinUI 3**, not native WinUI 3 | The same stack and process as the maintainer's other apps |
+| 2026-12-16 | **A core that is never modular, and modules that can be turned off** | A small surface that behaves predictably |
+| 2026-12-21 | **What is new is a module**, and a part of the core only when it applies to the whole app | The rest works without it. The rule is in [AGENTS.md](../AGENTS.md) |
+| 2026-12-18 | **Programs that aren't a part of the app are looked for at the start**, and the app says what is off without them | One that is missing mustn't break the rest |
+| 2026-12-18 | **A public repository under MIT**, with branches and pull requests that the maintainer merges | It replaced a local repository with work right in `main` |
+
+## Files
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-17 | **A file is known by its source and path**, not by its content | Simpler, and enough: the app does the renaming itself |
+| 2026-12-17 | **No posters or thumbnails for videos** | Not needed |
+| 2026-12-17 | **Open with works as in Windows**: the registered apps, the last one used first | It is familiar, and video and audio get apps of their own without a setting |
+| 2026-12-18 | **Copying, moving and deleting are done by Windows** | Its progress, its questions and the Recycle Bin are there already |
+| 2026-12-17 | **FileBot isn't needed for renaming**; it can be a custom action | The app shouldn't depend on another program for that |
+| 2026-12-19 | **Tags can be edited by hand**, and the usual name of a sound file is `{artist} - {title}` | |
+
+## Catalogs
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-19 | **A catalog is a connected service**, from which the app learns the libraries and their folders. Before, it was to be a client for browsing and playing | Jellyfin and Navidrome have clients; what was missing is getting files into them |
+| 2026-12-21 | **Each service is a module** | Another one, such as Plex, is a new module; the rest of the app doesn't know which service it is |
+| 2026-12-20 | **Catalogs are a panel of System**, not an item of the navigation | They are set up once, and then the agent uses them |
+| 2026-12-19 | **Files are moved into a catalog**; a copy stays if the user wants it | |
+| 2026-12-19 | **The library is chosen by its name, the country and the genre, and the country comes before the genre.** The main library takes the rest | A service may have several libraries of films, so one main library isn't enough |
+| 2026-12-19 | **A library of mixed kinds gets files only when it is the main one or the user asks** | What belongs there can't be told from the files |
+| 2026-12-17 | **Keys and passwords are in Windows Credential Manager** | They don't lie readable in the settings file |
+
+## The agent
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-16 | **The agent runs on the installed Pi Coding Agent** | No loop with a model to write and keep up |
+| 2026-12-17 | **The model and its provider are set up in Pi**; no local model is planned. Names and paths may go to the provider, once the user agrees | Media Desk doesn't manage models, it only calls Pi |
+| 2026-12-18 | **Pi has only the agent's tools**, which Media Desk gives it: no files and no shell | The app keeps control: it checks the plan and writes the files itself |
+| 2026-12-20 | **For music the agent proposes tags and names**, and leaves covers and lyrics alone | |
+| 2026-12-22 | **The agent may search the web when the databases have no answer.** Before, it had only the databases | Some titles are in none of them |
+
+The other decisions about the agent, with the trials behind them, are in [agent.md](agent.md).
+
+## Tools
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-20 | **Tracks are taken out with `ffmpeg`**, not `mkvmerge`, into a new file beside the original | It handles MP4 too, and converting needs it anyway |
+| 2026-12-20 | **Names, languages and marks alone are changed in the MKV itself**, with `mkvpropedit`, which is optional | Seconds instead of a copy of the whole file |
+
+Why tools are built in and not loaded as plugins is in [tools.md](tools.md).

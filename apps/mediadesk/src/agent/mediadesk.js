@@ -47,7 +47,7 @@ const TOOLS = [
       'Searches a database of films, series or music. A query gives candidates with their ids; an id gives the plot and the cast of a film or series, or all the tracks of an album. With a season it lists the episodes of that season too, of the best candidate or of the id.',
     parameters: object(
       {
-        source: string('The name of the database, one of those in mediadesk_selection'),
+        database: string('The name of the database, one of those in mediadesk_selection'),
         query: string('The title alone, without the year or the artist'),
         artist: string('The artist, for music'),
         id: string('The id of a candidate from an earlier answer, in place of the query'),
@@ -56,7 +56,7 @@ const TOOLS = [
         season: integer('The season whose episodes are wanted'),
         language: string('The language of the titles, such as en-US or uk-UA; not every database has it'),
       },
-      ['source'],
+      ['database'],
     ),
   },
   {

@@ -80,7 +80,7 @@ fn search(url: &str, key: Option<&str>, ask: &Ask) -> CmdResult<Value> {
     Ok(json!({ "pages": results.iter().filter_map(page).take(PAGES).collect::<Vec<_>>() }))
 }
 
-/// A page that was found, for the model. One without a proper address can't be named as the source.
+/// A page that was found, for the model. One without a proper address can't be cited.
 fn page(found: &Value) -> Option<Value> {
     let url = found["url"].as_str().filter(|url| url.starts_with("https://") || url.starts_with("http://"))?;
     let text: String = found["content"].as_str()?.chars().take(MOST_TEXT).collect();

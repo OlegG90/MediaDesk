@@ -1,6 +1,6 @@
 # Agent — how it works (M-06)
 
-A design from a check of Pi Coding Agent 1.10.0 and Олег's decisions, both on 2026-12-18. All of it is built (see the order of work). The agent proposes, the user confirms, the app writes.
+A design from a check of Pi Coding Agent 1.10.0 and the maintainer's decisions, both on 2026-12-18. All of it is built (see the order of work). The agent proposes, the user confirms, the app writes.
 
 ## What the check showed
 
@@ -26,13 +26,13 @@ The check above used one-shot `pi -p`. RPC mode, which Media Desk uses, was trie
 
 Not checked: real libraries, messy names in bulk, tags, other providers.
 
-## Decisions (Олег, 2026-12-18)
+## Decisions (2026-12-18)
 
 - **Media Desk is a front-end for Pi, like Pi-Desktop.** A chat panel, not a one-shot call. Pi is set up the way it is now, interactively in its terminal; Media Desk stores no key for it, remembers only which model was chosen in the panel, and lists the models Pi already has.
 - **The panel** is a view of the window's right panel, under a tab of its own. Hiding it, or looking at the details, doesn't end the chat.
-- **The agent is utilitarian.** It acts on what is selected: a file or a folder, not the whole library. Usually one item, at most 200 files per request (a downloaded series by seasons). Questions about one item are fine ("find the plot and the cast of this film"); broad questions over the library are not a goal.
+- **The agent is utilitarian.** It acts on what is selected: a file or a folder, not the whole virtual library. Usually one item, at most 200 files per request (a downloaded series by seasons). Questions about one item are fine ("find the plot and the cast of this film"); broad questions over all the files are not a goal.
 - **What it may change:** names, audio tags, and the place of files: it may propose new folders and moves, such as `Title.(Year)/Season 1/`. It never deletes.
-- **Lookups:** Pi gets only Media Desk's lookup tools (TMDb, TVDB, OMDb, MusicBrainz…). No file tools, no shell. The list of sources is editable in the settings.
+- **Lookups:** Pi gets only the agent's lookup tools (TMDb, TVDB, OMDb, MusicBrainz…). No file tools, no shell. The list of databases is editable in the settings.
 - **The web** *(changed on 2026-12-22; it was "no free web" before)*: when the databases have no answer, the agent may search the web, and names the page it found. Names of files may go to the search engine.
 - **Undo:** every apply is logged, and "Undo last" reverses it.
 - **The cloud warning** (names and relative paths go to the model's provider) is shown once and stays in the settings.
@@ -66,21 +66,21 @@ pi --mode rpc --no-session --no-approve --no-extensions -e <Media Desk's extensi
 - **The working folder is `C:\`.** Pi tells the model which folder it runs in, so it must not be one with the user's name.
 - Pi is looked for at the path chosen in System > Programs, on `PATH`, then in `~/.pi/agent/bin`. No console window. Closing the window, unless that only hides it in the tray, ends Pi and what it started; a Windows job object sees to it even if Media Desk crashes.
 
-### Media Desk's tools
+### The agent's tools
 
 A small Pi extension that ships with Media Desk. Its tools don't do the work: each call goes to Media Desk over a local pipe, whose name Pi gets in its environment, and Media Desk answers.
 
 | Tool | What it does |
 |---|---|
 | `mediadesk_selection` | The selected files: an `id` per file and its path relative to the added folder, its size, and the tags and length of music once the notice about tags or the one about catalogs is accepted; the databases that can be searched, with what each is for; and `webSearch`, whether the web can be |
-| `mediadesk_lookup` | A search in one of the sources from the settings: `{source, query, artist?, year?, kind?, season?, language?}` → up to five candidates, and the episodes of the season; `{source, id}` → the plot and the cast of one, or the tracks of an album |
+| `mediadesk_lookup` | A search in one of the databases from the settings: `{database, query, artist?, year?, kind?, season?, language?}` → up to five candidates, and the episodes of the season; `{database, id}` → the plot and the cast of one, or the tracks of an album |
 | `mediadesk_web` | `{query}` → up to five pages of the web: title, address and a part of the text (see The web search) |
 | `mediadesk_propose` | Hands Media Desk a plan (below). Media Desk checks it and opens the preview; the tool's answer says what passed |
 | `mediadesk_catalogs` | The libraries of the connected catalogs, but those of services turned off in System, under Modules: a number, the name, the kind, what each is the main library for, and a few of its files as they are laid out; the templates for new folders |
 | `mediadesk_find` | `{query, kind?}` → folders and files in the libraries whose names have all the words, and what a service that knows titles, such as Jellyfin, has by that one; `{library, folder}` → what is in one folder |
 | `mediadesk_place` | Hands over places in the libraries (see Places in catalogs) |
 
-Media Desk makes the HTTP requests itself. The sources' API keys are in Windows Credential Manager; neither the extension nor the model sees them. A source is `{name, kind, url}`, its key is kept under its name, and the list can be changed in the settings. The kinds are TVmaze (series, no key), TMDb, OMDb and MusicBrainz (music, no key) *(planned: TVDB)*. MusicBrainz wants at most one request a second: they wait for each other, and one it was too busy for is sent again up to three times.
+Media Desk makes the HTTP requests itself. The databases' API keys are in Windows Credential Manager; neither the extension nor the model sees them. A database is `{name, kind, url}`, its key is kept under its name, and the list can be changed in the settings. The kinds are TVmaze (series, no key), TMDb, OMDb and MusicBrainz (music, no key) *(planned: TVDB)*. MusicBrainz wants at most one request a second: they wait for each other, and one it was too busy for is sent again up to three times.
 
 The ids hold for one selection only, and a new selection never uses the old ones again; Media Desk keeps which file each stands for. Neither keys nor full paths leave the app.
 

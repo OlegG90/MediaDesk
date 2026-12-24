@@ -480,7 +480,7 @@ fn news_of(event: &Value) -> Option<News> {
         "message_end" if message["stopReason"] == "error" => Some(News::Error { error: text(&message["errorMessage"]) }),
         "tool_execution_start" => {
             let args = &event["args"];
-            let about = [&args["source"], &args["query"], &args["id"]].map(text);
+            let about = [&args["database"], &args["query"], &args["id"]].map(text);
             let about: Vec<String> = about.into_iter().filter(|part| !part.is_empty()).collect();
             Some(News::Tool { name: text(&event["toolName"]), about: about.join(": ") })
         }
@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(news_of(&thinking), None);
         let failed = json!({ "type": "message_end", "message": { "role": "assistant", "stopReason": "error", "errorMessage": "410" } });
         assert_eq!(news_of(&failed), Some(News::Error { error: "410".into() }));
-        let lookup = json!({ "type": "tool_execution_start", "toolName": "mediadesk_lookup", "args": { "source": "TMDb", "query": "Dusk" } });
+        let lookup = json!({ "type": "tool_execution_start", "toolName": "mediadesk_lookup", "args": { "database": "TMDb", "query": "Dusk" } });
         assert_eq!(news_of(&lookup), Some(News::Tool { name: "mediadesk_lookup".into(), about: "TMDb: Dusk".into() }));
         assert_eq!(news_of(&json!({ "type": "message_start", "message": { "role": "user" } })), None);
     }

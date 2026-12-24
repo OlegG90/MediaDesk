@@ -4,7 +4,7 @@ A Windows app for work on media files: video, audio and what lies beside them, i
 
 Guiding principles: **no installation step, small size, fast start, offline-first, a limited feature set, modular.** The network is optional; browsing local folders never needs it.
 
-This spec describes the whole product. What isn't built yet is marked *(planned)*; `docs/roadmap.md` has the order.
+This spec describes the whole product. What isn't built yet is marked *(planned)*; `docs/roadmap.md` has the order, [decisions.md](decisions.md) the reasons, and [CONTEXT.md](../CONTEXT.md) the words.
 
 ## Product
 
@@ -37,7 +37,7 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 ### Layer 1 — optional modules
 
-`disabledModules` in the settings; a module that is off disappears from the menus and refuses its actions with `"<Label> is turned off in System > Modules"`. All of them are built into the app. There are five kinds:
+`disabledModules` in the settings; a module that is off disappears from the menus and refuses its commands with `"<Label> is turned off in System > Modules"`. All of them are built into the app. There are five kinds:
 
 - **Edit tags** (`edit-tags`), the changing of tags by hand and by the agent. While it is off, tags are still shown, and the agent proposes only names.
 - **Arrange series** (`arrange-series`), the laying out of episodes into folders of their series and seasons; see "Arrange series…" below. While it is off, the item isn't in a folder's menu.
@@ -61,7 +61,7 @@ The navigation has two items: **Media**, which unfolds into the added folders, a
 - **Add network folder** takes an address such as `\\computer\folder` and a name of the user's own. One that can't be opened isn't added. When the folder refuses who asks, Windows shows its own dialog for a name and password, and keeps them if the user lets it; Media Desk never gets them. **Sign in** does the same for an added folder that refuses later.
 - **An open folder** shows its subfolders and files: rows or icons with the extension and codec; search, sort by name, folder, date or size, both ways, and a filter by folder, kind (video, audio, subtitles), format and video codec. Any other file is listed too; files that aren't media can be hidden.
 - **Open with**, as in Windows: the apps registered for the file's extension, the one last chosen first, and Windows' own dialog for another.
-- **Details** in the right panel, with every place the file is in, and a **Tools** button with the tools ([tools.md](tools.md)) and the custom actions. While a source is unavailable its files are dimmed and can't be opened.
+- **Details** in the right panel, with every folder the file is in, and a **Tools** button with the tools ([tools.md](tools.md)) and the custom actions. While a source is unavailable its files are dimmed and can't be opened.
   - Of a video, via `ffprobe`: the picture (codec with profile and level, resolution, frame rate, bit depth, HDR, bitrate), a line for each sound track and each subtitles (language, codec, channels, bitrate, marks such as Default and Forced), and the container. A track's size is the one the file states, or its bitrate times the length; without either it isn't shown.
   - Of a sound file, via `lofty`: its tags (title, artist, album, track), codec, rate, channels, bitrate and lyrics. A format that `lofty` can't read, such as WMA, is shown by `ffprobe` like a video's tracks.
 - **Edit tags**: the title, artist, album, track and lyrics are changed in the details and saved to the file. An emptied field is taken out of the file. What was typed stays until it is saved or cancelled: a click on another file, or another folder, waits for that, and the details say so.
@@ -93,7 +93,7 @@ By template, of a file or of all the videos and sound files in a folder, from th
 
 - A chat in the right panel over the installed **Pi Coding Agent** in RPC mode. Media Desk lists the models Pi has and remembers the one chosen; until then it is Pi's default.
 - Acts on the file or folder chosen with "Ask the agent…" in Media's menus (up to 200): names for videos, names and tags for music, and places in the catalogs. It never deletes.
-- Pi has only Media Desk's tools: the selection, lookups in the databases from the settings (TVmaze, TMDb, OMDb, MusicBrainz; *planned:* TVDB), a search of the web, and handing over a plan. No file tools, no shell.
+- Pi has only the agent's tools, which Media Desk gives it: the selection, lookups in the databases from the settings (TVmaze, TMDb, OMDb, MusicBrainz; *planned:* TVDB), a search of the web, and handing over a plan. No file tools, no shell.
 - **Web search**: when the databases have no answer, the agent searches the web with Tavily and gives the address of the page it used, as a link. It works without a key for a few searches; a free key is entered in System > Agent.
 - **Music**: **Propose names and tags** has the agent compare the title, artist, album and track number with the file's name, its folder and MusicBrainz, and propose what is missing or wrong, with a name by the template. The first time the panel says that tags go to the model's provider too. Covers and lyrics are left alone.
 - **Safety contract**: the agent hands over a JSON plan and **never writes files itself** — the app checks it, shows a `preview` (old → new, for names and for each tag) → the user ticks → the app applies through the same code as ordinary operations, logs it, and can undo the last apply.
@@ -138,7 +138,7 @@ The app runs once: a second start brings the first one's window to the front, an
 `mediadesk.exe` takes:
 
 - `<file>` — shows the file in Media: its folder opens and its details are shown. A second start hands the file to the running app. A file newer than the last scan is found too, by scanning its folder again. A file in none of the added folders gets a notice with a button that adds its folder; a hidden file that the list leaves out, or one in a folder that doesn't answer, gets a notice that says so.
-- `--print-library [--json]` — prints the library as last scanned, also while the app runs. As text it is the path of every video and sound file, one per line. As JSON it is `{folders: [{path, state, reason}], files: [{path, kind, codec, size, modified, available}]}`; `kind` is `video`, `audio`, `subtitles` or `other`, `modified` is in ms since the Unix epoch, and `available` is false for the files of a folder that was offline at the last scan.
+- `--print-library [--json]` — prints the virtual library as last scanned, also while the app runs. As text it is the path of every video and sound file, one per line. As JSON it is `{folders: [{path, state, reason}], files: [{path, kind, codec, size, modified, available}]}`; `kind` is `video`, `audio`, `subtitles` or `other`, `modified` is in ms since the Unix epoch, and `available` is false for the files of a folder that was offline at the last scan.
 - `--quit`, `--help` and `--version`.
 
 The release exe has no console of its own: it prints into the console it was started from, or into a pipe or a file. Started from Explorer or a shortcut, it shows the text in a message box instead. Bad arguments end with code 2, and a missing file, or settings that can't be read, with code 1; PowerShell and cmd wait for the exit code only when the output is redirected.
@@ -149,7 +149,7 @@ An app that is closed while it writes tags or renames files finishes that first,
 
 A Cargo workspace and one npm package:
 
-- `crates/media-core` — the library without Tauri: kinds of files, sources, scanning, settings, actions, names and renames, `--print-library`'s listing.
+- `crates/media-core` — the core without Tauri: kinds of files, sources, scanning, settings, actions, names and renames, `--print-library`'s listing.
 - `apps/mediadesk` — the app: the window, the tray, the commands, the agent, the command line; its pages are in `ui`.
 
 `npm run dev` starts it; `npm run build` builds the page and the release executable; `npm run clean` removes what they built; `npm test` runs vitest and `cargo test`. `npm run typecheck` checks the page's types. CI runs the checks and builds the app on every pull request. A tag `vX.Y.Z` publishes a release with both executables. Building for Windows on ARM64 needs LLVM's clang (see `.cargo/config.toml`).

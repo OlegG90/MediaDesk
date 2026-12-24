@@ -12,7 +12,7 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use tauri::{AppHandle, State};
 
-/// A file or a folder of the library.
+/// A file or a folder in a source.
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum Target {
@@ -139,7 +139,7 @@ fn paths_of(desk: &Desk, targets: &[Target]) -> CmdResult<Vec<PathBuf>> {
     Ok(paths)
 }
 
-const NOT_A_FOLDER: &str = "not a folder of the library";
+const NOT_A_FOLDER: &str = "not an added folder, nor one in it";
 
 /// The path of a folder in a source, never the source itself.
 fn folder_path(desk: &Desk, source_id: &str, folder: &str) -> CmdResult<PathBuf> {

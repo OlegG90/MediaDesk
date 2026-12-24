@@ -1,4 +1,4 @@
-//! The media library behind Media Desk, independent of any UI framework: kinds
+//! The core of Media Desk, independent of any UI framework: kinds
 //! of files, sources and scanning, settings, custom actions.
 //! The async functions need a Tokio runtime with time enabled.
 
