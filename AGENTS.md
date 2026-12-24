@@ -62,3 +62,13 @@ cargo clippy --workspace --all-targets
 - `npm run clean` keeps `node_modules` and `.dev-data`, where an app started from `target` has its settings. An exe copied elsewhere keeps them beside itself.
 - For a build on Windows on ARM64, see `.cargo/config.toml`.
 - CI runs on every pull request: types, both test suites, clippy, a build of the app, `clean` with a new build of the page, and an audit of the dependencies.
+
+## Versions and releases
+
+- The version is set only in `Cargo.toml` at the root; the crates take it from there, and `mediadesk --version` shows it.
+- To release:
+  1. Bump the version on a branch when the last release has it already (`Cargo.lock` records it too), and wait for the maintainer to merge the pull request.
+  2. Run *Release* (`release.yml`) by hand on `main`: it keeps both executables as an artifact and publishes nothing. Try the one for this computer on made-up files; the tests don't see the window, `--help` in a console, or the tools on real programs.
+  3. When the maintainer says so, tag `main` with `vX.Y.Z` and push the tag.
+  4. *Release* checks that the tag matches the version, tests, and publishes `mediadesk-x64.exe` and `mediadesk-arm64.exe` to a GitHub Release. Compare the files with their checksums there.
+- Tags are cut from `main` only, after the merge.
