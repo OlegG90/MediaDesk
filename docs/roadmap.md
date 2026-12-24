@@ -19,8 +19,8 @@ On 2026-12-19 the idea changed: MediaHub, an umbrella over media apps, became **
 ## What was built as MediaHub
 
 1. **Shared core (M-01)** — the virtual library as the foundation for Video/Music: sources (local + UNC), a background scanner with timeouts, the index cache, source status (`available`/`unavailable`), file keys (content identity comes with sync), offline resilience (polling + backoff for network folders). Plus the Tauri shell (WinUI3-style) and tray/autostart plumbing.
-2. **Video Catalog/Player (M-02)** — on the core: the file list, ffprobe metadata, playback through system apps, rename by template, custom actions.
-3. **Music Catalog/Player (M-03)** — on the core: tags (`lofty`), tag editing, template rename.
+2. **The Video section (M-02)** — on the core: the file list, ffprobe metadata, playback through system apps, rename by template, custom actions.
+3. **The Music section (M-03)** — on the core: tags (`lofty`), tag editing, template rename.
 4. **Books (M-04)** — built, and removed on 2026-12-19.
 5. **Umbrella (M-05)** — the sections in one window, standalone `vdesk.exe` and `mdesk.exe`, tray/autostart, one app at a time per section, and the standalone apps' command line (`<file>`, `--print-library --json`).
 6. **File operations (M-05a)** — copy files and folders between the section's folders, and delete them, through Windows' own copy and delete: its progress, its questions about files that are there already, the Recycle Bin.

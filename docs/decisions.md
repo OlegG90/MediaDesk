@@ -45,7 +45,7 @@ A new decision is added in the change that carries it out. One that no longer ho
 |---|---|---|
 | 2026-12-16 | **The agent runs on the installed Pi Coding Agent** | No loop with a model to write and keep up |
 | 2026-12-17 | **The model and its provider are set up in Pi**; no local model is planned. Names and paths may go to the provider, once the user agrees | Media Desk doesn't manage models, it only calls Pi |
-| 2026-12-18 | **Pi has only Media Desk's tools**, no files and no shell | The app keeps control: it checks the plan and writes the files itself |
+| 2026-12-18 | **Pi has only the agent's tools**, which Media Desk gives it: no files and no shell | The app keeps control: it checks the plan and writes the files itself |
 | 2026-12-20 | **For music the agent proposes tags and names**, and leaves covers and lyrics alone | |
 | 2026-12-22 | **The agent may search the web when the databases have no answer.** Before, it had only the databases | Some titles are in none of them |
 

@@ -23,7 +23,7 @@ const source = (id: string, path: string): Source => ({
 })
 
 const local = source('s1', 'C:\\Videos')
-const share = source('s2', '\\\\Peach\\Download')
+const share = source('s2', '\\\\nas\\Download')
 
 describe('splitName', () => {
   it('finds the extension', () => {

@@ -32,7 +32,7 @@ Not checked: real libraries, messy names in bulk, tags, other providers.
 - **The panel** is a view of the window's right panel, under a tab of its own. Hiding it, or looking at the details, doesn't end the chat.
 - **The agent is utilitarian.** It acts on what is selected: a file or a folder, not the whole virtual library. Usually one item, at most 200 files per request (a downloaded series by seasons). Questions about one item are fine ("find the plot and the cast of this film"); broad questions over all the files are not a goal.
 - **What it may change:** names, audio tags, and the place of files: it may propose new folders and moves, such as `Title.(Year)/Season 1/`. It never deletes.
-- **Lookups:** Pi gets only Media Desk's lookup tools (TMDb, TVDB, OMDb, MusicBrainz…). No file tools, no shell. The list of databases is editable in the settings.
+- **Lookups:** Pi gets only the agent's lookup tools (TMDb, TVDB, OMDb, MusicBrainz…). No file tools, no shell. The list of databases is editable in the settings.
 - **The web** *(changed on 2026-12-22; it was "no free web" before)*: when the databases have no answer, the agent may search the web, and names the page it found. Names of files may go to the search engine.
 - **Undo:** every apply is logged, and "Undo last" reverses it.
 - **The cloud warning** (names and relative paths go to the model's provider) is shown once and stays in the settings.
@@ -66,7 +66,7 @@ pi --mode rpc --no-session --no-approve --no-extensions -e <Media Desk's extensi
 - **The working folder is `C:\`.** Pi tells the model which folder it runs in, so it must not be one with the user's name.
 - Pi is looked for at the path chosen in System > Programs, on `PATH`, then in `~/.pi/agent/bin`. No console window. Closing the window, unless that only hides it in the tray, ends Pi and what it started; a Windows job object sees to it even if Media Desk crashes.
 
-### Media Desk's tools
+### The agent's tools
 
 A small Pi extension that ships with Media Desk. Its tools don't do the work: each call goes to Media Desk over a local pipe, whose name Pi gets in its environment, and Media Desk answers.
 

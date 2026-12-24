@@ -16,7 +16,7 @@ One word has one meaning in the code, the docs and the window. A new term is add
 
 | Term | Meaning | In the code | Not to be called |
 |---|---|---|---|
-| **Service** | A program that keeps media in libraries: Jellyfin, Navidrome. Each is a module | `catalogs::service` | server: that is the computer it runs on |
+| **Service** | What keeps media in libraries on a server: Jellyfin, Navidrome. Each is a module | `catalogs::service` | server: that is the computer it runs on |
 | **Catalog** | A service that is connected, with its address and its libraries. Never a folder | `catalogs::Catalog` | source, database |
 | **Library** | One of a catalog's libraries, such as Films. It has folders | `catalogs::Library` | catalog |
 | **Main library** | The library for what is new of a kind, when several would do | `settings::Settings` | default library |
