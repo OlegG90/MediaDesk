@@ -4,6 +4,10 @@ An app for work on the media files on your computer: video, audio and subtitles,
 
 `mediadesk.exe` is portable: no installer, and the settings live next to it when its folder is writable.
 
+## Download
+
+`mediadesk-x64.exe`, or `mediadesk-arm64.exe` for Windows on ARM, from [Releases](https://github.com/OlegG90/MediaDesk/releases). The files aren't signed, so Windows may warn at the first start. `ffmpeg` with `ffprobe`, MKVToolNix and Pi are installed apart; the app says what is off without them.
+
 ## Features
 
 - Folders, local or on the network, that keep their files listed while offline.
