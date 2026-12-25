@@ -223,6 +223,10 @@ input[type="radio"] {
   color: var(--warn);
 }
 
+.accent {
+  color: var(--accent);
+}
+
 .error {
   margin: 0;
   color: var(--error);
@@ -294,8 +298,9 @@ input[type="radio"] {
 /* The tools at work, below everything. */
 .runs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 12px 16px;
   padding: 12px 16px 12px 24px;
   border-top: 1px solid var(--stroke);
   background: var(--card);
@@ -317,6 +322,33 @@ input[type="radio"] {
   max-height: 96px;
   margin-top: 4px;
   overflow: auto;
+}
+
+/* The files one by one, under the rest of the strip. */
+.runs-files {
+  flex: 0 0 100%;
+  max-height: min(240px, 40vh);
+  overflow: hidden auto;
+}
+
+.runs-files li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) minmax(0, auto) 200px;
+  align-items: center;
+  column-gap: 12px;
+  padding: 7px 8px 7px 0;
+  border-top: 1px solid var(--stroke);
+  overflow-wrap: anywhere;
+}
+
+.runs-files progress {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+}
+
+.runs-note,
+.runs-size {
+  text-align: right;
 }
 
 .runs progress {

@@ -29,9 +29,20 @@ The app keeps these, not each tool, so a tool can't break them:
 
 ## While it runs
 
-A strip at the bottom of the window shows the file, which one of how many it is, the progress, about how long the rest takes once that can be told, and **Stop**; the app can be used meanwhile. Stop ends the file being made and forgets those that wait; the new files that are done stay. A change to a file itself isn't broken off half way, not even when the app closes.
+A strip at the bottom of the window shows the file, which one of how many it is, how much of all of them is done by their size, about how long the rest takes once that can be told, and **Stop**; the app can be used meanwhile. Stop ends the file being made and forgets those that wait; the new files that are done stay. A change to a file itself isn't broken off half way, not even when the app closes.
 
 When all are done, the strip says how many new files there are, how much smaller they are, and what wasn't done and why. **Delete the originals…** puts the originals where Delete does, with Windows' own questions, and the new files get their names, so that subtitles beside them and media servers still find them. An original that changed, or whose new file did, is left alone; so is one with several new files, one that is a new file of the same run itself, and one that `ffmpeg` found a hole in, which the strip says.
+
+With several files, an arrow opens a list of them in the strip, and the app remembers whether it is open. Each file has a row, during the work and after it:
+
+| The file | What its row says |
+|---|---|
+| Waits | "waiting", and its size |
+| Is being worked on | Its own progress, and about how long it still takes |
+| Has a new file | How long that took, both sizes, and by how much the new one is smaller |
+| Was changed itself | "changed" |
+| Wasn't done, or something is wrong with the new file | Why |
+| Was stopped, or still waited then | "stopped" |
 
 Closing the app while files are being made asks whether to stop; hiding it in the tray doesn't.
 
