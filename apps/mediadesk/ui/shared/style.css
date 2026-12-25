@@ -975,6 +975,17 @@ input[type="radio"] {
   font-weight: 400;
 }
 
+/* A file that is still being read: the names of the fields stay, the values of the file before don't. */
+.details .unread > *,
+.details .unread h3 > * {
+  visibility: hidden;
+}
+
+.details .unread > h3,
+.details .unread dt {
+  visibility: visible;
+}
+
 .tracks {
   display: grid;
   gap: 12px;

@@ -35,6 +35,9 @@ export interface Track {
 const looks = (item: Item): string =>
   JSON.stringify([item.codec, ...[item, ...item.copies].map(({ place, source }) => [place, kindOf(source), isOffline(source)])])
 
+/** How long the file shown before stays in sight while the next one is read, in ms. */
+const PATIENCE = 200
+
 interface DetailsOptions {
   tools: ToolRunners
   open: (entry: Entry) => void
@@ -50,14 +53,20 @@ export class DetailsPane {
   private item: Item | null = null
   /** What was read from the file; null while it is being read, or can't be. */
   private details: Details | null = null
+  /** The file shown before, while the next one of its kind is read: its groups keep their place, without the values. */
+  private before: Details | null = null
+  /** Set while the pane still shows the file before. */
+  private held: number | undefined
   private error = ''
   private tools: FlyoutEntry[] = []
+  /** The tools of the file in sight, which may still be the one before. */
+  private menu: FlyoutEntry[] = []
   /** What is shown once the tags being edited are done with: a file, or none; undefined while nothing waits. */
   private later: Item | null | undefined
   /** The file whose tags are to be edited once it was read. */
   private toEdit: string | null = null
   /** Stays the same: its menu gives the focus back to it. */
-  private readonly toolsButton = button('tools', ['Tools', icon('down')], () => openFlyout(this.toolsButton, this.tools))
+  private readonly toolsButton = button('tools', ['Tools', icon('down')], () => openFlyout(this.toolsButton, this.menu))
 
   constructor(options: DetailsOptions) {
     this.options = options
@@ -73,6 +82,10 @@ export class DetailsPane {
   async show(item: Item): Promise<void> {
     const again = this.key === item.entry.key
     if (again ? this.editing : this.unsaved) return this.wait(item)
+    const isRead = !isOffline(item.source) && isPlayable(item)
+    const alike = !this.editing && this.item?.entry.kind === item.entry.kind
+    if (!isRead) this.before = null
+    else if (!again) this.before = alike ? (this.details ?? this.before) : null
     this.item = item
     this.later = undefined
     // What is known of the file stays until it is read again.
@@ -82,10 +95,12 @@ export class DetailsPane {
       this.toEdit = null
     }
     this.error = ''
-    this.render()
-    void this.loadTools(item)
+    // A file read at once takes the place of the one before in one go.
+    if (isRead && (!again || this.held !== undefined)) this.hold()
+    else this.render()
+    const tools = this.loadTools(item)
     // An offline folder would only keep the reader waiting.
-    if (isOffline(item.source) || !isPlayable(item)) return
+    if (!isRead) return
     let details: Details | null = null
     let error = ''
     try {
@@ -93,6 +108,7 @@ export class DetailsPane {
     } catch (e) {
       error = String(e)
     }
+    await tools
     await whenReleased()
     // Cleared, or shown for another file, in the meantime.
     if (this.item?.entry !== item.entry) return
@@ -101,11 +117,20 @@ export class DetailsPane {
       return
     }
     this.details = details
+    this.before = null
     this.error = error
     if (details?.tags) details.tags.onClosed = () => this.goOn()
     this.render()
     if (this.toEdit) details?.tags?.edit()
     this.toEdit = null
+  }
+
+  /** Leaves the file before in sight for a moment; going on to yet another file doesn't make it longer. */
+  private hold(): void {
+    this.held ??= window.setTimeout(async () => {
+      await whenReleased()
+      if (this.held !== undefined) this.render()
+    }, PATIENCE)
   }
 
   private get editing(): boolean {
@@ -147,7 +172,7 @@ export class DetailsPane {
     await whenReleased()
     if (this.item?.entry !== item.entry || !tools.length) return
     this.tools = tools
-    this.render()
+    if (this.held === undefined) this.render()
   }
 
   /** Follows the file after the library changed. */
@@ -186,14 +211,17 @@ export class DetailsPane {
 
   private drop(): void {
     if (!this.item) return
-    this.item = this.details = null
+    this.item = this.details = this.before = null
     this.later = undefined
     this.render()
     this.options.onClear()
   }
 
   private render(): void {
-    const { item, details, error } = this
+    clearTimeout(this.held)
+    this.held = undefined
+    this.menu = this.tools
+    const { item, details, before, error } = this
     if (!item) {
       this.element.replaceChildren(el('p', 'muted', 'Choose a file in Media to see its details.'))
       return
@@ -204,9 +232,11 @@ export class DetailsPane {
     const open = button('primary', [away ? `${item.root} is offline` : 'Open'], () => this.options.open(entry))
     open.disabled = away
 
-    const summary = [details?.summary, formatSize(entry.size), item.ext].filter(Boolean).join(' · ')
-    const codec: [string, string][] = !details && item.codec ? [['Codec', item.codec]] : []
-    const file: [string, string][] = [...codec, ...(details?.file ?? []), ['Modified', formatDate(entry.mtime)]]
+    const read = details ?? before
+    const summary = [details?.summary ?? (before?.summary && '…'), formatSize(entry.size), item.ext].filter(Boolean).join(' · ')
+    const codec: [string, string][] = !read && item.codec ? [['Codec', item.codec]] : []
+    const unread = before?.file?.map(([label]): [string, string] => [label, '']) ?? []
+    const file: [string, string][] = [...codec, ...(details?.file ?? unread), ['Modified', formatDate(entry.mtime)]]
 
     const places = [item, ...item.copies].map((copy, i) => {
       const kind = kindOf(copy.source)
@@ -215,12 +245,19 @@ export class DetailsPane {
       return el('li', '', icon(kind.icon), el('div', '', copy.place, note))
     })
 
+    const groups = [...(read?.tags ? [read.tags.element] : []), ...(read?.groups.map(group) ?? [])]
+    if (before) {
+      for (const element of groups) {
+        element.classList.add('unread')
+        element.inert = true
+      }
+    }
+
     const content = [
       el('div', 'details-head', el('h2', '', entry.name), el('p', 'muted', summary)),
       el('div', 'details-run', open, ...(this.tools.length ? [this.toolsButton] : [])),
       ...(error ? [el('p', 'error', error)] : []),
-      ...(details?.tags ? [details.tags.element] : []),
-      ...(details?.groups.map(group) ?? []),
+      ...groups,
       group({ title: 'File', rows: file }),
       el('section', '', el('h3', '', 'Where it is'), el('ul', 'places', ...places)),
     ]
