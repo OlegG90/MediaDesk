@@ -39,6 +39,11 @@ pub trait Tool: Sync {
     fn editor(&self, _file: &Entry) -> Option<&'static Program> {
         None
     }
+    /// Whether the file itself has room for such a change, as far as can be
+    /// told before it is chosen. Reads the file.
+    fn has_room(&self, _file: &Entry) -> bool {
+        true
+    }
     /// Whether the user chose a change to the file itself.
     fn is_edit(&self, _options: &Value) -> bool {
         false

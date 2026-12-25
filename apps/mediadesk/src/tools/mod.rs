@@ -5,6 +5,7 @@ pub(crate) mod cmds;
 mod convert;
 mod edit_tracks;
 mod ffmpeg;
+mod matroska;
 
 use crate::file_ops::{self, Operation};
 use media_core::busy::Write;

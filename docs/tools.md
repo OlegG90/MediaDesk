@@ -13,7 +13,7 @@ A tool is one operation on one file. It describes itself and does the work; the 
 | `needs()` | The programs it runs, as System > Programs finds them |
 | `extension(file, options)` | The new file's type, which it keeps when it gets the original's name |
 | `run(…)` | Writes the new file, reports progress, can be cancelled |
-| `editor(file)`, `is_edit(options)`, `edit(…)` | For a tool that can also change the file itself: the program that does it, whether the user chose so, and the change |
+| `editor(file)`, `has_room(file)`, `is_edit(options)`, `edit(…)` | For a tool that can also change the file itself: the program that does it, whether the file has room for a change, whether the user chose so, and the change |
 
 The tools are listed in `tools::ALL`. The window asks for those of some files and gets `{id, label, keys, problem?}`; they are in the menu of a file and of a folder, and under "Tools" in a file's details. A new tool needs an entry in that list and the dialog for its options, which `media/page.ts` gives in `tools` under the tool's id. `media/tool-dialog.ts` has what such dialogs share: it reads the files, and starts the tool with the choice.
 
@@ -43,8 +43,8 @@ What comes of it depends on the choice:
 
 | Choice | Result |
 |---|---|
-| Names, languages or marks only, MKV or WebM, with MKVToolNix | `mkvpropedit` changes the file itself: no new file, no space needed, seconds whatever its size |
-| The same without MKVToolNix, or in another container | A new file, made by `ffmpeg` |
+| Names, languages or marks only, MKV or WebM with room for them, with MKVToolNix | `mkvpropedit` changes the file itself: no new file, no space needed, seconds whatever its size |
+| The same without MKVToolNix, without that room, or in another container | A new file, made by `ffmpeg` |
 | A track is left out | A new file, made by `ffmpeg`, with the names and marks as chosen |
 
 Not every container keeps everything. AVI has only names of sound tracks, MOV no Forced mark and codes for only some languages, and in MP4 and MOV one track of each kind is always the default one; the dialog offers what the file can have. After the work `ffprobe` reads the file again, and a change that isn't there is said.
@@ -52,6 +52,8 @@ Not every container keeps everything. AVI has only names of sound tracks, MOV no
 MP4 keeps a track's name under `name`, which `ffmpeg` drops unless it is given it as `title`, so it is.
 
 `mkvpropedit` is optional: System > Programs lists it, but the window doesn't complain when it is missing. It is told the tracks by kind and place (`track:a2`), since `ffprobe` may skip a track that it doesn't know.
+
+**Room for the list of tracks.** `mkvpropedit` writes the whole list anew. When it doesn't fit before the picture and sound, `mkvpropedit` puts it at the end of the file, and players that read a file from its start find no tracks and can't play it. `mkvmerge` leaves free space for this, `ffmpeg` doesn't, so files from Convert to a smaller file have none. The app therefore reads the start of the file first (`tools/matroska.rs`): without 512 free bytes the dialog offers a new file, and a change that needs more than there is isn't made. A file whose list is at the end already gets a new file too, in which `ffmpeg` puts the list back at the start.
 
 `ffmpeg` copies what stays as it is (`-c copy`): the picture, the chosen tracks with their marks, chapters, tags, covers and attached fonts. Three things it wouldn't do by itself:
 
