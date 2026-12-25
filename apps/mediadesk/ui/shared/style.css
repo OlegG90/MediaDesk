@@ -189,7 +189,8 @@ input[type="radio"] {
   stroke-linejoin: round;
 }
 
-.icon-down {
+.icon-down,
+.icon-up {
   width: 12px;
   height: 12px;
   stroke-width: 2;
@@ -333,7 +334,7 @@ input[type="radio"] {
 
 .runs-files li {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) minmax(0, auto) 200px;
+  grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1fr) 190px;
   align-items: center;
   column-gap: 12px;
   padding: 7px 8px 7px 0;
@@ -349,6 +350,16 @@ input[type="radio"] {
 .runs-note,
 .runs-size {
   text-align: right;
+}
+
+@media (max-width: 800px) {
+  .runs-files li {
+    grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .runs-size {
+    grid-column: 2 / -1;
+  }
 }
 
 .runs progress {

@@ -193,7 +193,7 @@ function fileRow(file: FileRun): HTMLElement {
   const sign = icon(name)
   sign.classList.add(tone)
   const note = el('span', file.why ? 'runs-note warn' : file.state === 'running' ? 'runs-note' : 'runs-note muted', fileNote(file))
-  const title = el('span', file.state === 'waiting' ? 'runs-name muted' : 'runs-name', file.name)
+  const title = el('span', file.state === 'waiting' ? 'muted' : '', file.name)
   const row = el('li', '', sign, title, note, el('span', 'runs-size muted', fileSize(file)))
   if (file.state === 'running') {
     const bar = el('progress')
