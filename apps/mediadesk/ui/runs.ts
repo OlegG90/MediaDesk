@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { fileNote, fileSize, outcome, timeLeft, type FileRun, type Progress } from './outcome'
 import { button, el, keep, kept, whenReleased } from './shared/dom'
 import { icon, type IconName } from './shared/icons'
+import { say } from './shared/layout'
 
 /** What became of the originals. */
 interface Replaced {
@@ -42,6 +43,8 @@ export class RunStrip {
   private files: FileRun[] = []
   /** What each row of the list shows, to redraw only those that change. */
   private drawn: string[] = []
+  /** The row of the file at work when the list was last drawn. */
+  private atWork = -1
   /** What wasn't done and why: of the files, and of deleting the originals. */
   private said: { files: string[]; originals: string[] } = { files: [], originals: [] }
   private watching = false
@@ -126,8 +129,7 @@ export class RunStrip {
     const open = this.isOpen
     this.opener.hidden = this.files.length < 2
     if (this.opener.getAttribute('aria-expanded') !== String(open)) {
-      this.opener.setAttribute('aria-expanded', String(open))
-      this.opener.setAttribute('aria-label', open ? 'Hide the files' : 'Show the files')
+      say(this.opener, open, 'files')
       this.opener.replaceChildren(icon(open ? 'down' : 'up'))
     }
     const notes = [...(open ? [] : this.said.files), ...this.said.originals]
@@ -135,14 +137,16 @@ export class RunStrip {
     this.notes.replaceChildren(...notes.map((note) => el('li', '', note)))
     this.list.hidden = !open
     if (open) this.drawFiles()
-    else this.drawn = []
+    else {
+      this.drawn = []
+      this.atWork = -1
+    }
   }
 
   private drawFiles(): void {
     const looks = this.files.map((file) => JSON.stringify(file))
     // Another file has begun, or the list has just been opened.
     const at = this.files.findIndex((file) => file.state === 'running')
-    const moved = at >= 0 && !this.drawn[at]?.includes('"state":"running"')
     while (this.list.children.length > looks.length) this.list.lastElementChild?.remove()
     looks.forEach((look, i) => {
       if (this.drawn[i] === look && this.list.children[i]) return
@@ -151,7 +155,8 @@ export class RunStrip {
       else this.list.append(row)
     })
     this.drawn = looks
-    if (moved) this.list.children[at].scrollIntoView({ block: 'nearest' })
+    if (at >= 0 && at !== this.atWork) this.list.children[at].scrollIntoView({ block: 'nearest' })
+    this.atWork = at
   }
 
   /** Puts the originals into the Recycle Bin, where Windows may ask; the new files get their names. */

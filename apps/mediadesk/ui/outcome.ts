@@ -13,22 +13,22 @@ export type Progress =
   | { state: 'running'; doing: string; name: string; at: number; total: number; percent: number; left?: number | null; files: FileRun[] }
   | { state: 'over'; made: string[]; edited: string[]; saved: number; notes: string[]; stopped: boolean; replaceable: number; files: FileRun[] }
 
+/** `48 min`, `1 h 5 min`. */
+function hoursAndMinutes(minutes: number): string {
+  const [hours, rest] = [Math.floor(minutes / 60), minutes % 60]
+  return [hours && `${hours} h`, rest && `${rest} min`].filter(Boolean).join(' ')
+}
+
 /** How long the rest takes, in as much detail as such a guess is good for. */
 export function timeLeft(secs: number): string {
   const minutes = Math.round(secs / 60)
   if (secs < 60) return 'less than a minute left'
-  if (minutes < 60) return `about ${minutes} min left`
-  const tens = Math.round(minutes / 10)
-  const [hours, rest] = [Math.floor(tens / 6), (tens % 6) * 10]
-  return `about ${hours} h${rest ? ` ${rest} min` : ''} left`
+  return `about ${hoursAndMinutes(minutes < 60 ? minutes : Math.round(minutes / 10) * 10)} left`
 }
 
 /** How long a file took, e.g. `48 min` or `1 h 5 min`. */
 function timeTaken(secs: number): string {
-  const minutes = Math.round(secs / 60)
-  if (secs < 60) return 'less than a minute'
-  const [hours, rest] = [Math.floor(minutes / 60), minutes % 60]
-  return [hours && `${hours} h`, rest && `${rest} min`].filter(Boolean).join(' ')
+  return secs < 60 ? 'less than a minute' : hoursAndMinutes(Math.round(secs / 60))
 }
 
 /** What there is to say of a file while the tools run and after. */

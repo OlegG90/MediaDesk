@@ -87,16 +87,14 @@ struct Now {
 /// The runs since the last time there were none, and what came of them.
 #[derive(Default)]
 struct State {
-    waiting: VecDeque<Task>,
+    /// Each with its place among the files.
+    waiting: VecDeque<(usize, Task)>,
     now: Option<Now>,
     /// Someone works through the list.
     busy: bool,
     /// Every file of the runs, in the order they are worked on.
     files: Vec<Listed>,
     made: Vec<Made>,
-    /// The names of the files that were changed themselves.
-    edited: Vec<String>,
-    notes: Vec<String>,
     stopped: bool,
 }
 
@@ -149,8 +147,9 @@ impl Runs {
         // They are to be made, whatever was stopped before them.
         state.stopped = false;
         let listed = |task: &Task| Listed { name: task.file.name.clone(), size: task.file.size, fate: Fate::Waiting, took: None, why: None };
+        let first = state.files.len();
         state.files.extend(tasks.iter().map(listed));
-        state.waiting.extend(tasks);
+        state.waiting.extend((first..).zip(tasks));
         !std::mem::replace(&mut state.busy, true)
     }
 
@@ -166,13 +165,11 @@ impl Runs {
     /// Takes the next file that waits; without one, the one who works is free to go.
     fn next(&self) -> Option<(Task, Arc<Job>)> {
         let mut state = self.0.lock().unwrap();
-        let Some(task) = state.waiting.pop_front() else {
+        let Some((at, task)) = state.waiting.pop_front() else {
             state.busy = false;
             return None;
         };
         let job = Arc::new(Job::default());
-        // Those that were stopped wait no more, so the first that does is this one.
-        let at = state.files.iter().position(|file| matches!(file.fate, Fate::Waiting)).expect("a file that waits is listed");
         state.files[at].fate = Fate::Running { percent: 0, left: None };
         state.now = Some(Now { doing: task.tool.doing(), at, started: Instant::now(), job: job.clone() });
         Some((task, job))
@@ -183,19 +180,15 @@ impl Runs {
         let mut state = self.0.lock().unwrap();
         let Some(now) = state.now.take() else { return };
         let (fate, why) = match made {
-            Ok(tools::Made { edited: true, doubt, .. }) => {
-                state.edited.push(original.name.clone());
-                (Fate::Edited, doubt)
-            }
+            Ok(tools::Made { edited: true, doubt, .. }) => (Fate::Edited, doubt),
             Ok(tools::Made { path, doubt, .. }) => {
                 let size = path.metadata().map_or(0, |meta| meta.len());
-                state.made.push(Made { original: original.clone(), path, size, doubtful: doubt.is_some() });
+                state.made.push(Made { original, path, size, doubtful: doubt.is_some() });
                 (Fate::Made { new_size: size }, doubt)
             }
             Err(_) if cancelled => (Fate::Stopped, None),
             Err(why) => (Fate::Failed, Some(why)),
         };
-        state.notes.extend(why.iter().map(|why| format!("{}: {why}", original.name)));
         let file = &mut state.files[now.at];
         (file.fate, file.why, file.took) = (fate, why, Some(now.started.elapsed().as_secs()));
     }
@@ -206,9 +199,8 @@ impl Runs {
         if !state.busy {
             return;
         }
-        state.waiting.clear();
-        for file in state.files.iter_mut().filter(|file| matches!(file.fate, Fate::Waiting)) {
-            file.fate = Fate::Stopped;
+        for (at, _) in std::mem::take(&mut state.waiting) {
+            state.files[at].fate = Fate::Stopped;
         }
         state.stopped = true;
         if let Some(now) = &state.now {
@@ -229,7 +221,7 @@ impl Runs {
             let (mut doing, mut name, mut rest) = ("", String::new(), None);
             if let Some(now) = &state.now {
                 let (took, percent, size) = (now.started.elapsed(), now.job.percent(), files[now.at].size);
-                let waiting = state.waiting.iter().map(|task| task.file.size).sum();
+                let waiting = state.waiting.iter().map(|(_, task)| task.file.size).sum();
                 (doing, name, rest) = (now.doing, files[now.at].name.clone(), left(took, percent, size, waiting));
                 files[now.at].fate = Fate::Running { percent, left: left(took, percent, size, 0) };
             }
@@ -249,9 +241,9 @@ impl Runs {
         let name = |made: &Made| made.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         Progress::Over(Report {
             made: state.made.iter().map(name).collect(),
-            edited: state.edited.clone(),
+            edited: state.files.iter().filter(|file| matches!(file.fate, Fate::Edited)).map(|file| file.name.clone()).collect(),
             saved: state.made.iter().map(|made| made.original.size.saturating_sub(made.size)).sum(),
-            notes: state.notes.clone(),
+            notes: state.files.iter().filter_map(|file| Some(format!("{}: {}", file.name, file.why.as_ref()?))).collect(),
             stopped: state.stopped,
             replaceable: replaceable(&state.made).len(),
             files: state.files.clone(),
