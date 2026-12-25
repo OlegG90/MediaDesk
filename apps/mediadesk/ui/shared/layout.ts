@@ -163,7 +163,7 @@ function toggleButton(name: IconName, click: () => void): HTMLButtonElement {
 }
 
 /** Says what the button does to the panel now. */
-function say(toggle: HTMLButtonElement, open: boolean, panel: string): void {
+export function say(toggle: HTMLButtonElement, open: boolean, panel: string): void {
   toggle.title = `${open ? 'Hide' : 'Show'} the ${panel}`
   toggle.setAttribute('aria-label', toggle.title)
   toggle.setAttribute('aria-expanded', String(open))

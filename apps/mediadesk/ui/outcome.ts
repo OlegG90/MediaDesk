@@ -1,19 +1,49 @@
 import { formatSize } from './shared/format'
 
+/** A file of the runs, and what came of it or is yet to. */
+export type FileRun = { name: string; size: number; took?: number | null; why?: string | null } & (
+  | { state: 'waiting' | 'edited' | 'failed' | 'stopped' }
+  | { state: 'running'; percent: number; left?: number | null }
+  | { state: 'made'; new_size: number }
+)
+
 /** How far the tools are, or what came of them. */
 export type Progress =
   | { state: 'idle' }
-  | { state: 'running'; doing: string; name: string; at: number; total: number; percent: number; left?: number }
-  | { state: 'over'; made: string[]; edited: string[]; saved: number; notes: string[]; stopped: boolean; replaceable: number }
+  | { state: 'running'; doing: string; name: string; at: number; total: number; percent: number; left?: number | null; files: FileRun[] }
+  | { state: 'over'; made: string[]; edited: string[]; saved: number; notes: string[]; stopped: boolean; replaceable: number; files: FileRun[] }
+
+/** `48 min`, `1 h 5 min`. */
+function hoursAndMinutes(minutes: number): string {
+  const [hours, rest] = [Math.floor(minutes / 60), minutes % 60]
+  return [hours && `${hours} h`, rest && `${rest} min`].filter(Boolean).join(' ')
+}
 
 /** How long the rest takes, in as much detail as such a guess is good for. */
 export function timeLeft(secs: number): string {
   const minutes = Math.round(secs / 60)
   if (secs < 60) return 'less than a minute left'
-  if (minutes < 60) return `about ${minutes} min left`
-  const tens = Math.round(minutes / 10)
-  const [hours, rest] = [Math.floor(tens / 6), (tens % 6) * 10]
-  return `about ${hours} h${rest ? ` ${rest} min` : ''} left`
+  return `about ${hoursAndMinutes(minutes < 60 ? minutes : Math.round(minutes / 10) * 10)} left`
+}
+
+/** How long a file took, e.g. `48 min` or `1 h 5 min`. */
+function timeTaken(secs: number): string {
+  return secs < 60 ? 'less than a minute' : hoursAndMinutes(Math.round(secs / 60))
+}
+
+/** What there is to say of a file while the tools run and after. */
+export function fileNote(file: FileRun): string {
+  if (file.why) return file.why
+  if (file.state === 'running') return [`${file.percent}%`, file.left != null && timeLeft(file.left)].filter(Boolean).join(' · ')
+  if (file.state === 'made') return file.took == null ? 'ready' : `took ${timeTaken(file.took)}`
+  return { waiting: 'waiting', edited: 'changed', failed: 'not done', stopped: 'stopped' }[file.state]
+}
+
+/** The size of a file, and of the new one if there is one. */
+export function fileSize(file: FileRun): string {
+  if (file.state !== 'made') return formatSize(file.size)
+  const less = file.size ? Math.round((1 - file.new_size / file.size) * 100) : 0
+  return `${formatSize(file.size)} → ${formatSize(file.new_size)}${less > 0 ? `, −${less}%` : ''}`
 }
 
 /** `1 new file`, `2 new files`. */

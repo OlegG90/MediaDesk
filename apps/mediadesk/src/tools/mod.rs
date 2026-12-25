@@ -38,11 +38,49 @@ struct Made {
     doubtful: bool,
 }
 
+/// What came of a file, or is yet to.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "lowercase", tag = "state")]
+pub(crate) enum Fate {
+    Waiting,
+    Running {
+        percent: u8,
+        /// About how many seconds it still takes, once that can be told.
+        left: Option<u64>,
+    },
+    /// There is a new file, of this size.
+    Made { new_size: u64 },
+    /// The file itself was changed.
+    Edited,
+    Failed,
+    /// The user stopped the run before it was done.
+    Stopped,
+}
+
+/// A file of the runs, as the window lists it.
+#[derive(Clone, Serialize)]
+pub(crate) struct Listed {
+    name: String,
+    size: u64,
+    #[serde(flatten)]
+    fate: Fate,
+    /// How many seconds it took.
+    took: Option<u64>,
+    /// Why it failed, or what is wrong with what was made.
+    why: Option<String>,
+}
+
+impl Listed {
+    fn is_over(&self) -> bool {
+        !matches!(self.fate, Fate::Waiting | Fate::Running { .. })
+    }
+}
+
 /// The file being worked on.
 struct Now {
     doing: &'static str,
-    name: String,
-    size: u64,
+    /// Its place among the files.
+    at: usize,
     started: Instant,
     job: Arc<Job>,
 }
@@ -50,17 +88,14 @@ struct Now {
 /// The runs since the last time there were none, and what came of them.
 #[derive(Default)]
 struct State {
-    waiting: VecDeque<Task>,
+    /// Each with its place among the files.
+    waiting: VecDeque<(usize, Task)>,
     now: Option<Now>,
     /// Someone works through the list.
     busy: bool,
-    total: usize,
-    /// How many are over, well or not.
-    over: usize,
+    /// Every file of the runs, in the order they are worked on.
+    files: Vec<Listed>,
     made: Vec<Made>,
-    /// The names of the files that were changed themselves.
-    edited: Vec<String>,
-    notes: Vec<String>,
     stopped: bool,
 }
 
@@ -78,9 +113,11 @@ pub(crate) enum Progress {
         /// Which file it is, from one, and of how many.
         at: usize,
         total: usize,
+        /// How much of all the files is done, by their size.
         percent: u8,
         /// About how many seconds all of it still takes, once that can be told.
         left: Option<u64>,
+        files: Vec<Listed>,
     },
     Over(Report),
 }
@@ -98,6 +135,7 @@ pub(crate) struct Report {
     stopped: bool,
     /// How many originals can be replaced by their new files.
     replaceable: usize,
+    files: Vec<Listed>,
 }
 
 impl Runs {
@@ -109,8 +147,10 @@ impl Runs {
         }
         // They are to be made, whatever was stopped before them.
         state.stopped = false;
-        state.total += tasks.len();
-        state.waiting.extend(tasks);
+        let listed = |task: &Task| Listed { name: task.file.name.clone(), size: task.file.size, fate: Fate::Waiting, took: None, why: None };
+        let first = state.files.len();
+        state.files.extend(tasks.iter().map(listed));
+        state.waiting.extend((first..).zip(tasks));
         !std::mem::replace(&mut state.busy, true)
     }
 
@@ -126,34 +166,32 @@ impl Runs {
     /// Takes the next file that waits; without one, the one who works is free to go.
     fn next(&self) -> Option<(Task, Arc<Job>)> {
         let mut state = self.0.lock().unwrap();
-        let Some(task) = state.waiting.pop_front() else {
+        let Some((at, task)) = state.waiting.pop_front() else {
             state.busy = false;
             return None;
         };
         let job = Arc::new(Job::default());
-        state.now = Some(Now { doing: task.tool.doing(), name: task.file.name.clone(), size: task.file.size, started: Instant::now(), job: job.clone() });
+        state.files[at].fate = Fate::Running { percent: 0, left: None };
+        state.now = Some(Now { doing: task.tool.doing(), at, started: Instant::now(), job: job.clone() });
         Some((task, job))
     }
 
     /// Notes what came of the file.
     fn end(&self, original: Entry, made: Result<tools::Made, String>, cancelled: bool) {
         let mut state = self.0.lock().unwrap();
-        state.now = None;
-        state.over += 1;
-        match made {
-            Ok(tools::Made { path, edited, doubt }) => {
-                let doubtful = doubt.is_some();
-                state.notes.extend(doubt.map(|why| format!("{}: {why}", original.name)));
-                if edited {
-                    state.edited.push(original.name);
-                    return;
-                }
+        let Some(now) = state.now.take() else { return };
+        let (fate, why) = match made {
+            Ok(tools::Made { edited: true, doubt, .. }) => (Fate::Edited, doubt),
+            Ok(tools::Made { path, doubt, .. }) => {
                 let size = path.metadata().map_or(0, |meta| meta.len());
-                state.made.push(Made { original, path, size, doubtful });
+                state.made.push(Made { original, path, size, doubtful: doubt.is_some() });
+                (Fate::Made { new_size: size }, doubt)
             }
-            Err(_) if cancelled => {}
-            Err(why) => state.notes.push(format!("{}: {why}", original.name)),
-        }
+            Err(_) if cancelled => (Fate::Stopped, None),
+            Err(why) => (Fate::Failed, Some(why)),
+        };
+        let file = &mut state.files[now.at];
+        (file.fate, file.why, file.took) = (fate, why, Some(now.started.elapsed().as_secs()));
     }
 
     /// Ends the run and forgets the files that wait; the new ones stay.
@@ -162,7 +200,9 @@ impl Runs {
         if !state.busy {
             return;
         }
-        state.waiting.clear();
+        for (at, _) in std::mem::take(&mut state.waiting) {
+            state.files[at].fate = Fate::Stopped;
+        }
         state.stopped = true;
         if let Some(now) = &state.now {
             now.job.cancel();
@@ -178,30 +218,36 @@ impl Runs {
     fn progress(&self) -> Progress {
         let state = self.0.lock().unwrap();
         if state.busy {
-            let now = state.now.as_ref();
+            let mut files = state.files.clone();
+            let (mut doing, mut name, mut rest) = ("", String::new(), None);
+            if let Some(now) = &state.now {
+                let (took, percent, size) = (now.started.elapsed(), now.job.percent(), files[now.at].size);
+                let waiting = state.waiting.iter().map(|(_, task)| task.file.size).sum();
+                (doing, name, rest) = (now.doing, files[now.at].name.clone(), left(took, percent, size, waiting));
+                files[now.at].fate = Fate::Running { percent, left: left(took, percent, size, 0) };
+            }
             return Progress::Running {
-                doing: now.map_or("", |now| now.doing),
-                name: now.map(|now| now.name.clone()).unwrap_or_default(),
-                at: (state.over + 1).min(state.total),
-                total: state.total,
-                percent: now.map_or(0, |now| now.job.percent()),
-                left: now.and_then(|now| {
-                    let waiting = state.waiting.iter().map(|task| task.file.size).sum();
-                    left(now.started.elapsed(), now.job.percent(), now.size, waiting)
-                }),
+                doing,
+                name,
+                at: (files.iter().filter(|file| file.is_over()).count() + 1).min(files.len()),
+                total: files.len(),
+                percent: done(&files),
+                left: rest,
+                files,
             };
         }
-        if state.total == 0 {
+        if state.files.is_empty() {
             return Progress::Idle;
         }
         let name = |made: &Made| made.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         Progress::Over(Report {
             made: state.made.iter().map(name).collect(),
-            edited: state.edited.clone(),
+            edited: state.files.iter().filter(|file| matches!(file.fate, Fate::Edited)).map(|file| file.name.clone()).collect(),
             saved: state.made.iter().map(|made| made.original.size.saturating_sub(made.size)).sum(),
-            notes: state.notes.clone(),
+            notes: state.files.iter().filter_map(|file| Some(format!("{}: {}", file.name, file.why.as_ref()?))).collect(),
             stopped: state.stopped,
             replaceable: replaceable(&state.made).len(),
+            files: state.files.clone(),
         })
     }
 
@@ -223,6 +269,17 @@ impl Runs {
     fn replaced(&self, gone: &[PathBuf]) {
         self.0.lock().unwrap().made.retain(|made| !gone.contains(&made.original.path));
     }
+}
+
+/// How much of the files is done, in percent of their size.
+fn done(files: &[Listed]) -> u8 {
+    let all: u64 = files.iter().map(|file| file.size).sum();
+    let part = |file: &Listed| match file.fate {
+        Fate::Waiting => 0.0,
+        Fate::Running { percent, .. } => file.size as f64 * f64::from(percent) / 100.0,
+        _ => file.size as f64,
+    };
+    (files.iter().map(part).sum::<f64>() * 100.0 / all.max(1) as f64) as u8
 }
 
 /// How many seconds are left by the time that a part of this file took. Those
@@ -392,6 +449,35 @@ mod tests {
         assert_eq!(runs.made().unwrap().len(), 1);
         runs.forget();
         assert!(matches!(runs.progress(), Progress::Idle));
+    }
+
+    #[test]
+    fn lists_what_becomes_of_each_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let states = |files: &[Listed]| -> Vec<String> {
+            files.iter().map(|file| serde_json::to_value(file).unwrap()["state"].as_str().unwrap().into()).collect()
+        };
+        let runs = Runs::default();
+        runs.add(["bad.mkv", "a.mkv", "b.mkv", "c.mkv"].map(|name| task(dir.path(), name)).into());
+        let (bad, _) = runs.next().unwrap();
+        runs.end(bad.file, Err("no".into()), false);
+        let (_, job) = runs.next().unwrap();
+        job.progress(50);
+        let Progress::Running { at, total, percent, files, .. } = runs.progress() else { panic!() };
+        assert_eq!((at, total, percent), (2, 4, 37));
+        assert_eq!(states(&files), ["failed", "running", "waiting", "waiting"]);
+        assert_eq!(files[0].why.as_deref(), Some("no"));
+
+        // One added after a stop is worked on, those that were stopped aren't.
+        runs.stop();
+        runs.add(vec![task(dir.path(), "d.mkv")]);
+        runs.end(task(dir.path(), "a.mkv").file, Err("cancelled".into()), true);
+        let Progress::Running { at, percent, .. } = runs.progress() else { panic!() };
+        assert_eq!((at, percent), (5, 80));
+        runs.work(&|_| None, || {});
+        let Progress::Over(report) = runs.progress() else { panic!() };
+        assert_eq!(states(&report.files), ["failed", "stopped", "stopped", "stopped", "made"]);
+        assert!(matches!(report.files[4].fate, Fate::Made { new_size: 1 }) && report.files[4].took.is_some());
     }
 
     #[test]
