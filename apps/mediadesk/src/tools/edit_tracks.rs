@@ -4,6 +4,7 @@
 //! mkvpropedit can change a Matroska file itself.
 
 use super::ffmpeg::{compare, extension, ffmpeg_run, format_of, is_whole, kept, mapping, trouble, Change, Covers, Temporary, Toward, TELLING};
+use super::matroska::Head;
 use crate::child::command;
 use crate::media::video::{self, FfStream};
 use media_core::library::Entry;
@@ -18,6 +19,10 @@ use std::path::Path;
 use std::process::Stdio;
 
 pub(crate) struct EditTracks;
+
+/// The bytes that must be free for the list of tracks before the window offers a
+/// change to the file itself: enough for some names.
+const ROOM: u64 = 512;
 
 /// What the window chose. With `inFile` the user was told that the file itself
 /// is changed; `is_edit` reads that.
@@ -89,6 +94,10 @@ impl Tool for EditTracks {
         ["matroska", "webm"].contains(&format_of(&file.name)?).then_some(&MKVPROPEDIT)
     }
 
+    fn has_room(&self, file: &Entry) -> bool {
+        Head::read(&file.path).is_ok_and(|head| head.has_room(ROOM))
+    }
+
     fn is_edit(&self, options: &Value) -> bool {
         options["inFile"] == true
     }
@@ -106,9 +115,16 @@ impl Tool for EditTracks {
         if editable(streams).any(|stream| stream.is("descriptions") || stream.is("metadata")) {
             return Err("left alone, MKVToolNix counts its tracks in another way".into());
         }
+        let head = Head::read(&run.file.path).map_err(|e| format!("its list of tracks can't be read: {e}"))?;
+        if !head.has_room(growth(&changes)) {
+            return Err("left alone, it has no room for these names: choose shorter ones, or leave out a track to get a new file".into());
+        }
         mkvpropedit_run(mkvpropedit, &run.file.path, &edits(streams, &changes))?;
 
         let Ok(after) = video::read(ffprobe, &run.file.path) else { return Ok(Some("it was changed, but can't be read now".into())) };
+        if !Head::read(&run.file.path).is_ok_and(|head| head.has_tracks()) {
+            return Ok(Some("it was changed, but some players may not play it now: Edit tracks can make a new file of it".into()));
+        }
         let place = |index: u32| editable(streams).position(|stream| stream.index == index);
         Ok(unmade(&changes, after.streams(), place).map(|what| format!("{what} didn't come out as chosen")))
     }
@@ -137,6 +153,19 @@ fn unmade(changes: &[Change], after: &[FfStream], place: impl Fn(u32) -> Option<
         }
         (differs(change.default, "default") || differs(change.forced, "forced")).then_some("the marks of a track")
     })
+}
+
+/// The most bytes by which the changes make the list of tracks longer.
+fn growth(changes: &[Change]) -> u64 {
+    // What mkvpropedit writes anew in its own way, and what a track's elements take without their text.
+    const ANEW: u64 = 64;
+    const EACH: u64 = 32;
+    let text = |change: &Change| {
+        let length = |text: &Option<String>| text.as_ref().map_or(0, |text| text.trim().len() as u64);
+        // A language is written in the old way and in the new one.
+        length(&change.name) + 2 * length(&change.language)
+    };
+    ANEW + changes.iter().map(|change| EACH + text(change)).sum::<u64>()
 }
 
 /// The changes as mkvpropedit is told them. It counts the tracks of each kind from one.
@@ -261,6 +290,12 @@ mod tests {
             "-disposition:1 default -metadata:s:1 title=Original -disposition:2 default -metadata:s:2 title=Дубляж \
              -metadata:s:2 language=ukr -disposition:3 forced -metadata:s:3 title= "
         ));
+    }
+
+    #[test]
+    fn counts_the_bytes_of_the_names() {
+        // Cyrillic letters take two bytes each.
+        assert_eq!(growth(&changes()), 64 + 2 * 32 + 12 + 6);
     }
 
     #[test]
