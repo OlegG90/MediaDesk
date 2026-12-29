@@ -22,7 +22,8 @@ maintainer's computer: say in the pull request that the running app wasn't check
    To check Edit tracks with MKVToolNix that isn't on `PATH`, add `--program mkvpropedit=<path to mkvpropedit.exe>`.
 
 2. **Check** the window with computer use; grant it by the path of the exe in the data folder, since the
-   maintainer's copy is called Media Desk too. Look at what the change does first, then at what is near it.
+   maintainer's copy is called Media Desk too. The list and the details can be used in the background; the menus
+   (Tools, a right click) need control of the whole screen, so tell the maintainer before asking for it. Look at what the change does first, then at what is near it.
    Then check the files themselves, for example with `ffprobe`: a file that a tool made has to play.
 
 3. **Stop** it by the process number the script printed: `node -e "process.kill(<number>)"`. Closing the window
