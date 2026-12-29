@@ -3,7 +3,7 @@
 //   node start.mjs <data folder> [--program mkvpropedit=<exe>]
 import { execFileSync, execSync, spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
@@ -29,7 +29,7 @@ const programs = Object.fromEntries(values.program.map((given) => {
 
 const dir = resolve(folder)
 // The app keeps the settings of an exe in `target` elsewhere, and would not see the ones made here.
-if (!relative(join(root, 'target'), dir).startsWith('..')) fail(`${dir} is a build folder: use one in the scratchpad`)
+if (`${dir}${sep}`.toLowerCase().startsWith(join(root, 'target', sep).toLowerCase())) fail(`${dir} is a build folder: use one in the scratchpad`)
 const file = join(dir, 'mediadesk.json')
 // Marks a folder this script made, so it never takes one with real data.
 const mark = join(dir, 'test-copy')
