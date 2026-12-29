@@ -2,8 +2,8 @@
 // the maintainer's settings, folders and running app. See SKILL.md beside this file.
 //   node start.mjs <data folder> [--program mkvpropedit=<exe>]
 import { execFileSync, execSync, spawn } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
@@ -22,12 +22,14 @@ const [folder] = positionals
 if (!folder) fail('Usage: node start.mjs <data folder> [--program mkvpropedit=<exe>]')
 const programs = Object.fromEntries(values.program.map((given) => {
   const at = given.indexOf('=')
-  const path = given.slice(at + 1)
+  const path = resolve(given.slice(at + 1))
   if (at < 1 || !existsSync(path)) fail(`No program at ${given}: write it as mkvpropedit=<exe>`)
   return [given.slice(0, at), path]
 }))
 
 const dir = resolve(folder)
+// The app keeps the settings of an exe in `target` elsewhere, and would not see the ones made here.
+if (!relative(join(root, 'target'), dir).startsWith('..')) fail(`${dir} is a build folder: use one in the scratchpad`)
 const file = join(dir, 'mediadesk.json')
 // Marks a folder this script made, so it never takes one with real data.
 const mark = join(dir, 'test-copy')
@@ -54,7 +56,13 @@ try {
 }
 
 const media = join(dir, 'media')
-if (!existsSync(media)) makeMedia()
+if (!existsSync(media)) {
+  // Renamed when all of it is there, so that a stopped start leaves no half of it.
+  const making = join(dir, 'media-unfinished')
+  rmSync(making, { recursive: true, force: true })
+  makeMedia(making)
+  renameSync(making, media)
+}
 
 const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { sources: [{ id: 's-1', path: media }] }
 if (state.catalogs?.length) fail(`${file} has catalogs in it: use another folder`)
@@ -71,14 +79,14 @@ setTimeout(() => {
 }, 3000)
 
 /** Makes the videos, sound files and subtitles, all of them test pictures and tones. */
-function makeMedia() {
+function makeMedia(to) {
   const ffmpeg = (path, ...args) => {
-    const out = join(media, path)
+    const out = join(to, path)
     mkdirSync(dirname(out), { recursive: true })
     try {
       execFileSync('ffmpeg', ['-v', 'error', '-y', ...args, out], { stdio: ['ignore', 'inherit', 'inherit'] })
     } catch (error) {
-      fail(`ffmpeg can't make ${path}: ${error.message}\nDelete ${media} before the next start.`)
+      fail(`ffmpeg can't make ${path}: ${error.message}`)
     }
   }
   const picture = (size, seconds) => ['-f', 'lavfi', '-i', `testsrc2=s=${size}:r=25:d=${seconds}`]
@@ -86,7 +94,7 @@ function makeMedia() {
   const x264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p']
   const tags = (all) => Object.entries(all).flatMap(([name, value]) => ['-metadata', `${name}=${value}`])
 
-  const srt = join(media, 'Films', 'Made.Up.Film.2021.uk.srt')
+  const srt = join(to, 'Films', 'Made.Up.Film.2021.uk.srt')
   mkdirSync(dirname(srt), { recursive: true })
   writeFileSync(srt, '1\n00:00:01,000 --> 00:00:08,000\nA made-up line\n')
 
