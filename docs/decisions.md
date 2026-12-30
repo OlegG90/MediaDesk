@@ -58,5 +58,6 @@ The other decisions about the agent, with the trials behind them, are in [agent.
 | 2026-12-20 | **Tracks are taken out with `ffmpeg`**, not `mkvmerge`, into a new file beside the original | It handles MP4 too, and converting needs it anyway |
 | 2026-12-20 | **Names, languages and marks alone are changed in the MKV itself**, with `mkvpropedit`, which is optional | Seconds instead of a copy of the whole file |
 | 2026-12-25 | **Only where the MKV has room for them.** Without it a new file is made, also with `mkvpropedit` there | `mkvpropedit` puts a list of tracks that got too long at the end of the file, and some players can't play it then |
+| 2026-12-30 | **EPUB and FB2 checks start as Python scripts under custom actions**, not as a built-in module | Custom actions already run an arbitrary program on a file and show no result of the app's own, so a script with its own dialog covers the check with nothing built in; the module of ticket M-02/008 comes later, if actions stop being enough |
 
 Why tools are built in and not loaded as plugins is in [tools.md](tools.md).

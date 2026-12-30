@@ -101,7 +101,9 @@ By template, of a file or of all the videos and sound files in a folder, from th
 
 ## Custom actions
 
-Kept in System > Actions: `{id, name, command, args}`, where `args` is one string with placeholders — `%f` the full path, `%d` its folder, `%p` the folder's name, `%n` the name without the extension, `%e` the extension, `%b` the file name — split into arguments at double quotes. An action runs over one file, from the file's menu, as a separate process that the app doesn't wait for. Covers "call FileBot", "open in player X", arbitrary scripts.
+Kept in System > Actions: `{id, name, command, args}`, where `args` is one string with placeholders — `%f` the full path, `%d` its folder, `%p` the folder's name, `%n` the name without the extension, `%e` the extension, `%b` the file name — split into arguments at double quotes. An action runs over one file, from the file's menu, as a separate process that the app doesn't wait for, so an action shows its own result. Covers "call FileBot", "open in player X", arbitrary scripts.
+
+The repo's `scripts/check_epub.py` and `scripts/check_fb2.py` are such actions — checks this way first, before any built-in book work: added in System > Actions with the command `pythonw` and the args `<the checkout's scripts folder>\check_epub.py --gui "%f"` (likewise for FB2). They use only Python's standard library, report structure and well-formed XML (for an EPUB, `mimetype` first and stored, `container.xml`, the OPF manifest and spine, and each entry's CRC; for an FB2, the FictionBook root and its `title-info`, a body with a section, and links to pictures), and never change the file. Books stay out of scope as a kind: the built-in check of ticket M-02/008, if it comes, is a module of its own.
 
 *(planned)* Several files at once, a confirmation before running, and the agent as one such backend.
 
