@@ -34,7 +34,7 @@ A **finding** has a text, the place in the file it is about, its weight, and wha
 
 - At the top is how many books are fine, how many have errors and how many only warnings. Those that are protected or couldn't be read are counted apart.
 - Under it are the books with findings, the worst first. Each unfolds into its findings, and each finding has its button or says that nothing can be done. Books without findings are only counted.
-- **Edit tags** unfolds the title, authors and language under the finding, so the list stays in sight. After saving, the book is checked again. The dialog doesn't close over what was typed and not saved.
+- **Edit tags** unfolds the title, authors and language under the finding, so the list stays in sight. After saving, the book is checked again. The dialog doesn't close over what was typed and not saved, and when another page hides it, it comes back with that before it checks anything else.
 - **Repair** at the bottom does it for all the ticked books at once; the number on the button says how many. The strip at the bottom of the window shows the progress, as for tools.
 - A new file is checked again before it gets its name. If a finding that was to be repaired is still there, or there is a new one, the new file isn't kept. When errors are left that can't be repaired, the strip says so, and that original isn't among those it offers to delete.
 - A file that changed since it was checked isn't repaired; the strip says that it was left alone.

@@ -18,6 +18,8 @@ interface Row {
   ticked: boolean
   open: boolean
   form: TagForm | null
+  /** It is checked again after its tags were written. */
+  again: boolean
 }
 
 interface CheckOptions {
@@ -70,6 +72,11 @@ export class CheckBooksDialog {
   /** Opens it and checks the books; `what` says which they are. */
   show(what: string, entries: Entry[], isFolder: boolean): void {
     if (this.starting) return
+    // Tags that were typed for another book bring it back as it was.
+    if (this.remindOfTyped()) {
+      this.element.hidden = false
+      return this.close.focus()
+    }
     this.what.textContent = isFolder ? `${books(entries.length)} in ${what}` : what
     this.rows = []
     this.results.clear()
@@ -96,8 +103,8 @@ export class CheckBooksDialog {
 
   hide(): void {
     if (this.starting) return
+    if (this.checking) this.stop()
     this.turn++
-    this.checking = false
     this.element.hidden = true
   }
 
@@ -128,7 +135,7 @@ export class CheckBooksDialog {
   private take(result: Result): void {
     this.results.set(result.entry.key, result)
     if (isFine(result)) return
-    const row: Row = { result, element: el('li'), ticked: isRepairable(result), open: false, form: null }
+    const row: Row = { result, element: el('li'), ticked: isRepairable(result), open: false, form: null, again: false }
     const next = this.rows.findIndex((other) => compare(result, other.result) < 0)
     if (next < 0) this.list.append(row.element)
     else this.rows[next].element.before(row.element)
@@ -140,7 +147,10 @@ export class CheckBooksDialog {
   private async again(row: Row): Promise<void> {
     const { entry } = row.result
     const turn = this.turn
+    row.again = true
+    this.draw(row)
     const result = await read(entry)
+    row.again = false
     // Another check has been opened since.
     if (this.rows.indexOf(row) < 0) return
     this.results.set(entry.key, result)
@@ -209,7 +219,9 @@ export class CheckBooksDialog {
     if (remedy === 'repair') return el('span', 'good', 'Can be repaired')
     if (remedy === 'none') return el('span', 'muted', 'Can’t be repaired')
     if (!isOn(EDIT_BOOK_TAGS)) return el('span', 'muted', 'Edit book tags is off')
-    return button('quiet', ['Edit tags'], () => void this.editTags(row, element))
+    const edit = button('quiet', ['Edit tags'], () => void this.editTags(row, element))
+    edit.disabled = row.again
+    return edit
   }
 
   /** Unfolds the fields under the finding that asks for them. */

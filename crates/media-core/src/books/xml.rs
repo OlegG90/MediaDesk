@@ -209,17 +209,21 @@ impl Element {
 
     /// The change that writes an attribute into its tag, over the old one.
     pub fn with_attribute(&self, source: &str, name: &str, value: &str) -> Change {
-        let new = format!(" {name}=\"{}\"", escape(value));
-        let start = self.outer.start;
-        let old = escape(self.attribute(name).unwrap_or_default());
-        for quote in ['"', '\''] {
-            let old = format!(" {name}={quote}{old}{quote}");
-            if let Some(at) = source[start..self.inner.start].find(&old) {
-                return (start + at..start + at + old.len(), new);
+        let new = format!("{name}=\"{}\"", escape(value));
+        let mut at = self.outer.start + 1 + self.name.len();
+        let first = at;
+        // `name = "value"`, with any space around its parts.
+        while let Some((before, rest)) = source[at..self.inner.start].split_once('=') {
+            let (inside, quoted) = (rest.trim_start(), before.trim());
+            let Some(quote) = inside.chars().next().filter(|c| ['"', '\''].contains(c)) else { break };
+            let Some(length) = inside[1..].find(quote) else { break };
+            let end = at + before.len() + 1 + (rest.len() - inside.len()) + length + 2;
+            if quoted == name {
+                return (at + before.len() - before.trim_start().len()..end, new);
             }
+            at = end;
         }
-        let at = start + 1 + self.name.len();
-        (at..at, new)
+        (first..first, format!(" {new}"))
     }
 
     /// The change that takes it out, with the space before it.
@@ -353,6 +357,19 @@ mod tests {
         ];
         assert_eq!(changed(source, changes), "<a>\n  <b x='1'>new</b><n/>\n  <c><e>1 &lt; 2</e></c>\n</a>");
         assert_eq!(b.attribute("x"), Some("1"));
+    }
+
+    #[test]
+    fn writes_an_attribute_over_the_old_one() {
+        for (source, wanted) in [
+            ("<a x='1' id=\"old\" y='2'/>", "<a x='1' id=\"n\" y='2'/>"),
+            ("<a x='id=\"z\"'\n\tid = ''>t</a>", "<a x='id=\"z\"'\n\tid=\"n\">t</a>"),
+            ("<a xid='1'/>", "<a id=\"n\" xid='1'/>"),
+            ("<a>t</a>", "<a id=\"n\">t</a>"),
+        ] {
+            let root = parse(source, false).unwrap();
+            assert_eq!(changed(source, vec![root.with_attribute(source, "id", "n")]), wanted);
+        }
     }
 
     #[test]
