@@ -47,7 +47,11 @@ impl Tool for EditTracks {
     }
 
     fn what(&self) -> &'static str {
-        "Videos: leaves out sound tracks and subtitles, or changes their names, languages and marks"
+        "Leave out sound tracks and subtitles, or change their names, languages and marks"
+    }
+
+    fn takes(&self) -> &'static [&'static str] {
+        &["Video"]
     }
 
     fn accepts(&self, file: &Entry) -> bool {

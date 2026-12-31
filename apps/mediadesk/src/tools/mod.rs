@@ -452,6 +452,9 @@ mod tests {
         fn what(&self) -> &'static str {
             ""
         }
+        fn takes(&self) -> &'static [&'static str] {
+            &[]
+        }
         fn accepts(&self, _: &Entry) -> bool {
             true
         }

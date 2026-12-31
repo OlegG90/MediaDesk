@@ -24,8 +24,9 @@ static REPAIR: Repair<CheckBooks> = Repair(CheckBooks);
 /// Both modules, for the settings.
 pub(crate) fn modules(off: &[String]) -> [Module; 2] {
     let (id, label) = EDIT_TAGS;
-    let what = "Change the title, authors, series, language and description of EPUB and FB2 files";
-    [Module { id: id.into(), label, what, on: modules::is_on(id, off), problem: None }, checks::module(&CheckBooks, off)]
+    let what = "Change the title, authors, series, language and description of books";
+    let edit = Module { id: id.into(), label, what, takes: books::FORMATS, on: modules::is_on(id, off), problem: None };
+    [edit, checks::module(&CheckBooks, off)]
 }
 
 /// Refuses what one of the modules does when it is turned off.

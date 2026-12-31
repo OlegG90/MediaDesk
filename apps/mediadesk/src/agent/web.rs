@@ -31,7 +31,7 @@ pub(crate) struct Ask {
 pub(crate) fn module(off: &[String]) -> Module {
     let (id, label) = MODULE;
     let what = "The agent searches the web with Tavily when the databases have no answer. Titles and names of files may go there";
-    Module { id: id.into(), label, what, on: modules::is_on(id, off), problem: None }
+    Module { id: id.into(), label, what, takes: &[], on: modules::is_on(id, off), problem: None }
 }
 
 pub(crate) fn is_on(store: &Store<Settings>) -> bool {

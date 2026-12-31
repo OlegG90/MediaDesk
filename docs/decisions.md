@@ -62,5 +62,7 @@ The other decisions about the agent, with the trials behind them, are in [agent.
 | 2026-12-31 | **Checks are a kind of module of their own**, not tools | A tool makes a file, a check only says what it found |
 | 2026-12-31 | **The original of a file that is done can be deleted while others are still being made**, one by one; before, only all of them at the end | Converting is there to free space, and a long queue may need it before it ends |
 | 2026-12-31 | **What is ticked has the tools of a folder**, under one button Tools, with the checks in it too. The custom actions stay with one file | The bar has room for one button, not for one of each tool. What an action does with many files the app can't know |
+| 2026-12-31 | **System > Modules is the registry of what the app can do with files**; there is no page of its own for tools and checks. It says for which files each one is | Each module describes itself there already and has its switch. A second list would say the same |
+| 2026-12-31 | **A custom action says for which kinds of files it is.** One without any stays in the menu of every file | An action for subtitles is only in the way in the menu of a film. The actions made before go on as they were |
 
 Why tools are built in and not loaded as plugins is in [tools.md](tools.md).

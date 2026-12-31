@@ -29,7 +29,7 @@ const MODULE: (&str, &str) = ("arrange-series", "Arrange series");
 pub(crate) fn module(off: &[String]) -> Module {
     let (id, label) = MODULE;
     let what = "Lay out the episodes in a folder into folders of their series and seasons, as in the catalogs";
-    Module { id: id.into(), label, what, on: modules::is_on(id, off), problem: None }
+    Module { id: id.into(), label, what, takes: &["Folders"], on: modules::is_on(id, off), problem: None }
 }
 
 /// Refuses when the module is turned off.

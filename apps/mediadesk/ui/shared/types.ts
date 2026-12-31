@@ -86,4 +86,6 @@ export interface Action {
   name: string
   command: string
   args: string
+  /** The kinds of files whose menu it is in; left out for any. */
+  kinds?: FileKind[]
 }

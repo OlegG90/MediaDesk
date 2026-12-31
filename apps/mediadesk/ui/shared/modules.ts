@@ -5,6 +5,8 @@ export interface Module {
   id: string
   label: string
   what: string
+  /** The files it is for, in words. */
+  takes: string[]
   on: boolean
   /** Why it can't run on this computer. */
   problem?: string

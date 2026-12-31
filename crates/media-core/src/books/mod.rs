@@ -90,6 +90,9 @@ fn lines<'a>(all: impl Iterator<Item = &'a str>) -> String {
     all.map(one_line).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
+/// The formats, as the settings name them.
+pub const FORMATS: &[&str] = &["EPUB", "FB2"];
+
 /// What the app shows of a book.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BookInfo {

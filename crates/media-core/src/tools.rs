@@ -26,6 +26,8 @@ pub trait Tool: Sync {
     fn doing(&self) -> &'static str;
     /// What it does, for the list of modules.
     fn what(&self) -> &'static str;
+    /// The files it is for, in words, for the list of modules.
+    fn takes(&self) -> &'static [&'static str];
     /// Whether it makes sense for the file.
     fn accepts(&self, file: &Entry) -> bool;
     /// The programs it runs.
@@ -102,6 +104,7 @@ pub fn modules(tools: &[&dyn Tool], off: &[String], find: Find) -> Vec<Module> {
         id: tool.id().into(),
         label: tool.label(),
         what: tool.what(),
+        takes: tool.takes(),
         on: modules::is_on(tool.id(), off),
         problem: programs(*tool, find).err(),
     };
@@ -298,6 +301,9 @@ mod tests {
         fn what(&self) -> &'static str {
             "The start of a film"
         }
+        fn takes(&self) -> &'static [&'static str] {
+            &["Video"]
+        }
         fn accepts(&self, file: &Entry) -> bool {
             file.kind == FileKind::Video
         }
@@ -420,6 +426,7 @@ mod tests {
         let offered = offers(tools, &[file.clone(), text.clone()], &[], gone);
         assert_eq!(offered, [Offer { id: "tool:cut", label: "Cut", keys: vec![file.key.clone()], problem: Some(why.into()) }]);
         assert!(offers(tools, std::slice::from_ref(&file), &off, &there).is_empty() && offers(tools, &[text], &[], &there).is_empty());
+        assert_eq!(modules(tools, &[], &there)[0].takes, ["Video"]);
         assert_eq!((modules(tools, &[], &there)[0].on, modules(tools, &off, &there)[0].on), (true, false));
         assert_eq!(find(tools, "tool:cut", &off).err().unwrap(), "Cut is turned off in System > Modules");
         assert!(find(tools, "tool:cut", &[]).is_ok() && find(tools, "tool:paste", &[]).is_err());

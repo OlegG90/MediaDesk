@@ -9,6 +9,7 @@ A tool is one operation on one file. It describes itself and does the work; the 
 | Part | What it says |
 |---|---|
 | `id`, `label`, `doing`, `what` | `tool:edit-tracks`, "Edit tracks", "Editing tracks", and a line for the list of modules |
+| `takes` | The files it is for, in words, for that list: "Video" |
 | `accepts(file)` | Whether it makes sense for this file |
 | `needs()` | The programs it runs, as System > Programs finds them |
 | `extension(file, options)` | The new file's type, which it keeps when it gets the original's name |

@@ -37,7 +37,7 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 ### Layer 1 — optional modules
 
-`disabledModules` in the settings; a module that is off disappears from the menus and refuses its commands with `"<Label> is turned off in System > Modules"`. All of them are built into the app. There are seven kinds:
+`disabledModules` in the settings; a module that is off disappears from the menus and refuses its commands with `"<Label> is turned off in System > Modules"`. All of them are built into the app. System > Modules is the list of them: each has its name, what it does, the files it is for, a switch, and why it can't run now, if so. In the menus it is offered only for those files. There are seven kinds:
 
 - **Edit tags** (`edit-tags`), the changing of tags by hand and by the agent. While it is off, tags are still shown, and the agent proposes only names.
 - **Edit book tags** (`edit-book-tags`), the changing of the tags of EPUB and FB2 files by hand. While it is off, they are still shown.
@@ -106,7 +106,7 @@ By template, of a file or of all the videos and sound files in a folder, from th
 
 ## Custom actions
 
-Kept in System > Actions: `{id, name, command, args}`, where `args` is one string with placeholders — `%f` the full path, `%d` its folder, `%p` the folder's name, `%n` the name without the extension, `%e` the extension, `%b` the file name — split into arguments at double quotes. An action runs over one file, from the file's menu, as a separate process that the app doesn't wait for. Covers "call FileBot", "open in player X", arbitrary scripts.
+Kept in System > Actions: `{id, name, command, args, kinds?}`, where `args` is one string with placeholders — `%f` the full path, `%d` its folder, `%p` the folder's name, `%n` the name without the extension, `%e` the extension, `%b` the file name — split into arguments at double quotes. An action runs over one file, from the file's menu, as a separate process that the app doesn't wait for. `kinds` are the kinds of files whose menu it is in: video, audio, subtitles, book, other. They are ticked when it is added; without any, as in the actions made before, it is there for every file. Covers "call FileBot", "open in player X", arbitrary scripts.
 
 *(planned)* Several files at once, a confirmation before running, and the agent as one such backend.
 

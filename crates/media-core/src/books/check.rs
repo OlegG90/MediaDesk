@@ -1,6 +1,6 @@
 //! Check books, the check for EPUB and FB2.
 
-use super::{epub, fb2, is_epub};
+use super::{epub, fb2, is_epub, FORMATS};
 use crate::checks::{Check, Checked};
 use crate::library::Entry;
 use crate::media::FileKind;
@@ -16,7 +16,10 @@ impl Check for CheckBooks {
         "Check books"
     }
     fn what(&self) -> &'static str {
-        "Find what is wrong with EPUB and FB2 files, and repair what can be repaired in a new file"
+        "Find what is wrong with books, and repair what can be repaired in a new file"
+    }
+    fn takes(&self) -> &'static [&'static str] {
+        FORMATS
     }
 
     fn accepts(&self, file: &Entry) -> bool {
