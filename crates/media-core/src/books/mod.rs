@@ -53,7 +53,7 @@ impl BookEdit {
             title: line(self.title, &tags.title),
             authors: self.authors.map(authors).filter(|new| *new != tags.authors),
             series: line(self.series, &tags.series),
-            number: line(self.number, &tags.number),
+            number: line(self.number.map(|new| number(&new)), &tags.number),
             language: line(self.language, &tags.language),
             description: self.description.map(|new| lines(new.lines())).filter(|new| *new != tags.description),
         }
@@ -73,6 +73,12 @@ impl BookEdit {
             description: or(&self.description, &tags.description),
         }
     }
+}
+
+/// A number in a series: Calibre writes `2.0` for the second one.
+fn number(text: &str) -> String {
+    let text = one_line(text);
+    text.strip_suffix(".0").map(str::to_string).unwrap_or(text)
 }
 
 fn one_line(text: &str) -> String {
@@ -159,7 +165,7 @@ mod tests {
             title: some(" Stones &  <Sand> "),
             authors: Some(vec!["Iryna Sample".into(), "Olena Anna Made-Up".into()]),
             series: some("Hills"),
-            number: some("3"),
+            number: some("3.0"),
             language: some("uk"),
             description: some("One.\n\n  Two & three. "),
         }
@@ -260,6 +266,44 @@ mod tests {
     }
 
     #[test]
+    fn gives_a_description_to_an_fb2_without_one() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("a.fb2");
+        for text in [
+            "<FictionBook/>",
+            "<FictionBook><stylesheet/><description/><body/></FictionBook>",
+            "<f:FictionBook xmlns:f='x'><f:stylesheet/><f:body/></f:FictionBook>",
+            "<f:FictionBook xmlns:f='x'><f:description><f:title-info><f:lang>en</f:lang></f:title-info></f:description></f:FictionBook>",
+        ] {
+            fs::write(&path, text).unwrap();
+            assert_eq!(read(&path).unwrap().tags.title, "");
+            write(&path, edit()).unwrap();
+            let new = fs::read_to_string(&path).unwrap();
+            assert!(new.contains("f:title-info") == text.contains("f:") && xml::parse(&new, false).is_ok(), "{new}");
+            assert!(new.find("stylesheet") < new.find("title-info"));
+        }
+    }
+
+    #[test]
+    fn takes_out_every_one_of_several_and_changes_only_the_first() {
+        let dir = tempdir().unwrap();
+        let book = dir.path().join("a.fb2");
+        fs::write(&book, FB2.replace("<sequence", "<sequence name=\"First\"/><sequence")).unwrap();
+        let path = dir.path().join("a.epub");
+        let second = "<meta property=\"belongs-to-collection\">Second</meta><dc:language>de</dc:language></metadata>";
+        let opf = OPF.replace("</metadata>", second);
+        let files: Vec<_> = sample::files().into_iter().map(|(one, text)| (one, if one.ends_with(".opf") { opf.as_str() } else { text })).collect();
+        sample::zip(&path, &files, &[]);
+        for path in [&book, &path] {
+            let set = |series: &str| BookEdit { series: Some(series.into()), language: Some(series.into()), ..Default::default() };
+            write(path, set("New")).unwrap();
+            assert_eq!(read(path).unwrap().tags.series, "New");
+            write(path, set("")).unwrap();
+            assert_eq!(read(path).unwrap().tags.series, "");
+        }
+    }
+
+    #[test]
     fn keeps_the_encoding_and_the_zip_of_an_fb2() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("a.fb2");
@@ -282,7 +326,7 @@ mod tests {
     #[test]
     fn a_book_that_makes_no_sense_stays_as_it_is() {
         let dir = tempdir().unwrap();
-        for (name, bytes) in [("a.epub", &b"not a zip"[..]), ("a.fb2", b"<FictionBook/>"), ("b.fb2", b"<a><description><title-info/></description>\xFF</a>")] {
+        for (name, bytes) in [("a.epub", &b"not a zip"[..]), ("a.fb2", b"<Book/>"), ("b.fb2", b"<a><description><title-info/></description>\xFF</a>")] {
             let path = dir.path().join(name);
             fs::write(&path, bytes).unwrap();
             assert!(write(&path, edit()).is_err(), "{name}");

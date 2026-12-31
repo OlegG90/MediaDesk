@@ -31,18 +31,28 @@ pub(super) fn open(path: &Path) -> Result<(Option<String>, Text), Trouble> {
     Ok((name, Text::decode(&bytes).map_err(Trouble::Broken)?))
 }
 
-/// Reads the tags alone: a book whose text is broken still has them.
-fn description(source: &str) -> Result<(usize, Element), String> {
-    const NO_TAGS: &str = "it has no description, where the tags of an FB2 are";
-    let start = source.find("<description").ok_or(NO_TAGS)?;
-    let end = source[start..].find("</description>").ok_or(NO_TAGS)? + start + "</description>".len();
-    let root = xml::parse(&source[start..end], false).map_err(|e| format!("its description isn't well-formed: {}", e.why))?;
-    Ok((start, root))
+/// The description and where the text it was read from begins. It is read alone,
+/// if it can be: a book whose text is broken still has its tags.
+fn description(source: &str) -> Result<(usize, Option<Element>), String> {
+    const END: &str = "</description>";
+    let alone = source.find("<description").and_then(|start| Some(start..start + source[start..].find(END)? + END.len()));
+    let Some(range) = alone else {
+        return Ok((0, whole(source)?.children.into_iter().find(|one| one.is("description"))));
+    };
+    let start = range.start;
+    let root = xml::parse(&source[range], false).map_err(|e| format!("its description isn't well-formed: {}", e.why))?;
+    Ok((start, Some(root)))
+}
+
+fn whole(source: &str) -> Result<Element, String> {
+    let root = xml::parse(source, false).map_err(|e| format!("it isn't well-formed: line {}: {}", e.line, e.why))?;
+    if root.is("FictionBook") { Ok(root) } else { Err("it isn't an FB2 inside".into()) }
 }
 
 pub(super) fn tags(source: &str) -> Result<BookTags, String> {
-    let (start, root) = description(source)?;
-    Ok(root.child("title-info").map(|info| tags_of(&source[start..], info)).unwrap_or_default())
+    let (start, description) = description(source)?;
+    let info = description.as_ref().and_then(|one| one.child("title-info"));
+    Ok(info.map(|info| tags_of(&source[start..], info)).unwrap_or_default())
 }
 
 fn tags_of(source: &str, info: &Element) -> BookTags {
@@ -52,7 +62,7 @@ fn tags_of(source: &str, info: &Element) -> BookTags {
         title: text("book-title"),
         authors: info.children_named("author").map(|one| name_of(source, one)).filter(|name| !name.is_empty()).collect(),
         series: series("name"),
-        number: if series("name").is_empty() { String::new() } else { series("number") },
+        number: if series("name").is_empty() { String::new() } else { super::number(&series("number")) },
         language: text("lang"),
         description: info.child("annotation").map(|one| paragraphs(source, one)).unwrap_or_default(),
     }
@@ -87,18 +97,27 @@ pub(super) fn write(from: &Path, to: &Path, tags: &BookTags, edit: &BookEdit) ->
 }
 
 fn edited(source: &str, tags: &BookTags, edit: &BookEdit) -> Result<String, String> {
-    let (start, root) = description(source)?;
+    let (start, description) = description(source)?;
     let part = &source[start..];
-    let change = match root.child("title-info") {
-        Some(info) if !info.is_short(part) => return Ok(source[..start].to_string() + &changed(part, changes(part, info, tags, edit))),
-        none => {
-            let empty = format!("<{0}title-info></{0}title-info>", root.prefix());
-            let info = xml::parse(&empty, false).expect("it is well-formed");
-            let new = changed(&empty, changes(&empty, &info, tags, edit));
-            none.map_or_else(|| root.added(part, None, &new), |short| (short.outer.clone(), new.clone()))
+    let new_info = |prefix: &str| {
+        let empty = format!("<{prefix}title-info></{prefix}title-info>");
+        let info = xml::parse(&empty, false).expect("it is well-formed");
+        changed(&empty, changes(&empty, &info, tags, edit))
+    };
+    let changes = match &description {
+        Some(description) => match description.child("title-info") {
+            Some(info) if !info.is_short(part) => changes(part, info, tags, edit),
+            Some(short) => vec![(short.outer.clone(), new_info(short.prefix()))],
+            None => vec![description.added(part, None, &new_info(description.prefix()))],
+        },
+        None => {
+            let root = whole(source)?;
+            let prefix = root.prefix();
+            let new = format!("\n<{prefix}description>{}</{prefix}description>", new_info(prefix));
+            vec![root.added(part, root.children_named("stylesheet").last(), &new)]
         }
     };
-    Ok(source[..start].to_string() + &changed(part, vec![change]))
+    Ok(source[..start].to_string() + &changed(part, changes))
 }
 
 fn changes(source: &str, info: &Element, tags: &BookTags, edit: &BookEdit) -> Vec<Change> {
@@ -119,9 +138,10 @@ fn changes(source: &str, info: &Element, tags: &BookTags, edit: &BookEdit) -> Ve
             changes.push(info.added(source, before, &format!("\n{new}")));
         }
     };
-    let first = |name: &str| info.child(name).into_iter().collect::<Vec<_>>();
+    // The first one, or all of them when they go: the next one would be read then.
+    let old = |name: &str, goes: bool| info.children.iter().filter(|one| one.is(name)).take(if goes { usize::MAX } else { 1 }).collect::<Vec<_>>();
     if let Some(authors) = &edit.authors {
-        let old: Vec<_> = info.children_named("author").collect();
+        let old = old("author", true);
         let author = |name: &String| match old.iter().find(|one| name_of(source, one) == *name) {
             // It may say more than the name.
             Some(one) => source[one.outer.clone()].to_string(),
@@ -130,21 +150,21 @@ fn changes(source: &str, info: &Element, tags: &BookTags, edit: &BookEdit) -> Ve
         put("author", &old, &authors.iter().map(author).collect::<Vec<_>>().join("\n"));
     }
     if let Some(title) = &edit.title {
-        put("book-title", &first("book-title"), &element(&named("book-title"), title));
+        put("book-title", &old("book-title", false), &element(&named("book-title"), title));
     }
     if edit.description.is_some() {
         let inside: String = tags.description.lines().map(|line| element(&named("p"), line)).collect();
         let new = if inside.is_empty() { inside } else { format!("<{0}>{inside}</{0}>", named("annotation")) };
-        put("annotation", &first("annotation"), &new);
+        put("annotation", &old("annotation", new.is_empty()), &new);
     }
     if let Some(language) = &edit.language {
-        put("lang", &first("lang"), &element(&named("lang"), language));
+        put("lang", &old("lang", language.is_empty()), &element(&named("lang"), language));
     }
     if edit.series.is_some() || edit.number.is_some() {
         let escape = |text: &str| quick_xml::escape::escape(text).into_owned();
         let number = if tags.number.is_empty() { String::new() } else { format!(" number=\"{}\"", escape(&tags.number)) };
         let new = if tags.series.is_empty() { String::new() } else { format!("<{} name=\"{}\"{number}/>", named("sequence"), escape(&tags.series)) };
-        put("sequence", &first("sequence"), &new);
+        put("sequence", &old("sequence", new.is_empty()), &new);
     }
     changes
 }
@@ -187,7 +207,8 @@ pub(super) fn check(path: &Path) -> Result<Vec<Finding>, String> {
     let tags = info.map(|info| tags_of(source, info)).unwrap_or_default();
     found.extend(missing_tags(&tags, "title-info"));
     if info.is_some_and(|info| !tags.authors.is_empty() && info.children_named("author").count() > tags.authors.len()) {
-        found.push(Finding::new("An author has no name", "title-info", Weight::Warning, Remedy::Tags));
+        // The tags show only the others, so there is nothing to write there.
+        found.push(Finding::new("An author has no name", "title-info", Weight::Warning, Remedy::None));
     }
     for body in bodies.iter().filter(|body| body.child("section").is_none()) {
         found.push(match body.attribute("name") {

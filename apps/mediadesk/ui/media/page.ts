@@ -54,6 +54,7 @@ export class MediaPage {
   private readonly convert = new ConvertDialog(() => this.options.onToolStarted())
   private readonly checkBooks = new CheckBooksDialog({
     onStarted: () => this.options.onToolStarted(),
+    onFailed: (why) => void this.list.run(() => Promise.reject(why)),
     onSaved: (entry) => this.tagsSaved(entry),
   })
   private readonly dialogs = [this.rename, this.arrange, this.network, this.newFolder, this.editTracks, this.convert, this.checkBooks]

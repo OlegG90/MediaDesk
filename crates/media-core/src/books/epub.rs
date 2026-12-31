@@ -146,10 +146,10 @@ impl Package {
         authors.map(|one| (one, one.text(self.source()))).filter(|(_, name)| !name.is_empty()).collect()
     }
 
-    /// The series as an EPUB 3 says it.
-    fn collection(&self) -> Option<&Element> {
+    /// The series as an EPUB 3 says them; the first is the one shown.
+    fn collections(&self) -> impl Iterator<Item = &Element> {
         let is_series = |one: &&Element| self.refined(one, "collection-type").is_none_or(|kind| kind == "series");
-        self.metas().filter(|one| one.attribute("property") == Some("belongs-to-collection") && one.attribute("refines").is_none()).find(is_series)
+        self.metas().filter(|one| one.attribute("property") == Some("belongs-to-collection") && one.attribute("refines").is_none()).filter(is_series)
     }
 
     /// The series as Calibre says it, which many readers know, also in an EPUB 2.
@@ -159,13 +159,11 @@ impl Package {
 
     fn series(&self) -> (String, String) {
         let content = |name| self.calibre(name).and_then(|one| one.attribute("content")).map(one_line).unwrap_or_default();
-        let (series, number) = match self.collection() {
+        let (series, number) = match self.collections().next() {
             Some(one) => (one.text(self.source()), self.refined(one, "group-position").unwrap_or_default()),
             None => (content("calibre:series"), content("calibre:series_index")),
         };
-        // Calibre writes `2.0` for the second one.
-        let number = number.strip_suffix(".0").map(str::to_string).unwrap_or(number);
-        if series.is_empty() { Default::default() } else { (series, number) }
+        if series.is_empty() { Default::default() } else { (series, super::number(&number)) }
     }
 
     fn tags(&self) -> BookTags {
@@ -218,7 +216,8 @@ impl Package {
         let mut gone: Vec<&Element> = Vec::new();
         // One text: in its element, in a new one, or without either.
         let mut put = |name: &str, old: Option<&Element>, text: &str| match old {
-            Some(one) if text.is_empty() => changes.push(one.removed(source)),
+            // With only the first gone, the next one would be read.
+            Some(_) if text.is_empty() => changes.extend(self.named(name).map(|one| one.removed(source))),
             Some(one) => changes.push(one.filled(source, &escape(text))),
             None if text.is_empty() => {}
             None => added.push(self.new_dc(name, text)),
@@ -256,9 +255,16 @@ impl Package {
         }
         if edit.series.is_some() || edit.number.is_some() {
             gone.extend(["calibre:series", "calibre:series_index"].into_iter().filter_map(|name| self.calibre(name)));
-            gone.extend(self.collection());
-            gone.extend(self.collection().into_iter().flat_map(|one| self.refining(one)));
-            added.extend(self.new_series(&tags.series, &tags.number));
+            let (calibre, collection) = self.new_series(&tags.series, &tags.number);
+            added.extend(calibre);
+            // The new one takes the place of the first, or it wouldn't be the first; without a new one all go.
+            let old: Vec<_> = self.collections().take(if collection.is_empty() { usize::MAX } else { 1 }).collect();
+            gone.extend(old.iter().flat_map(|one| self.refining(one)));
+            match old.first() {
+                Some(one) if !collection.is_empty() => changes.push((one.outer.clone(), collection.join("\n    "))),
+                Some(_) => gone.extend(&old),
+                None => added.extend(collection),
+            }
         }
         changes.extend(gone.into_iter().map(|one| one.removed(source)));
         self.changed(changes, &added)
@@ -284,24 +290,26 @@ impl Package {
         changed(source, changes)
     }
 
-    fn new_series(&self, series: &str, number: &str) -> Vec<String> {
+    /// The series as Calibre says it, and as an EPUB 3 does if this is one.
+    fn new_series(&self, series: &str, number: &str) -> (Vec<String>, Vec<String>) {
+        let mut collection = Vec::new();
         if series.is_empty() {
-            return Vec::new();
+            return Default::default();
         }
         let meta = format!("{}meta", self.root.prefix());
         let mut all = vec![format!("<{meta} name=\"calibre:series\" content=\"{}\"/>", escape(series))];
         if !number.is_empty() {
             all.push(format!("<{meta} name=\"calibre:series_index\" content=\"{}\"/>", escape(number)));
         }
-        if self.root.attribute("version").is_some_and(|version| version.starts_with('3')) {
+        if self.collections().next().is_some() || self.root.attribute("version").is_some_and(|version| version.starts_with('3')) {
             let id = self.free_id("series");
-            all.push(format!("<{meta} property=\"belongs-to-collection\" id=\"{id}\">{}</{meta}>", escape(series)));
-            all.push(format!("<{meta} refines=\"#{id}\" property=\"collection-type\">series</{meta}>"));
+            collection.push(format!("<{meta} property=\"belongs-to-collection\" id=\"{id}\">{}</{meta}>", escape(series)));
+            collection.push(format!("<{meta} refines=\"#{id}\" property=\"collection-type\">series</{meta}>"));
             if !number.is_empty() {
-                all.push(format!("<{meta} refines=\"#{id}\" property=\"group-position\">{}</{meta}>", escape(number)));
+                collection.push(format!("<{meta} refines=\"#{id}\" property=\"group-position\">{}</{meta}>", escape(number)));
             }
         }
-        all
+        (all, collection)
     }
 
     /// An id that nothing in the package has.

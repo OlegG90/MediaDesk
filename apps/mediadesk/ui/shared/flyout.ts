@@ -12,7 +12,7 @@ export interface FlyoutItem {
   toggle?: boolean
   count?: number
   disabled?: boolean
-  /** For the bar of commands: left out while it makes no sense. */
+  /** Left out while it makes no sense. */
   hidden?: boolean
   /** Opens a submenu with these instead of running. */
   items?: () => Promise<FlyoutEntry[]>
@@ -127,7 +127,7 @@ function buildMenu(entries: FlyoutEntry[], back: () => void, closeAll: () => voi
     if (focused) focusFirst(loading.menu)
   }
 
-  for (const entry of entries) {
+  for (const entry of entries.filter((one) => one === 'separator' || 'heading' in one || !one.hidden)) {
     if (entry === 'separator') menu.append(el('div', 'flyout-separator'))
     else if ('heading' in entry) menu.append(el('div', 'flyout-heading', entry.heading))
     else {

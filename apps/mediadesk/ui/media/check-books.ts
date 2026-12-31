@@ -23,6 +23,8 @@ interface Row {
 interface CheckOptions {
   /** Hears that the books are being repaired. */
   onStarted: () => void
+  /** Hears what went wrong when the dialog is closed by then. */
+  onFailed: (why: string) => void
   /** The tags of a book were written. */
   onSaved: (entry: Entry) => void
 }
@@ -37,7 +39,7 @@ export class CheckBooksDialog {
   private readonly hint = el('p', 'hint muted', 'Repaired books are new files beside the originals, which stay.')
   private readonly error = el('p', 'error')
   private readonly repair = button('primary', [], () => void this.start())
-  private readonly close = button('cancel', [], () => (this.checking ? this.stop() : this.hide()))
+  private readonly close = button('cancel', [], () => (this.checking ? this.stop() : this.leave()))
   private rows: Row[] = []
   /** What was found of every book so far, by its key. */
   private results = new Map<string, Result>()
@@ -61,7 +63,7 @@ export class CheckBooksDialog {
       el('p', 'dialog-buttons', this.repair, this.close),
     )
     this.element.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') this.hide()
+      if (event.key === 'Escape') this.leave()
     })
   }
 
@@ -78,6 +80,18 @@ export class CheckBooksDialog {
     this.element.hidden = false
     void this.check(entries)
     this.close.focus()
+  }
+
+  /** Closes it, but not with tags that were typed and not saved. */
+  private leave(): void {
+    if (!this.remindOfTyped()) this.hide()
+  }
+
+  /** Shows the tags that were typed and not saved, if there are any. */
+  private remindOfTyped(): boolean {
+    const typed = this.rows.find(({ form }) => form?.isChanged)
+    typed?.form?.remind(true)
+    return !!typed
   }
 
   hide(): void {
@@ -106,7 +120,7 @@ export class CheckBooksDialog {
     }
     this.checking = false
     // A single book has nothing else to look at.
-    if (this.rows.length === 1) this.unfold(this.rows[0], true)
+    if (this.total === 1 && this.rows.length && !this.rows[0].open) this.unfold(this.rows[0], true)
     this.render()
   }
 
@@ -231,6 +245,7 @@ export class CheckBooksDialog {
   }
 
   private say(why: string): void {
+    if (this.element.hidden) return this.options.onFailed(why)
     this.error.textContent = why
     this.error.hidden = false
   }
@@ -255,8 +270,7 @@ export class CheckBooksDialog {
 
   /** Has the ticked books repaired. */
   private async start(): Promise<void> {
-    const typed = this.rows.find(({ form }) => form?.isChanged)
-    if (typed) return typed.form?.remind(true)
+    if (this.remindOfTyped()) return
     const files = this.ticked.flatMap(({ result }) =>
       'checked' in result ? [{ key: result.entry.key, size: result.checked.size, mtime: result.checked.mtime }] : [],
     )
