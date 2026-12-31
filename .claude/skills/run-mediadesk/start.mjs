@@ -3,6 +3,7 @@
 //   node start.mjs <data folder> [--program mkvpropedit=<exe>]
 import { execFileSync, execSync, spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { crc32 } from 'node:zlib'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -78,7 +79,7 @@ setTimeout(() => {
   process.exit(0)
 }, 3000)
 
-/** Makes the videos, sound files and subtitles, all of them test pictures and tones. */
+/** Makes the videos, sound files, subtitles and books, all of them test pictures and tones. */
 function makeMedia(to) {
   const ffmpeg = (path, ...args) => {
     const out = join(to, path)
@@ -111,4 +112,63 @@ function makeMedia(to) {
   ffmpeg('Music/01.flac', ...tone(262, 10), ...tags({ ...album, title: 'First Tone', track: 1 }))
   ffmpeg('Music/02.mp3', ...tone(294, 10), ...tags({ ...album, title: 'Second Tone', track: 2 }))
   ffmpeg('Music/Made-up Band - No Tags.mp3', ...tone(330, 10))
+  makeBooks(join(to, 'Books'))
+}
+
+/** Makes books with something wrong in most of them, for Check books. */
+function makeBooks(to) {
+  mkdirSync(to, { recursive: true })
+  const type = ['mimetype', 'application/epub+zip']
+  const container = ['META-INF/container.xml', '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>']
+  const page = ['one.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title></head><body><p>A made-up&nbsp;text.</p></body></html>']
+  const title = '<dc:title>River Stones</dc:title>'
+  const id = '<dc:identifier id="uid">urn:made-up:1</dc:identifier>'
+  const opf = (tags) => ['content.opf', `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    ${tags}
+    <dc:creator>Marko Made-Up</dc:creator>
+    <dc:language>en</dc:language>
+    <dc:description>Letters from a town by a lake.</dc:description>
+  </metadata>
+  <manifest><item id="one" href="one.xhtml" media-type="application/xhtml+xml"/></manifest>
+  <spine><itemref idref="one"/></spine>
+</package>`]
+  const fb2 = (tags, notes) => `<?xml version="1.0" encoding="UTF-8"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><genre>sf</genre>
+<author><first-name>Олена</first-name><last-name>Вигадана</last-name></author>${tags}<lang>uk</lang></title-info></description>
+<body><section><p>Вигаданий текст.</p></section></body><body name="notes">${notes}</body></FictionBook>`
+  const epub = (name, ...files) => writeFileSync(join(to, name), zip(files))
+
+  epub('Fine.epub', type, container, opf(id + title), page)
+  epub('Type not first, no identifier.epub', container, opf(title), page, type)
+  epub('No container, a chapter missing.epub', type, opf(id + title))
+  epub('No title.epub', type, container, opf(id), page)
+  const section = '<section><p>Примітка.</p></section>'
+  writeFileSync(join(to, 'Без назви.fb2'), fb2('', section))
+  writeFileSync(join(to, 'Old Maps.fb2.zip'), zip([['Old Maps.fb2', fb2('<book-title>Old Maps</book-title>', '<p>x</p>')]]))
+}
+
+/** A zip with the files as they are, none of them compressed. */
+function zip(files) {
+  const [parts, list] = [[], []]
+  let at = 0
+  for (const [name, text] of files) {
+    const [title, bytes] = [Buffer.from(name), Buffer.from(text)]
+    // The version, UTF-8 names, no compression, midnight of 2026-01-01.
+    const head = Buffer.alloc(26)
+    for (const [value, place] of [[20, 0], [0x800, 2], [0x5c21, 8], [title.length, 22]]) head.writeUInt16LE(value, place)
+    for (const [value, place] of [[crc32(bytes), 10], [bytes.length, 14], [bytes.length, 18]]) head.writeUInt32LE(value, place)
+    const place = Buffer.alloc(14)
+    place.writeUInt32LE(at, 10)
+    parts.push(Buffer.from('PK\x03\x04'), head, title, bytes)
+    list.push(Buffer.from('PK\x01\x02\x14\x00', 'latin1'), head, place, title)
+    at += 30 + title.length + bytes.length
+  }
+  const end = Buffer.alloc(18)
+  end.writeUInt16LE(files.length, 4)
+  end.writeUInt16LE(files.length, 6)
+  end.writeUInt32LE(Buffer.concat(list).length, 8)
+  end.writeUInt32LE(at, 12)
+  return Buffer.concat([...parts, ...list, Buffer.from('PK\x05\x06'), end])
 }

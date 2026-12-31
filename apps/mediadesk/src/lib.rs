@@ -4,6 +4,7 @@ mod actions_cmds;
 mod agent;
 mod arrange;
 mod asked;
+mod books;
 mod catalogs;
 mod child;
 mod cli;
@@ -123,6 +124,9 @@ pub fn run() {
             file_ops_cmds::delete_files,
             media::cmds::file_details,
             media::cmds::set_tags,
+            books::set_book_tags,
+            books::check_book,
+            books::repair_books,
             media::cmds::rename_preview,
             media::cmds::rename_apply,
             media::cmds::name_templates,

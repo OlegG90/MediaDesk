@@ -18,7 +18,7 @@ export interface Source {
 }
 
 /** What a file is; `other` is not media at all. */
-export type FileKind = 'video' | 'audio' | 'subtitles' | 'other'
+export type FileKind = 'video' | 'audio' | 'subtitles' | 'book' | 'other'
 
 export interface Entry {
   key: string

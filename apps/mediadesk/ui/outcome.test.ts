@@ -1,13 +1,14 @@
 import { expect, it } from 'vitest'
 import { fileNote, fileSize, outcome, timeLeft, type FileRun } from './outcome'
 
-const over = { state: 'over', made: [] as string[], edited: [] as string[], saved: 0, notes: [] as string[], stopped: false, replaceable: 0, files: [] as FileRun[] } as const
+const over = { state: 'over', made: [] as string[], edited: [] as string[], repaired: false, saved: 0, notes: [] as string[], stopped: false, replaceable: 0, files: [] as FileRun[] } as const
 
 it('says what came of the tools', () => {
   expect(outcome({ ...over, made: ['A (2).mkv'], saved: 88 * 1024 ** 2 })).toBe('A (2).mkv is ready, 88 MB smaller')
   expect(outcome({ ...over, made: ['a', 'b'], saved: 2048 })).toBe('2 new files are ready, 2 KB smaller together')
   expect(outcome({ ...over, made: ['a', 'b'] })).toBe('2 new files are ready')
   expect(outcome({ ...over, made: ['a'], stopped: true })).toBe('Stopped. 1 new file made before that stays')
+  expect(outcome({ ...over, made: ['a.epub', 'b.epub'], repaired: true, saved: 9 })).toBe('2 books are repaired')
   expect(outcome({ ...over, stopped: true })).toBe('Stopped. Nothing was changed')
   expect(outcome(over)).toBe('Nothing was changed')
   expect(outcome({ ...over, edited: ['A.mkv'] })).toBe('A.mkv is changed')

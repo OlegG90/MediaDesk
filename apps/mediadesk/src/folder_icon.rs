@@ -62,8 +62,8 @@ unsafe fn pixels(icon: HICON) -> CmdResult<Vec<u8>> {
             return Err("The folder icon couldn't be read.".into());
         }
         // Windows gives blue first; an icon without any alpha is opaque.
-        let opaque = bytes.chunks_exact(4).all(|pixel| pixel[3] == 0);
-        for pixel in bytes.chunks_exact_mut(4) {
+        let opaque = bytes.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 0);
+        for pixel in bytes.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
             if opaque {
                 pixel[3] = 255;

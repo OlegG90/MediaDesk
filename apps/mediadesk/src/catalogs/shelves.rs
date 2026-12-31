@@ -89,7 +89,7 @@ impl Shelf {
 
     /// Whether files of this kind have a place here.
     pub(crate) fn takes(&self, kind: FileKind) -> bool {
-        (self.kind == Kind::Music) == (kind == FileKind::Audio)
+        kind != FileKind::Book && (self.kind == Kind::Music) == (kind == FileKind::Audio)
     }
 
     /// The way from this folder to the one at `path`, when that is in it.
@@ -332,6 +332,6 @@ mod tests {
         assert_eq!(on_server(r"\\nas\media\films2\a.mkv"), None);
         assert_eq!(on_server(r"\\other\media\films\a.mkv"), None);
         assert_eq!(shelf.way_to(Path::new(r"\\nas\media\films")), Some(vec![]));
-        assert!(shelf.takes(FileKind::Video) && !shelf.takes(FileKind::Audio));
+        assert!(shelf.takes(FileKind::Video) && !shelf.takes(FileKind::Audio) && !shelf.takes(FileKind::Book));
     }
 }

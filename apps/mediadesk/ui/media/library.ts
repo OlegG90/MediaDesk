@@ -37,11 +37,14 @@ export const kindOf = (source: Source): { label: string; icon: IconName } =>
 /** Whether the file has sound or a picture to read. */
 export const isPlayable = ({ entry: { kind } }: Item): boolean => kind === 'video' || kind === 'audio'
 
+/** Whether the file holds something for its details. */
+export const isReadable = (item: Item): boolean => isPlayable(item) || item.entry.kind === 'book'
+
 export const isOffline = (source: Source): boolean => source.status.state === 'unavailable'
 
 /** Splits a file name into its title and extension. */
 export function splitName(name: string): { title: string; ext: string } {
-  const match = /^(.+)\.([^.]+)$/.exec(name)
+  const match = /^(.+?)\.(fb2\.zip|[^.]+)$/i.exec(name)
   return match ? { title: match[1], ext: match[2].toUpperCase() } : { title: name, ext: '' }
 }
 

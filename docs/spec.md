@@ -37,11 +37,13 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 ### Layer 1 — optional modules
 
-`disabledModules` in the settings; a module that is off disappears from the menus and refuses its commands with `"<Label> is turned off in System > Modules"`. All of them are built into the app. There are five kinds:
+`disabledModules` in the settings; a module that is off disappears from the menus and refuses its commands with `"<Label> is turned off in System > Modules"`. All of them are built into the app. There are seven kinds:
 
 - **Edit tags** (`edit-tags`), the changing of tags by hand and by the agent. While it is off, tags are still shown, and the agent proposes only names.
+- **Edit book tags** (`edit-book-tags`), the changing of the tags of EPUB and FB2 files by hand. While it is off, they are still shown.
 - **Arrange series** (`arrange-series`), the laying out of episodes into folders of their series and seasons; see "Arrange series…" below. While it is off, the item isn't in a folder's menu.
 - **Tools** (`tool:…`), operations on a file such as Edit tracks; how they plug in is in [tools.md](tools.md).
+- **Checks** (`check:…`), which say what is wrong with a file and what to do about it, such as Check books; see [checks.md](checks.md).
 - **Web search** (`web-search`), what the agent falls back on when the databases have no answer. While it is off, the agent has only the databases.
 - **Services of catalogs** (`catalog:…`), Jellyfin and Navidrome; see [Catalogs](#catalogs). While one is off, it can't be added, nothing asks it, and the agent doesn't see its libraries. Its catalogs stay on the list with their addresses, folders and keys for when it is on again.
 
@@ -53,13 +55,13 @@ The right panel has two views, one at a time, with their tabs in the bar: **Deta
 
 The navigation has two items: **Media**, which unfolds into the added folders, and **System**, which unfolds into the panels of settings: General (theme, tray, startup), File names, Catalogs (the services that keep media in libraries), Actions, Programs, Agent (the databases and the web search), and Modules.
 
-**The look.** The bar at the top is one colour across the window; under it the navigation has a colour of its own, a shade darker than the bar. Each kind of file has its colour wherever its icon is: video blue, audio pink, subtitles teal, network folders purple; the items of the navigation with those icons, Media and Catalogs, take them too. Folders in the list have Windows' own folder icon. The theme follows Windows until Light or Dark is chosen in System > General; the choice changes the title bar too. All of this is core: it is the look of the whole app.
+**The look.** The bar at the top is one colour across the window; under it the navigation has a colour of its own, a shade darker than the bar. Each kind of file has its colour wherever its icon is: video blue, audio pink, subtitles teal, books brown, network folders purple; the items of the navigation with those icons, Media and Catalogs, take them too. Folders in the list have Windows' own folder icon. The theme follows Windows until Light or Dark is chosen in System > General; the choice changes the title bar too. All of this is core: it is the look of the whole app.
 
 ## Media
 
 - **The page** starts with the added folders, local or network; they are added and removed here, and removing one leaves its files alone. A search here looks in all of them, by name, folder, and the title, artist and album in a sound file's tags.
 - **Add network folder** takes an address such as `\\computer\folder` and a name of the user's own. One that can't be opened isn't added. When the folder refuses who asks, Windows shows its own dialog for a name and password, and keeps them if the user lets it; Media Desk never gets them. **Sign in** does the same for an added folder that refuses later.
-- **An open folder** shows its subfolders and files: rows or icons with the extension and codec; search, sort by name, folder, date or size, both ways, and a filter by folder, kind (video, audio, subtitles), format and video codec. Any other file is listed too; files that aren't media can be hidden.
+- **An open folder** shows its subfolders and files: rows or icons with the extension and codec; search, sort by name, folder, date or size, both ways, and a filter by folder, kind (video, audio, subtitles, books), format and video codec. Any other file is listed too; files that aren't media can be hidden.
 - **Open with**, as in Windows: the apps registered for the file's extension, the one last chosen first, and Windows' own dialog for another.
 - **Details** in the right panel, with every folder the file is in, and a **Tools** button with the tools ([tools.md](tools.md)) and the custom actions. While a source is unavailable its files are dimmed and can't be opened. Going from file to file doesn't make the panel blink: the next file takes the place of the one before in one go, once it is read. When that takes longer than a moment, its name is shown at once, and the names of the fields stay in place without values until they are read.
   - Of a video, via `ffprobe`: the picture (codec with profile and level, resolution, frame rate, bit depth, HDR, bitrate), a line for each sound track and each subtitles (language, codec, channels, bitrate, marks such as Default and Forced), and the container. A track's size is the one the file states, or its bitrate times the length; without either it isn't shown.
@@ -71,6 +73,9 @@ The navigation has two items: **Media**, which unfolds into the added folders, a
 - **Copy to**, **Move to** and **Delete**, in the menu of a file and of a folder, done by Windows as Explorer does: its progress, its questions about files that are there already, the Recycle Bin. Copy to and Move to offer the other added folders, into which the files go at once, and "Another folder…", which asks for any folder: a subfolder, or one within the same added folder too. A delete asks only where Windows asks: on a network folder, which has no Recycle Bin, Windows warns that it is for good. The folders are rescanned after either. Neither is offered while the folder is offline.
 - **Edit tracks…**, in the menu of a video and of a folder: sound tracks and subtitles are left out, or get another name, language, or the marks Default and Forced. A new file appears beside the original, with nothing re-encoded; with MKVToolNix, names and marks alone are changed in an MKV itself. For a folder, files with the same tracks are chosen for once. A strip at the bottom shows the progress, opens to show it file by file, and at the end offers to delete the originals. How it works is in [tools.md](tools.md).
 - **Convert to a smaller file…**, in the same menus: the picture is encoded again in HEVC or H.264, in fewer pixels if you like, and heavy sound is compressed. The dialog says about how big the new file will be; one that isn't smaller isn't kept. HDR videos are left alone for now.
+- **Books**: EPUB and FB2 are a kind of file of their own, with an icon, a colour and a place in the filter. A `.fb2.zip` is one too.
+  - **Details** show the book's tags: title, authors, series and number in it, language and description, and its format. A module, **Edit book tags**, lets them be changed there as those of music are, with the same rules. The rest of the book stays as it was: it is written to a new file first, which takes the original's place once it is whole and reads back with the new tags. A book with DRM isn't changed. Authors are parted with commas, or with semicolons when a name has a comma. A series is written as Calibre does, and in an EPUB 3 also as the format has it.
+  - **Check…**, in the menu of a book, of a folder and of what is ticked, looks for what is wrong with books and offers what can be done: repair it in a new file, or edit the tags. How it works is in [checks.md](checks.md).
 - The folders are rescanned at the start and when the window is back in front, at most once a minute.
 
 ### Rename
@@ -138,7 +143,7 @@ The app runs once: a second start brings the first one's window to the front, an
 `mediadesk.exe` takes:
 
 - `<file>` — shows the file in Media: its folder opens and its details are shown. A second start hands the file to the running app. A file newer than the last scan is found too, by scanning its folder again. A file in none of the added folders gets a notice with a button that adds its folder; a hidden file that the list leaves out, or one in a folder that doesn't answer, gets a notice that says so.
-- `--print-library [--json]` — prints the virtual library as last scanned, also while the app runs. As text it is the path of every video and sound file, one per line. As JSON it is `{folders: [{path, state, reason}], files: [{path, kind, codec, size, modified, available}]}`; `kind` is `video`, `audio`, `subtitles` or `other`, `modified` is in ms since the Unix epoch, and `available` is false for the files of a folder that was offline at the last scan.
+- `--print-library [--json]` — prints the virtual library as last scanned, also while the app runs. As text it is the path of every video and sound file, one per line. As JSON it is `{folders: [{path, state, reason}], files: [{path, kind, codec, size, modified, available}]}`; `kind` is `video`, `audio`, `subtitles`, `book` or `other`, `modified` is in ms since the Unix epoch, and `available` is false for the files of a folder that was offline at the last scan.
 - `--quit`, `--help` and `--version`.
 
 The release exe has no console of its own: it prints into the console it was started from, or into a pipe or a file. Started from Explorer or a shortcut, it shows the text in a message box instead. Bad arguments end with code 2, and a missing file, or settings that can't be read, with code 1; PowerShell and cmd wait for the exit code only when the output is redirected.
@@ -156,6 +161,6 @@ A Cargo workspace and one npm package:
 
 ## Out of scope (first version)
 
-- Books: Book Reader is an app of its own.
+- Reading books, and a library of them: Book Reader is an app of its own. Media Desk works on the files.
 - Converting HDR videos ([tools.md](tools.md)).
 - Playing from Jellyfin and Navidrome, and syncing their libraries.

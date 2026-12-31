@@ -1,3 +1,4 @@
+import { books } from './media/findings'
 import { formatSize } from './shared/format'
 
 /** A file of the runs, and what came of it or is yet to. */
@@ -11,7 +12,7 @@ export type FileRun = { name: string; size: number; took?: number | null; why?: 
 export type Progress =
   | { state: 'idle' }
   | { state: 'running'; doing: string; name: string; at: number; total: number; percent: number; left?: number | null; files: FileRun[] }
-  | { state: 'over'; made: string[]; edited: string[]; saved: number; notes: string[]; stopped: boolean; replaceable: number; files: FileRun[] }
+  | { state: 'over'; made: string[]; edited: string[]; repaired: boolean; saved: number; notes: string[]; stopped: boolean; replaceable: number; files: FileRun[] }
 
 /** `48 min`, `1 h 5 min`. */
 function hoursAndMinutes(minutes: number): string {
@@ -50,7 +51,7 @@ export function fileSize(file: FileRun): string {
 export const newFiles = (count: number): string => (count === 1 ? '1 new file' : `${count} new files`)
 
 /** What came of the tools, in a sentence. */
-export function outcome({ made, edited, saved, stopped }: Extract<Progress, { state: 'over' }>): string {
+export function outcome({ made, edited, repaired, saved, stopped }: Extract<Progress, { state: 'over' }>): string {
   const changed = edited.length === 1 ? edited[0] : `${edited.length} files`
   if (edited.length) {
     const ready = made.length ? `, ${newFiles(made.length)} ${made.length === 1 ? 'is' : 'are'} ready` : ''
@@ -61,6 +62,7 @@ export function outcome({ made, edited, saved, stopped }: Extract<Progress, { st
     return `Stopped. ${newFiles(made.length)} made before that ${made.length === 1 ? 'stays' : 'stay'}`
   }
   if (!made.length) return 'Nothing was changed'
+  if (repaired) return made.length === 1 ? `${made[0]} is repaired` : `${books(made.length)} are repaired`
   const smaller = saved ? `, ${formatSize(saved)} smaller` : ''
   if (made.length === 1) return `${made[0]} is ready${smaller}`
   return `${newFiles(made.length)} are ready${smaller}${smaller && ' together'}`

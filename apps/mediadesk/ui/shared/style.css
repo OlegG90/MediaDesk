@@ -21,6 +21,7 @@
   --tint-video: #0f6cbd;
   --tint-audio: #c239b3;
   --tint-subtitles: #0e7a6b;
+  --tint-book: #8a5a3a;
   --tint-network: #8764b8;
   --radius: 4px;
   --radius-large: 8px;
@@ -53,6 +54,7 @@
     --tint-video: #4cc2ff;
     --tint-audio: #ee8ee4;
     --tint-subtitles: #4fd1ba;
+    --tint-book: #d9a47c;
     --tint-network: #b4a0ff;
   }
 }
@@ -673,6 +675,10 @@ input[type="radio"] {
 
 .icon-subtitles {
   color: var(--tint-subtitles);
+}
+
+.icon-book {
+  color: var(--tint-book);
 }
 
 .icon-network {

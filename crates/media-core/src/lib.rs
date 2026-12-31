@@ -4,8 +4,10 @@
 
 pub mod actions;
 pub mod busy;
+pub mod books;
 pub mod carry;
 pub mod catalogs;
+pub mod checks;
 pub mod codecs;
 pub mod desk;
 pub mod join;

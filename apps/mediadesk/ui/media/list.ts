@@ -4,6 +4,7 @@ import { attempt, button, el, keep, kept, redraw, whenReleased } from '../shared
 import { openFlyout, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
 import { formatDate, formatSize } from '../shared/format'
 import { icon, type IconName } from '../shared/icons'
+import { books } from './findings'
 import {
   emptyIn,
   folderContents,
@@ -36,9 +37,9 @@ interface ViewState {
 
 const SORTS: Record<SortKey, string> = { name: 'Name', folder: 'Folder', date: 'Date modified', size: 'Size' }
 
-const ICONS: Record<FileKind, IconName> = { video: 'video', audio: 'music', subtitles: 'subtitles', other: 'file' }
+const ICONS: Record<FileKind, IconName> = { video: 'video', audio: 'music', subtitles: 'subtitles', book: 'book', other: 'file' }
 
-const KINDS: [FileKind, string][] = [['video', 'Video'], ['audio', 'Audio'], ['subtitles', 'Subtitles']]
+const KINDS: [FileKind, string][] = [['video', 'Video'], ['audio', 'Audio'], ['subtitles', 'Subtitles'], ['book', 'Books']]
 
 const isLayout = (value: unknown): value is Layout => value === 'list' || value === 'icons'
 
@@ -348,7 +349,10 @@ export class FileList {
     this.count.textContent = rows.length ? `${counted.join(', ')} · ${size}` : 'Tick files or folders'
     this.allButton.textContent = isAll ? 'Clear' : 'Select all'
     const entries = this.options.selectionMenu(rows)
-    this.commands.forEach((command, index) => (command.disabled = !rows.length || !!entries[index].disabled))
+    this.commands.forEach((command, index) => {
+      command.disabled = !rows.length || !!entries[index].disabled
+      command.hidden = !!entries[index].hidden
+    })
   }
 
   private get scope(): 'all' | 'folder' {
@@ -536,11 +540,12 @@ export class FileList {
   /** How many files, e.g. `3 videos · 1 audio file · 2 other files`. */
   private countOf(items: Item[]): string {
     const count = (kind: FileKind): number => items.filter(({ entry }) => entry.kind === kind).length
-    const [videos, audio] = [count('video'), count('audio')]
-    const others = items.length - videos - audio
+    const [videos, audio, inBooks] = [count('video'), count('audio'), count('book')]
+    const others = items.length - videos - audio - inBooks
     const parts = []
     if (videos) parts.push(`${videos} ${videos === 1 ? 'video' : 'videos'}`)
     if (audio) parts.push(`${audio} audio ${audio === 1 ? 'file' : 'files'}`)
+    if (inBooks) parts.push(books(inBooks))
     if (others || !parts.length) parts.push(`${others} ${parts.length ? 'other ' : ''}${others === 1 ? 'file' : 'files'}`)
     return parts.join(' · ')
   }

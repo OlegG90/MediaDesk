@@ -28,6 +28,7 @@ const share = source('s2', '\\\\nas\\Download')
 describe('splitName', () => {
   it('finds the extension', () => {
     expect(splitName('A.Film.2020.mkv')).toEqual({ title: 'A.Film.2020', ext: 'MKV' })
+    expect(splitName('A.Book.fb2.zip')).toEqual({ title: 'A.Book', ext: 'FB2.ZIP' })
     expect(splitName('noext')).toEqual({ title: 'noext', ext: '' })
   })
 })

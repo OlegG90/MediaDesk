@@ -110,4 +110,4 @@ If tools from outside are needed later, the way is a description file that names
 
 ## What comes next
 
-Converting HDR.
+Converting HDR. What is wrong with a file is for a check to say, not for a tool: see [checks.md](checks.md).

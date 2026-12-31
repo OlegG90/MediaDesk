@@ -19,6 +19,12 @@ export interface Modules {
 /** The module that changes tags. */
 export const EDIT_TAGS = 'edit-tags'
 
+/** The module that changes the tags of books. */
+export const EDIT_BOOK_TAGS = 'edit-book-tags'
+
+/** The module that says what is wrong with books. */
+export const CHECK_BOOKS = 'check:books'
+
 /** The module that searches the web for the agent. */
 export const WEB_SEARCH = 'web-search'
 

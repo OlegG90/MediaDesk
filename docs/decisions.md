@@ -8,7 +8,7 @@ A new decision is added in the change that carries it out. One that no longer ho
 
 | Date | Decision | Why |
 |---|---|---|
-| 2026-12-19 | **One app of its own for work on media files.** Before, MediaHub was an umbrella over a book, a video and a music app; `zero_version_app` marks that code | It is for changing files, not a common door to three apps. Book Reader is for something else |
+| 2026-12-19 | **One app of its own for work on media files.** Before, MediaHub was an umbrella over a book, a video and a music app; `zero_version_app` marks that code | It is for changing files, not a common door to three apps. Book Reader is for reading; work on the files of books is done here |
 | 2026-12-19 | **One page, Media**, for video and audio; all settings are in System | The base is what the Video section did already |
 | 2026-12-16 | **Tauri 2 with a page in the style of WinUI 3**, not native WinUI 3 | The same stack and process as the maintainer's other apps |
 | 2026-12-16 | **A core that is never modular, and modules that can be turned off** | A small surface that behaves predictably |
@@ -58,5 +58,7 @@ The other decisions about the agent, with the trials behind them, are in [agent.
 | 2026-12-20 | **Tracks are taken out with `ffmpeg`**, not `mkvmerge`, into a new file beside the original | It handles MP4 too, and converting needs it anyway |
 | 2026-12-20 | **Names, languages and marks alone are changed in the MKV itself**, with `mkvpropedit`, which is optional | Seconds instead of a copy of the whole file |
 | 2026-12-25 | **Only where the MKV has room for them.** Without it a new file is made, also with `mkvpropedit` there | `mkvpropedit` puts a list of tracks that got too long at the end of the file, and some players can't play it then |
+| 2026-12-31 | **EPUB and FB2 are checked by the app itself**, in Rust, and their tags are edited in it. The way tried before, Python scripts run as custom actions, was dropped | After a check one must be told what to do about what was found, and the app never sees what comes of an action. Scripts would also need Python beside a portable app |
+| 2026-12-31 | **Checks are a kind of module of their own**, not tools | A tool makes a file, a check only says what it found |
 
 Why tools are built in and not loaded as plugins is in [tools.md](tools.md).
