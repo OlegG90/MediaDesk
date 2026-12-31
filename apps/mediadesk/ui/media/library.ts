@@ -37,6 +37,9 @@ export const kindOf = (source: Source): { label: string; icon: IconName } =>
 /** Whether the file has sound or a picture to read. */
 export const isPlayable = ({ entry: { kind } }: Item): boolean => kind === 'video' || kind === 'audio'
 
+export const isVideo = ({ kind }: Entry): boolean => kind === 'video'
+export const isBook = ({ kind }: Entry): boolean => kind === 'book'
+
 /** Whether the file holds something for its details. */
 export const isReadable = (item: Item): boolean => isPlayable(item) || item.entry.kind === 'book'
 

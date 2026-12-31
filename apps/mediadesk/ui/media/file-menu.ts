@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { openFlyoutLater, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
 import type { Action, Entry } from '../shared/types'
 import { CHECK_BOOKS, isOn } from '../shared/modules'
-import { isOffline, type Item } from './library'
+import { isBook, isOffline, isVideo, type Item } from './library'
 import { counted, type Subject } from './subject'
 
 /** What opens the tools and the checks, by their ids. */
@@ -19,13 +19,15 @@ interface Offer {
 }
 
 /** Whether some tool or check may be for the file. */
-export const hasTools = ({ kind }: Entry): boolean => kind === 'video' || (kind === 'book' && isOn(CHECK_BOOKS))
+export const hasTools = (entry: Entry): boolean => isVideo(entry) || (isBook(entry) && isOn(CHECK_BOOKS))
 
 /** The tools and the checks for a file, or with `many` for the files in a folder or a selection. `what` names it. */
 async function tools(
   what: string, entries: Entry[], many: boolean, away: boolean, runners: ToolRunners,
 ): Promise<FlyoutItem[]> {
-  const offers = await invoke<Offer[]>('file_tools', { keys: entries.map(({ key }) => key) }).catch((): Offer[] => [])
+  // Of many files most may be of no use to a tool.
+  const keys = (many ? entries.filter(hasTools) : entries).map(({ key }) => key)
+  const offers = await invoke<Offer[]>('file_tools', { keys }).catch((): Offer[] => [])
   const item = (id: string, label: string, isFor: (entry: Entry) => boolean, problem?: string): FlyoutItem => {
     const its = entries.filter(isFor)
     return {
@@ -40,7 +42,6 @@ async function tools(
     const its = new Set(keys)
     return item(id, label, ({ key }) => its.has(key), problem)
   })
-  const isBook = ({ kind }: Entry): boolean => kind === 'book'
   return entries.some(isBook) && isOn(CHECK_BOOKS) ? [...own, item(CHECK_BOOKS, 'Check', isBook)] : own
 }
 

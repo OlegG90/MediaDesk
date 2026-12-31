@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
+import { files } from './shared/format'
 import { listen } from '@tauri-apps/api/event'
-import { ChangeList, files } from './shared/changes'
+import { ChangeList } from './shared/changes'
 import { PlacesDialog, type Plan, type Progress } from './places'
 import { attempt, button, el, find } from './shared/dom'
 import { splitLinks } from './links'

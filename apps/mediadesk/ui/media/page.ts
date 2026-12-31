@@ -10,7 +10,7 @@ import { CONVERT, ConvertDialog } from './convert'
 import { DetailsPane } from './details'
 import { hasTools, openFileMenu, openFolderMenu, openWithMenu, selectionTools, type ToolRunners } from './file-menu'
 import { FolderDialog } from './folder-dialog'
-import { buildItems, distinct, isInside, isOffline, isPlayable, placeOf, sourceNames, type Item } from './library'
+import { buildItems, distinct, isBook, isInside, isOffline, isPlayable, isVideo, placeOf, sourceNames, type Item } from './library'
 import { FileList } from './list'
 import { NetworkDialog } from './network-dialog'
 import { EDIT_TRACKS, EditTracksDialog } from './edit-tracks'
@@ -22,8 +22,6 @@ import './style.css'
 /** Coming back to the window rescans the folders, but not more often than this. */
 const RESCAN_AFTER = 60_000
 
-const isVideo = ({ kind }: Entry): boolean => kind === 'video'
-const isBook = ({ kind }: Entry): boolean => kind === 'book'
 const hasName = (entry: Entry): boolean => isVideo(entry) || entry.tags
 
 interface PageOptions {

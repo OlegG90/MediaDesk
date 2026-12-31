@@ -66,3 +66,9 @@ export function formatCodec(name: string): string {
   if (name.startsWith('pcm_')) return 'PCM'
   return CODECS[name] ?? name.toUpperCase()
 }
+
+/** `1 book`, `2 books`. */
+export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
+
+/** `1 file`, `2 files`. */
+export const files = (n: number): string => count(n, 'file')

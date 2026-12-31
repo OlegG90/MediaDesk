@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
-import { ChangeList, files } from '../shared/changes'
+import { files } from '../shared/format'
+import { ChangeList } from '../shared/changes'
 import { attempt, el, find } from '../shared/dom'
 import type { Entry, Outcome, Preview } from '../shared/types'
 import { GROUPS, type NameTemplates, typedIn } from './templates'

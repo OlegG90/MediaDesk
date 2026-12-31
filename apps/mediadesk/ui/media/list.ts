@@ -1,8 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
-import { files as countFiles } from '../shared/changes'
 import { attempt, button, el, keep, kept, redraw, whenReleased } from '../shared/dom'
 import { openFlyout, openFlyoutLater, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
-import { formatDate, formatSize } from '../shared/format'
+import { files as countFiles, formatDate, formatSize } from '../shared/format'
 import { icon, type IconName } from '../shared/icons'
 import { books } from './findings'
 import {
