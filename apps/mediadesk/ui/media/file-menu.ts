@@ -1,9 +1,10 @@
 import { invoke } from '@tauri-apps/api/core'
 import { openFlyout, type FlyoutEntry, type Point } from '../shared/flyout'
 import type { Action, Entry } from '../shared/types'
+import { CHECK_BOOKS, isOn } from '../shared/modules'
 import { isOffline, type Item } from './library'
 
-/** What opens the tools, by their ids: over one file, or over those in a folder. `what` names it. */
+/** What opens the tools and the checks, by their ids: over one file, or over those in a folder. `what` names it. */
 export type ToolRunners = Record<string, (what: string, entries: Entry[], isFolder: boolean) => void>
 
 /** A tool for some files, as the app offers it. */
@@ -16,13 +17,15 @@ interface Offer {
   problem?: string
 }
 
-/** The tools for a file, or for the files in a folder. */
+/** The tools and the checks for a file, or for the files in a folder. */
 async function tools(
   what: string, entries: Entry[], isFolder: boolean, away: boolean, runners: ToolRunners,
 ): Promise<FlyoutEntry[]> {
   const offers = await invoke<Offer[]>('file_tools', { keys: entries.map(({ key }) => key) }).catch((): Offer[] => [])
   // A tool needs the dialog for its options.
-  return offers.filter(({ id }) => runners[id]).map(({ id, label, keys, problem }) => ({
+  const books = entries.filter(({ kind }) => kind === 'book')
+  const check = { label: 'Check…', run: () => runners[CHECK_BOOKS](what, books, isFolder), disabled: away }
+  const own = offers.filter(({ id }) => runners[id]).map(({ id, label, keys, problem }) => ({
     label: `${label}…`,
     note: problem,
     run: () => {
@@ -31,6 +34,7 @@ async function tools(
     },
     disabled: away || !!problem,
   }))
+  return books.length && isOn(CHECK_BOOKS) ? [...own, check] : own
 }
 
 /** Counts the menus asked for: one still waiting for its tools gives way to a later one. */

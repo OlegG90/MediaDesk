@@ -5,7 +5,7 @@
 //! file gets its name only once it is whole. The design is in `docs/tools.md`.
 
 use crate::busy::Write;
-use crate::library::{is_unchanged, Entry, PART};
+use crate::library::{is_unchanged, modified, Entry, PART};
 use crate::modules::{self, Module};
 use crate::programs::Program;
 use crate::rename::{file_name, move_file, stem};
@@ -38,6 +38,10 @@ pub trait Tool: Sync {
     /// The program that can make some changes to this file itself, without a new one.
     fn editor(&self, _file: &Entry) -> Option<&'static Program> {
         None
+    }
+    /// Whether the new file is the same one put right, which is no smaller for it.
+    fn is_repair(&self) -> bool {
+        false
     }
     /// Whether the file itself has room for such a change, as far as can be
     /// told before it is chosen. Reads the file.
@@ -222,6 +226,11 @@ pub fn unchanged(file: &Entry) -> Result<(), String> {
     }
 }
 
+/// The size and time by which a file is known, as they are now.
+pub fn stamp(path: &Path) -> Result<(u64, u64), String> {
+    path.metadata().map(|meta| (meta.len(), modified(&meta))).map_err(|e| e.to_string())
+}
+
 /// The name a new file beside this one gets now.
 pub fn new_name(file: &Entry, extension: &str) -> String {
     file_name(&free(&file.path, extension))
@@ -265,7 +274,6 @@ pub fn free_space(_folder: &Path) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::modified;
     use crate::media::FileKind;
     use crate::programs::FFMPEG;
     use std::fs;

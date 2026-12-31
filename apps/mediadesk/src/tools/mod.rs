@@ -9,7 +9,9 @@ mod matroska;
 
 use crate::file_ops::{self, Operation};
 use media_core::busy::Write;
+use media_core::desk::Desk;
 use media_core::library::Entry;
+use media_core::scanner;
 use media_core::tools::{self, Job, Tool};
 use serde::Serialize;
 use serde_json::Value;
@@ -17,6 +19,8 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tauri::async_runtime::{spawn, spawn_blocking};
+use tauri::{AppHandle, Manager};
 
 /// Every tool, in the order of the menu.
 pub(crate) const ALL: &[&dyn Tool] = &[&edit_tracks::EditTracks, &convert::Convert];
@@ -28,6 +32,12 @@ pub(crate) struct Task {
     options: Value,
 }
 
+impl Task {
+    pub(crate) fn new(tool: &'static dyn Tool, file: Entry, options: Value) -> Self {
+        Task { tool, file, options }
+    }
+}
+
 /// A new file, and the one it was made from.
 #[derive(Clone)]
 struct Made {
@@ -36,6 +46,8 @@ struct Made {
     size: u64,
     /// The original is to stay: something was wrong with it.
     doubtful: bool,
+    /// It is the original put right.
+    repaired: bool,
 }
 
 /// What came of a file, or is yet to.
@@ -78,7 +90,7 @@ impl Listed {
 
 /// The file being worked on.
 struct Now {
-    doing: &'static str,
+    tool: &'static dyn Tool,
     /// Its place among the files.
     at: usize,
     started: Instant,
@@ -128,6 +140,8 @@ pub(crate) struct Report {
     made: Vec<String>,
     /// The names of the files that were changed themselves.
     edited: Vec<String>,
+    /// All the new files are repaired ones.
+    repaired: bool,
     /// What the originals take beyond the new files.
     saved: u64,
     /// What wasn't done, and why.
@@ -172,7 +186,7 @@ impl Runs {
         };
         let job = Arc::new(Job::default());
         state.files[at].fate = Fate::Running { percent: 0, left: None };
-        state.now = Some(Now { doing: task.tool.doing(), at, started: Instant::now(), job: job.clone() });
+        state.now = Some(Now { tool: task.tool, at, started: Instant::now(), job: job.clone() });
         Some((task, job))
     }
 
@@ -184,7 +198,7 @@ impl Runs {
             Ok(tools::Made { edited: true, doubt, .. }) => (Fate::Edited, doubt),
             Ok(tools::Made { path, doubt, .. }) => {
                 let size = path.metadata().map_or(0, |meta| meta.len());
-                state.made.push(Made { original, path, size, doubtful: doubt.is_some() });
+                state.made.push(Made { original, path, size, doubtful: doubt.is_some(), repaired: now.tool.is_repair() });
                 (Fate::Made { new_size: size }, doubt)
             }
             Err(_) if cancelled => (Fate::Stopped, None),
@@ -223,7 +237,7 @@ impl Runs {
             if let Some(now) = &state.now {
                 let (took, percent, size) = (now.started.elapsed(), now.job.percent(), files[now.at].size);
                 let waiting = state.waiting.iter().map(|(_, task)| task.file.size).sum();
-                (doing, name, rest) = (now.doing, files[now.at].name.clone(), left(took, percent, size, waiting));
+                (doing, name, rest) = (now.tool.doing(), files[now.at].name.clone(), left(took, percent, size, waiting));
                 files[now.at].fate = Fate::Running { percent, left: left(took, percent, size, 0) };
             }
             return Progress::Running {
@@ -243,6 +257,7 @@ impl Runs {
         Progress::Over(Report {
             made: state.made.iter().map(name).collect(),
             edited: state.files.iter().filter(|file| matches!(file.fate, Fate::Edited)).map(|file| file.name.clone()).collect(),
+            repaired: !state.made.is_empty() && state.made.iter().all(|made| made.repaired),
             saved: state.made.iter().map(|made| made.original.size.saturating_sub(made.size)).sum(),
             notes: state.files.iter().filter_map(|file| Some(format!("{}: {}", file.name, file.why.as_ref()?))).collect(),
             stopped: state.stopped,
@@ -269,6 +284,22 @@ impl Runs {
     fn replaced(&self, gone: &[PathBuf]) {
         self.0.lock().unwrap().made.retain(|made| !gone.contains(&made.original.path));
     }
+}
+
+/// Works the tasks off in the background, after those that wait already.
+pub(crate) fn start(app: AppHandle, runs: &Runs, tasks: Vec<Task>) {
+    if tasks.is_empty() || !runs.add(tasks) {
+        return;
+    }
+    spawn_blocking(move || {
+        let desk = app.state::<Desk>();
+        // The new file shows up while the next one is made.
+        let rescan = || {
+            let app = app.clone();
+            spawn(async move { scanner::rescan(&app.state::<Desk>()).await });
+        };
+        app.state::<Runs>().work(&|program| desk.find(program), rescan);
+    });
 }
 
 /// How much of the files is done, in percent of their size.
@@ -513,6 +544,7 @@ mod tests {
             path: dir.path().join(new),
             size: 1,
             doubtful,
+            repaired: false,
         };
         let all = [
             made("a", "a (2)", false),

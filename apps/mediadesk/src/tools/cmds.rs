@@ -1,14 +1,14 @@
 //! Commands for the tools: which some files can have, and their runs.
 
-use super::{replace, Progress, Replaced, Runs, Task, ALL};
+use super::{replace, start, Progress, Replaced, Runs, Task, ALL};
 use crate::{window, CmdResult};
 use media_core::desk::Desk;
 use media_core::scanner;
 use media_core::tools::{self, Offer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::async_runtime::{spawn, spawn_blocking};
-use tauri::{AppHandle, Manager, State};
+use tauri::async_runtime::spawn_blocking;
+use tauri::{AppHandle, State};
 
 /// The tools for the files that aren't turned off.
 #[tauri::command(async)]
@@ -74,21 +74,10 @@ pub(crate) fn run_tool(app: AppHandle, desk: State<Desk>, runs: State<Runs>, id:
         if (file.size, file.mtime) != (size, mtime) {
             return Err(format!("{} has changed in the meantime", file.name));
         }
-        Ok(Task { tool, file, options })
+        Ok(Task::new(tool, file, options))
     };
     let tasks = files.into_iter().map(task).collect::<CmdResult<Vec<_>>>()?;
-    if tasks.is_empty() || !runs.add(tasks) {
-        return Ok(());
-    }
-    spawn_blocking(move || {
-        let desk = app.state::<Desk>();
-        // The new file shows up while the next one is made.
-        let rescan = || {
-            let app = app.clone();
-            spawn(async move { scanner::rescan(&app.state::<Desk>()).await });
-        };
-        app.state::<Runs>().work(&|program| desk.find(program), rescan);
-    });
+    start(app, &runs, tasks);
     Ok(())
 }
 

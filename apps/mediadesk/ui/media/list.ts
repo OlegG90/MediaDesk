@@ -36,9 +36,9 @@ interface ViewState {
 
 const SORTS: Record<SortKey, string> = { name: 'Name', folder: 'Folder', date: 'Date modified', size: 'Size' }
 
-const ICONS: Record<FileKind, IconName> = { video: 'video', audio: 'music', subtitles: 'subtitles', other: 'file' }
+const ICONS: Record<FileKind, IconName> = { video: 'video', audio: 'music', subtitles: 'subtitles', book: 'book', other: 'file' }
 
-const KINDS: [FileKind, string][] = [['video', 'Video'], ['audio', 'Audio'], ['subtitles', 'Subtitles']]
+const KINDS: [FileKind, string][] = [['video', 'Video'], ['audio', 'Audio'], ['subtitles', 'Subtitles'], ['book', 'Books']]
 
 const isLayout = (value: unknown): value is Layout => value === 'list' || value === 'icons'
 
@@ -348,7 +348,10 @@ export class FileList {
     this.count.textContent = rows.length ? `${counted.join(', ')} · ${size}` : 'Tick files or folders'
     this.allButton.textContent = isAll ? 'Clear' : 'Select all'
     const entries = this.options.selectionMenu(rows)
-    this.commands.forEach((command, index) => (command.disabled = !rows.length || !!entries[index].disabled))
+    this.commands.forEach((command, index) => {
+      command.disabled = !rows.length || !!entries[index].disabled
+      command.hidden = !!entries[index].hidden
+    })
   }
 
   private get scope(): 'all' | 'folder' {

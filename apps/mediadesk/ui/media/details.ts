@@ -4,14 +4,14 @@ import { formatDate, formatSize } from '../shared/format'
 import { icon } from '../shared/icons'
 import type { Entry } from '../shared/types'
 import { toolMenu, type ToolRunners } from './file-menu'
-import { isOffline, isPlayable, kindOf, type Item } from './library'
+import { isOffline, isReadable, kindOf, type Item } from './library'
 import type { TagsView } from './tags'
 
 /** What is read from a file for its details. */
 export interface Details {
   /** Goes under the name, before the size. */
   summary?: string
-  /** A sound file's tags, above the groups. */
+  /** The tags of a sound file or a book, above the groups. */
   tags?: TagsView
   groups: Group[]
   /** More about the file as a whole. */
@@ -82,7 +82,7 @@ export class DetailsPane {
   async show(item: Item): Promise<void> {
     const again = this.key === item.entry.key
     if (again ? this.editing : this.unsaved) return this.wait(item)
-    const isRead = !isOffline(item.source) && isPlayable(item)
+    const isRead = !isOffline(item.source) && isReadable(item)
     const alike = !this.editing && this.item?.entry.kind === item.entry.kind
     if (!isRead) this.before = null
     else if (!again) this.before = alike ? (this.details ?? this.before) : null

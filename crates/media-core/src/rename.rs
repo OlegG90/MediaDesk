@@ -719,7 +719,7 @@ pub fn stem(name: &str) -> &str {
 }
 
 /// What follows the last dot, if there is one.
-fn extension(name: &str) -> Option<&str> {
+pub(crate) fn extension(name: &str) -> Option<&str> {
     name.rsplit_once('.').map(|(_, extension)| extension)
 }
 

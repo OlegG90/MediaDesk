@@ -4,7 +4,8 @@ import type { Entry } from '../shared/types'
 import type { Details, Group } from './details'
 import { pictureRows, trackLine, type StreamInfo } from './stream'
 import type { VideoFile } from './tracks'
-import { TagsView, type Tags, type TagsOptions } from './tags'
+import { bookTags, type BookInfo } from './books'
+import { soundTags, TagsView, type Tags, type TagsOptions } from './tags'
 
 /** What ffprobe tells of a file. */
 interface TrackInfo {
@@ -23,7 +24,7 @@ interface AudioInfo extends Tags {
   bitRate?: number
 }
 
-type Info = ({ type: 'tracks' } & TrackInfo) | ({ type: 'tagged' } & AudioInfo)
+type Info = ({ type: 'tracks' } & TrackInfo) | ({ type: 'tagged' } & AudioInfo) | ({ type: 'book' } & BookInfo)
 
 /** Containers by ffprobe's names for them. */
 const CONTAINERS: Record<string, string> = {
@@ -45,12 +46,13 @@ export async function readTracks(entry: Entry): Promise<VideoFile> {
   const streams = info.type === 'tracks' ? info.streams : []
   const tracks = streams.filter(({ codecType }) => codecType === 'audio' || codecType === 'subtitle')
   const pictures = streams.filter(({ codecType }) => codecType === 'video')
-  return { entry, tracks, pictures, secs: info.durationSecs }
+  return { entry, tracks, pictures, secs: info.type === 'tracks' ? info.durationSecs : undefined }
 }
 
 /** What the file holds; `tags` hears how saving its tags went. */
 export async function fileDetails(entry: Entry, tags: TagsOptions): Promise<Details> {
   const info = await invoke<Info>('file_details', { key: entry.key })
+  if (info.type === 'book') return bookDetails(entry, info, tags)
   return info.type === 'tagged' ? soundDetails(entry, info, tags) : trackDetails(entry, info)
 }
 
@@ -64,11 +66,21 @@ function soundDetails(entry: Entry, info: AudioInfo, tags: TagsOptions): Details
   if (bitRate != null) sound.push(['Bitrate', formatBitRate(bitRate * 1000)])
   return {
     summary: durationSecs == null ? undefined : formatDuration(durationSecs),
-    tags: new TagsView(entry, info, tags),
+    tags: new TagsView(entry, soundTags(entry, info), tags),
     groups: [
       ...(sound.length ? [{ title: 'Sound', rows: sound }] : []),
       { title: 'Lyrics', text: lyrics ?? '' },
     ],
+  }
+}
+
+/** A book's tags, description and format. */
+function bookDetails(entry: Entry, info: BookInfo, tags: TagsOptions): Details {
+  const { description, format } = info
+  return {
+    tags: new TagsView(entry, bookTags(entry, info), tags),
+    groups: [{ title: 'Description', text: description }],
+    file: [['Format', info.protected ? `${format}, protected with DRM` : format]],
   }
 }
 

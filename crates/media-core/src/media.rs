@@ -12,6 +12,8 @@ pub enum FileKind {
     Video,
     Audio,
     Subtitles,
+    /// An EPUB or an FB2, which may be in a zip.
+    Book,
     /// Not media at all.
     Other,
 }
@@ -22,6 +24,7 @@ const TAGGED: &[&str] = &["mp3", "flac", "m4a", "ogg", "opus", "wav", "aac", "ai
 /// The other sound files: mostly tracks that come apart from a video.
 const SOUND: &[&str] = &["wma", "mka", "ac3", "eac3", "dts", "dtshd", "thd"];
 const SUBTITLES: &[&str] = &["srt", "ass", "ssa", "sub", "idx", "sup", "vtt", "smi"];
+const BOOKS: &[&str] = &["epub", "fb2", "fb2.zip"];
 
 impl FileKind {
     /// What a file is by its name.
@@ -32,6 +35,8 @@ impl FileKind {
             FileKind::Audio
         } else if has_extension(name, SUBTITLES) {
             FileKind::Subtitles
+        } else if has_extension(name, BOOKS) {
+            FileKind::Book
         } else {
             FileKind::Other
         }
@@ -64,6 +69,10 @@ mod tests {
             ("Film.ukr.ac3", FileKind::Audio),
             ("song.mp3", FileKind::Audio),
             ("Film.en.SRT", FileKind::Subtitles),
+            ("Book.EPUB", FileKind::Book),
+            ("Book.fb2", FileKind::Book),
+            ("Book.fb2.zip", FileKind::Book),
+            ("Book.zip", FileKind::Other),
             ("Film.mkv.!qB", FileKind::Other),
             ("x.mp3.txt", FileKind::Other),
             ("mp3", FileKind::Other),

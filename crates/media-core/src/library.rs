@@ -563,7 +563,7 @@ impl Library {
     /// it that carry its name, when it is a video: `Film.ukr.srt` for
     /// `Film.mkv`. One that fits several videos goes to the longest name.
     pub fn beside(&self, files: &[Entry]) -> Vec<Vec<Entry>> {
-        let all = self.collect(|_, entry| (entry.kind != FileKind::Other).then(|| entry.clone()));
+        let all = self.collect(|_, entry| (!matches!(entry.kind, FileKind::Book | FileKind::Other)).then(|| entry.clone()));
         let mut videos: HashMap<(&str, &str), Vec<&Entry>> = HashMap::new();
         for entry in all.iter().filter(|entry| entry.kind == FileKind::Video) {
             videos.entry((&entry.source_id, &entry.folder)).or_default().push(entry);

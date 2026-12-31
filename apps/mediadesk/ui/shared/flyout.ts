@@ -12,6 +12,8 @@ export interface FlyoutItem {
   toggle?: boolean
   count?: number
   disabled?: boolean
+  /** For the bar of commands: left out while it makes no sense. */
+  hidden?: boolean
   /** Opens a submenu with these instead of running. */
   items?: () => Promise<FlyoutEntry[]>
 }

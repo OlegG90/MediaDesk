@@ -5,6 +5,7 @@ use super::names::{self, Given};
 use super::video::{self, VideoInfo};
 use super::{check_edit_tags, ffprobe};
 use crate::CmdResult;
+use media_core::books::{self, BookInfo};
 use media_core::busy::Write;
 use media_core::desk::Desk;
 use media_core::library::Entry;
@@ -22,14 +23,15 @@ use tokio::time::timeout;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Tags are written into a copy of the whole file.
-const TO_WRITE: Duration = Duration::from_secs(120);
+pub(crate) const TO_WRITE: Duration = Duration::from_secs(120);
 
-/// What a file holds: tracks as ffprobe tells them, or tags and sound.
+/// What a file holds: tracks as ffprobe tells them, tags and sound, or the tags of a book.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "lowercase", tag = "type")]
 pub(crate) enum Info {
     Tracks(VideoInfo),
     Tagged(AudioInfo),
+    Book(BookInfo),
 }
 
 /// What was read, kept in memory so opening the same file again is instant.
@@ -37,7 +39,14 @@ pub(crate) enum Info {
 #[derive(Default)]
 pub(crate) struct InfoCache(Mutex<BTreeMap<String, (Entry, Info)>>);
 
-/// The file's tags and sound, or its container, codecs and tracks.
+impl InfoCache {
+    /// Drops what was read of a file that has changed.
+    pub(crate) fn forget(&self, key: &str) {
+        self.0.lock().unwrap().remove(key);
+    }
+}
+
+/// The file's tags and sound, its container, codecs and tracks, or the tags of a book.
 #[tauri::command(async)]
 pub(crate) async fn file_details(desk: State<'_, Desk>, cache: State<'_, InfoCache>, key: String) -> CmdResult<Info> {
     let entry = desk.library.entry(&key)?;
@@ -47,6 +56,8 @@ pub(crate) async fn file_details(desk: State<'_, Desk>, cache: State<'_, InfoCac
     let path = entry.path.clone();
     let info = if has_tags(&entry.name) {
         in_time("the reading", move || audio::probe(&path).map(Info::Tagged)).await?
+    } else if entry.kind == FileKind::Book {
+        in_time("the reading", move || books::read(&path).map(Info::Book)).await?
     } else {
         let ffprobe = ffprobe(&desk)?;
         in_time("the reading", move || video::probe(&ffprobe, &path.to_string_lossy()).map(Info::Tracks)).await?
@@ -65,7 +76,7 @@ pub(crate) async fn set_tags(desk: State<'_, Desk>, cache: State<'_, InfoCache>,
         tags::set_tags(&path, &edit)
     })
     .await?;
-    cache.0.lock().unwrap().remove(&key);
+    cache.forget(&key);
     Ok(())
 }
 
@@ -74,7 +85,7 @@ async fn in_time<T: Send + 'static>(what: &str, work: impl FnOnce() -> CmdResult
     within(TIMEOUT, what, work).await
 }
 
-async fn within<T: Send + 'static>(time: Duration, what: &str, work: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
+pub(crate) async fn within<T: Send + 'static>(time: Duration, what: &str, work: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
     match timeout(time, spawn_blocking(work)).await {
         Ok(Ok(result)) => result,
         Ok(Err(_)) => Err(format!("{what} crashed")),
