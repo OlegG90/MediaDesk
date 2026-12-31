@@ -59,7 +59,7 @@ impl Archive {
         let mut zip = ZipArchive::new(BufReader::new(File::open(path)?))?;
         let mut names = Vec::with_capacity(zip.len());
         for at in 0..zip.len() {
-            let name = zip.name_for_index(at).unwrap_or_default().to_string();
+            let name = zip.name_for_index(at).transpose()?.unwrap_or_default().into_owned();
             // Some programs write UTF-8 without saying so. Only then the file's
             // own header is read, which takes a trip over the network.
             names.push(if name.is_ascii() {

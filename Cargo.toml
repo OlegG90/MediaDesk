@@ -7,7 +7,7 @@ version = "0.1.0"
 authors = ["OlegG90"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 
 [workspace.dependencies]
 media-core = { path = "crates/media-core" }
@@ -19,7 +19,7 @@ tauri = "2"
 lofty = "0.26"
 tempfile = "3"
 tokio = { version = "1", features = ["time"] }
-zip = { version = "7", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.release]
 codegen-units = 1
