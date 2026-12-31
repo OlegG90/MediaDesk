@@ -4,6 +4,7 @@ import { attempt, button, el, keep, kept, redraw, whenReleased } from '../shared
 import { openFlyout, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
 import { formatDate, formatSize } from '../shared/format'
 import { icon, type IconName } from '../shared/icons'
+import { books } from './findings'
 import {
   emptyIn,
   folderContents,
@@ -539,12 +540,12 @@ export class FileList {
   /** How many files, e.g. `3 videos · 1 audio file · 2 other files`. */
   private countOf(items: Item[]): string {
     const count = (kind: FileKind): number => items.filter(({ entry }) => entry.kind === kind).length
-    const [videos, audio, books] = [count('video'), count('audio'), count('book')]
-    const others = items.length - videos - audio - books
+    const [videos, audio, inBooks] = [count('video'), count('audio'), count('book')]
+    const others = items.length - videos - audio - inBooks
     const parts = []
     if (videos) parts.push(`${videos} ${videos === 1 ? 'video' : 'videos'}`)
     if (audio) parts.push(`${audio} audio ${audio === 1 ? 'file' : 'files'}`)
-    if (books) parts.push(`${books} ${books === 1 ? 'book' : 'books'}`)
+    if (inBooks) parts.push(books(inBooks))
     if (others || !parts.length) parts.push(`${others} ${parts.length ? 'other ' : ''}${others === 1 ? 'file' : 'files'}`)
     return parts.join(' · ')
   }

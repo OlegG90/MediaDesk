@@ -41,7 +41,7 @@ export interface Tags {
 }
 
 /** The tags of a sound file. Lyrics have a place of their own below the facts. */
-export function soundTags({ key }: Entry, tags: Tags): TagSheet {
+export function soundTags(key: string, tags: Tags): TagSheet {
   const fields: TagField[] = [
     { key: 'title', label: 'Title', value: tags.title ?? '' },
     { key: 'artist', label: 'Artist', value: tags.artist ?? '' },
@@ -57,7 +57,7 @@ export function soundTags({ key }: Entry, tags: Tags): TagSheet {
       const edit = Object.fromEntries(Object.entries(changed).map(([name, value]) => [name, name === 'track' ? Number(value) : value]))
       await invoke('set_tags', { key, edit })
       const now = Object.fromEntries(Object.entries(edit).map(([name, value]) => [name, value || undefined]))
-      return soundTags({ key } as Entry, { ...tags, ...now })
+      return soundTags(key, { ...tags, ...now })
     },
   }
 }

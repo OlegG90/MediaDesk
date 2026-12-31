@@ -1,6 +1,6 @@
 //! The zip that an EPUB is, and that an FB2 may be in.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
@@ -51,6 +51,7 @@ pub(super) struct Archive {
     zip: ZipArchive<BufReader<File>>,
     /// In the order of the zip's list.
     names: Vec<String>,
+    places: HashMap<String, usize>,
 }
 
 impl Archive {
@@ -58,11 +59,17 @@ impl Archive {
         let mut zip = ZipArchive::new(BufReader::new(File::open(path)?))?;
         let mut names = Vec::with_capacity(zip.len());
         for at in 0..zip.len() {
-            let file = zip.by_index_raw(at)?;
-            // Some programs write UTF-8 without saying so.
-            names.push(std::str::from_utf8(file.name_raw()).map_or_else(|_| file.name().to_string(), str::to_string));
+            let name = zip.name_for_index(at).unwrap_or_default().to_string();
+            // Some programs write UTF-8 without saying so. Only then the file's
+            // own header is read, which takes a trip over the network.
+            names.push(if name.is_ascii() {
+                name
+            } else {
+                std::str::from_utf8(zip.by_index_raw(at)?.name_raw()).map_or(name, str::to_string)
+            });
         }
-        Ok(Archive { zip, names })
+        let places = names.iter().cloned().zip(0..).collect();
+        Ok(Archive { zip, names, places })
     }
 
     pub fn names(&self) -> &[String] {
@@ -70,11 +77,11 @@ impl Archive {
     }
 
     pub fn has(&self, name: &str) -> bool {
-        self.place(name).is_some()
+        self.places.contains_key(name)
     }
 
     fn place(&self, name: &str) -> Option<usize> {
-        self.names.iter().position(|one| one == name)
+        self.places.get(name).copied()
     }
 
     /// What the file in it holds, or `None` when there is no such file.
@@ -100,16 +107,9 @@ impl Archive {
 
     /// Whether the file is the first one in the zip, and whether it is stored as it is.
     pub fn is_first_and_stored(&mut self, name: &str) -> Result<(bool, bool), Trouble> {
-        let mut starts = Vec::with_capacity(self.names.len());
-        let mut found = (0, false);
-        for (at, one) in self.names.iter().enumerate() {
-            let file = self.zip.by_index_raw(at)?;
-            starts.push(file.header_start());
-            if one == name {
-                found = (file.header_start(), file.compression() == CompressionMethod::Stored);
-            }
-        }
-        Ok((starts.iter().min() == Some(&found.0), found.1))
+        let Some(at) = self.place(name) else { return Ok((false, false)) };
+        let file = self.zip.by_index_raw(at)?;
+        Ok((file.header_start() == 0, file.compression() == CompressionMethod::Stored))
     }
 
     /// Writes the zip anew to `to`, with other bytes in some of its files. All

@@ -119,8 +119,12 @@ impl<C: Check> Tool for Repair<C> {
         if !before.findings.iter().any(|finding| finding.remedy == Remedy::Repair) {
             return Err("there is nothing to repair".into());
         }
+        // Each step is short; between them the user may have stopped it.
+        let goes_on = || if job.is_cancelled() { Err("cancelled".to_string()) } else { Ok(()) };
+        goes_on()?;
         job.progress(25);
         self.0.repair(file, output)?;
+        goes_on()?;
         job.progress(60);
         let after = self.0.check(output, &file.name)?.findings;
         if let Some(wrong) = after.iter().find(|finding| finding.remedy == Remedy::Repair || !before.findings.contains(finding)) {

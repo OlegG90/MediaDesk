@@ -104,7 +104,8 @@
   width: 600px;
 }
 
-.tool-dialog h2 {
+.tool-dialog h2,
+.check-dialog h2 {
   margin-bottom: 4px;
 }
 
@@ -220,7 +221,8 @@
   margin-top: 16px;
 }
 
-.tool-dialog .dialog-buttons button {
+.tool-dialog .dialog-buttons button,
+.check-dialog .dialog-buttons button {
   flex: 1;
 }
 
@@ -307,10 +309,6 @@
   width: 680px;
 }
 
-.check-dialog h2 {
-  margin-bottom: 4px;
-}
-
 .check-dialog p {
   margin: 2px 0 0;
   overflow-wrap: anywhere;
@@ -393,7 +391,6 @@
 }
 
 .finding .grow {
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
@@ -425,8 +422,4 @@
 
 .check-dialog .dialog-buttons {
   margin-top: 14px;
-}
-
-.check-dialog .dialog-buttons button {
-  flex: 1;
 }

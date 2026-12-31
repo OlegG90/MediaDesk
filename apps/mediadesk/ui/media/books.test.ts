@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Entry } from '../shared/types'
-import { joinAuthors, languageName, splitAuthors } from './books'
+import { joinAuthors, splitAuthors } from './books'
 import { compare, isFine, isRepairable, summary, verdict, type Finding, type Result } from './findings'
 
 it('keeps the names of authors apart', () => {
@@ -9,10 +9,6 @@ it('keeps the names of authors apart', () => {
   }
   expect(joinAuthors(['A B', 'C D'])).toBe('A B, C D')
   expect(splitAuthors(' A B ,, C D; ')).toEqual(['A B ,, C D'])
-})
-
-it('says a language by its name', () => {
-  expect(['en', 'uk', '', 'not a code!'].map(languageName)).toEqual(['English', 'Ukrainian', '', 'not a code!'])
 })
 
 const ERROR: Finding = { text: 'x', place: 'y', weight: 'error', remedy: 'none' }

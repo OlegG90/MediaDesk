@@ -1,3 +1,4 @@
+import { books } from './media/findings'
 import { formatSize } from './shared/format'
 
 /** A file of the runs, and what came of it or is yet to. */
@@ -61,7 +62,7 @@ export function outcome({ made, edited, repaired, saved, stopped }: Extract<Prog
     return `Stopped. ${newFiles(made.length)} made before that ${made.length === 1 ? 'stays' : 'stay'}`
   }
   if (!made.length) return 'Nothing was changed'
-  if (repaired) return made.length === 1 ? `${made[0]} is repaired` : `${made.length} books are repaired`
+  if (repaired) return made.length === 1 ? `${made[0]} is repaired` : `${books(made.length)} are repaired`
   const smaller = saved ? `, ${formatSize(saved)} smaller` : ''
   if (made.length === 1) return `${made[0]} is ready${smaller}`
   return `${newFiles(made.length)} are ready${smaller}${smaller && ' together'}`

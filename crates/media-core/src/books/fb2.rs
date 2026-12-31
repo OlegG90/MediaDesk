@@ -1,10 +1,10 @@
 //! FB2: one XML file with the text, the notes, the pictures and the tags.
 
 use super::archive::{Archive, Trouble};
-use super::xml::{self, changed, element, line, Change, Element, Text};
+use super::xml::{self, changed, element, Change, Element, Lines, Text};
 use super::{instead, lines, BookEdit, BookTags};
 use crate::checks::{Finding, Remedy, Weight};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -217,8 +217,9 @@ pub(super) fn check(path: &Path) -> Result<Vec<Finding>, String> {
             None => Finding::new("The text has no section", "body", Weight::Warning, Remedy::None),
         });
     }
-    pictures(source, &root, &mut found);
-    links(source, &root, &mut found);
+    let lines = Lines::of(source);
+    pictures(source, &lines, &root, &mut found);
+    links(&lines, &root, &mut found);
     Ok(found)
 }
 
@@ -232,19 +233,20 @@ pub(super) fn missing_tags(tags: &BookTags, place: &str) -> Vec<Finding> {
     missing.into_iter().filter(|(is, ..)| *is).map(|(_, text, weight)| Finding::new(text, place, weight, Remedy::Tags)).collect()
 }
 
-fn pictures(source: &str, root: &Element, found: &mut Vec<Finding>) {
+fn pictures(source: &str, lines: &Lines, root: &Element, found: &mut Vec<Finding>) {
     let covers: HashSet<_> = root.all().filter(|one| one.is("coverpage")).flat_map(Element::all).map(|one| one.outer.start).collect();
+    let data: HashMap<_, _> = root.children_named("binary").filter_map(|one| Some((one.attribute("id")?, one))).collect();
     let mut seen = HashSet::new();
     for image in root.all().filter(|one| one.is("image")) {
         let Some(name) = image.attribute("href").filter(|name| seen.insert(*name)) else { continue };
         let what = if covers.contains(&image.outer.start) { "The picture of the cover" } else { "A picture" };
         let id = name.trim_start_matches('#');
-        let Some(data) = root.children_named("binary").find(|one| one.attribute("id") == Some(id)) else {
-            found.push(Finding::error(format!("{what} is missing"), format!("{name}, line {}", line(source, image.outer.start))));
+        let Some(data) = data.get(id) else {
+            found.push(Finding::error(format!("{what} is missing"), format!("{name}, line {}", lines.at(image.outer.start))));
             continue;
         };
         if !is_base64(&source[data.inner.clone()]) {
-            found.push(Finding::error(format!("{what} is broken"), format!("{name}, line {}", line(source, data.outer.start))));
+            found.push(Finding::error(format!("{what} is broken"), format!("{name}, line {}", lines.at(data.outer.start))));
         }
     }
 }
@@ -266,13 +268,13 @@ fn is_base64(text: &str) -> bool {
     count > 1 && count % 4 != 1 && (fill == 0 || (fill <= 2 && (count + fill) % 4 == 0))
 }
 
-fn links(source: &str, root: &Element, found: &mut Vec<Finding>) {
+fn links(lines: &Lines, root: &Element, found: &mut Vec<Finding>) {
     let ids: HashSet<_> = root.all().filter_map(|one| one.attribute("id")).collect();
     let mut seen = HashSet::new();
     for link in root.all().filter(|one| one.is("a")) {
         let Some(target) = link.attribute("href").and_then(|href| href.strip_prefix('#')) else { continue };
         if !ids.contains(target) && seen.insert(target) {
-            let place = format!("#{target}, line {}", line(source, link.outer.start));
+            let place = format!("#{target}, line {}", lines.at(link.outer.start));
             found.push(Finding::new("A link leads nowhere", place, Weight::Warning, Remedy::None));
         }
     }

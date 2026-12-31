@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { EDIT_BOOK_TAGS } from '../shared/modules'
 import type { Entry } from '../shared/types'
+import { language as languageOf } from './stream'
 import type { TagSheet } from './tags'
 
 /** What the tags of a book say; empty where there is nothing. */
@@ -31,17 +32,6 @@ export function joinAuthors(authors: string[]): string {
 export const splitAuthors = (text: string): string[] =>
   text.split(text.includes(';') ? ';' : ',').map((name) => name.trim()).filter(Boolean)
 
-const languages = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' })
-
-/** `English` for `en`; what isn't a language stays as the file has it. */
-export function languageName(code: string): string {
-  try {
-    return languages.of(code) ?? code
-  } catch {
-    return code
-  }
-}
-
 /** The tags of a book. */
 export function bookTags(entry: Entry, tags: BookTags): TagSheet {
   const { title, authors, series, number, language, description } = tags
@@ -51,7 +41,7 @@ export function bookTags(entry: Entry, tags: BookTags): TagSheet {
       ['Title', title],
       ['Authors', authors.join(', ')],
       ['Series', [series, number].filter(Boolean).join(', ')],
-      ['Language', language && languageName(language)],
+      ['Language', language && languageOf(language)],
     ],
     fields: [
       { key: 'title', label: 'Title', value: title },

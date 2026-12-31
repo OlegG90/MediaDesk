@@ -47,12 +47,14 @@ export function verdict(result: Result): { text: string; tone: 'error' | 'warn' 
   return { text, tone: errors ? 'error' : 'warn' }
 }
 
+const collator = new Intl.Collator(undefined, { numeric: true })
+
 /** The worst first: those with more errors, then with more warnings, then by name. */
 export function compare(a: Result, b: Result): number {
   const rank = (result: Result): number => ('failed' in result ? 1 : 0)
   return (
     of(b, 'error') - of(a, 'error') || of(b, 'warning') - of(a, 'warning') || rank(b) - rank(a) ||
-    a.entry.name.localeCompare(b.entry.name, undefined, { numeric: true })
+    collator.compare(a.entry.name, b.entry.name)
   )
 }
 

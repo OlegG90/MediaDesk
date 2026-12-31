@@ -66,7 +66,7 @@ function soundDetails(entry: Entry, info: AudioInfo, tags: TagsOptions): Details
   if (bitRate != null) sound.push(['Bitrate', formatBitRate(bitRate * 1000)])
   return {
     summary: durationSecs == null ? undefined : formatDuration(durationSecs),
-    tags: new TagsView(entry, soundTags(entry, info), tags),
+    tags: new TagsView(entry, soundTags(entry.key, info), tags),
     groups: [
       ...(sound.length ? [{ title: 'Sound', rows: sound }] : []),
       { title: 'Lyrics', text: lyrics ?? '' },

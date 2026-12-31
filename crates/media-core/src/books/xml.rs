@@ -80,8 +80,27 @@ fn named(bytes: &[u8]) -> Result<&'static Encoding, String> {
 }
 
 /// The number of the line that has the byte `at`, from one.
-pub(super) fn line(text: &str, at: usize) -> usize {
+fn line(text: &str, at: usize) -> usize {
     text.as_bytes()[..at.min(text.len())].iter().filter(|&&byte| byte == b'\n').count() + 1
+}
+
+/// Where the lines of a text end, for asking about many places in it.
+pub(super) struct Lines(Vec<usize>);
+
+impl Lines {
+    pub fn of(text: &str) -> Self {
+        Lines(text.match_indices('\n').map(|(at, _)| at).collect())
+    }
+
+    /// The number of the line that has the byte `at`, from one.
+    pub fn at(&self, at: usize) -> usize {
+        self.0.partition_point(|&end| end < at) + 1
+    }
+}
+
+/// What a name stands for, by XML or by HTML.
+pub(super) fn any_entity(name: &str) -> Option<&'static str> {
+    resolve_xml_entity(name).or_else(|| resolve_html5_entity(name))
 }
 
 /// The name without what stands before a colon.
@@ -142,7 +161,7 @@ impl Element {
 
     /// The words in it and in what it holds, with single spaces.
     pub fn text(&self, source: &str) -> String {
-        self.raw_text(source).split_whitespace().collect::<Vec<_>>().join(" ")
+        super::one_line(&self.raw_text(source))
     }
 
     /// The same with the spaces and the lines as they are.
@@ -154,9 +173,8 @@ impl Element {
                 Event::Text(part) => text.push_str(&part),
                 Event::CData(part) => text.push_str(&part),
                 Event::GeneralRef(name) => {
-                    let known = |name: &str| resolve_xml_entity(name).or_else(|| resolve_html5_entity(name));
                     let raw = format!("&{};", &*name);
-                    text.push_str(&unescape_with(&raw, known).unwrap_or_default());
+                    text.push_str(&unescape_with(&raw, any_entity).unwrap_or_default());
                 }
                 Event::Eof => break,
                 _ => {}

@@ -3,10 +3,10 @@
 
 use super::archive::{Archive, Trouble};
 use super::fb2::missing_tags;
-use super::xml::{changed, Change, Element, Malformed, Text};
+use super::xml::{any_entity, changed, Change, Element, Malformed, Text};
 use super::{instead, lines, one_line, BookEdit, BookInfo, BookTags};
 use crate::checks::{Checked, Finding, Remedy, Weight};
-use quick_xml::escape::{escape, resolve_html5_entity, resolve_xml_entity, unescape_with};
+use quick_xml::escape::{escape, unescape_with};
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasher, RandomState};
 use std::path::Path;
@@ -27,16 +27,22 @@ struct Package {
     root: Element,
 }
 
-/// Where the package is by the container, if there is one there.
-fn named_package(zip: &mut Archive) -> Result<Option<String>, Trouble> {
-    let Some(bytes) = zip.read(CONTAINER) else { return Ok(None) };
-    let bytes = match bytes {
-        Err(Trouble::Broken(_)) => return Ok(None),
-        bytes => bytes?,
-    };
-    let root = Text::decode(&bytes).ok().and_then(|text| text.parse(false).ok());
-    let name = root.as_ref().and_then(|root| root.all().find(|one| one.is("rootfile"))).and_then(|one| one.attribute("full-path"));
-    Ok(name.filter(|name| zip.has(name)).map(str::to_string))
+/// One of the small files that say something of the book, or `None` when it
+/// isn't there or makes no sense.
+fn side_file(zip: &mut Archive, name: &str) -> Result<Option<Element>, Trouble> {
+    match zip.read(name) {
+        None | Some(Err(Trouble::Broken(_))) => Ok(None),
+        Some(bytes) => Ok(Text::decode(&bytes?).ok().and_then(|text| text.parse(false).ok())),
+    }
+}
+
+/// Where the package is, and whether the container says so; without that it is
+/// the only one in the zip.
+fn locate(zip: &mut Archive) -> Result<Option<(String, bool)>, Trouble> {
+    let root = side_file(zip, CONTAINER)?;
+    let named = root.as_ref().and_then(|root| root.all().find(|one| one.is("rootfile"))).and_then(|one| one.attribute("full-path"));
+    let named = named.filter(|name| zip.has(name)).map(|name| (name.to_string(), true));
+    Ok(named.or_else(|| Some((only_package(zip)?, false))))
 }
 
 /// The only package in the zip, when there is exactly one.
@@ -56,18 +62,13 @@ fn open_package(zip: &mut Archive, name: String) -> Result<Result<Package, Malfo
 
 /// The package wherever it is: a book without a container still has its tags.
 fn find_package(zip: &mut Archive) -> Result<Package, Trouble> {
-    let name = named_package(zip)?.or_else(|| only_package(zip));
-    let name = name.ok_or_else(|| Trouble::Broken("the package, where the tags of an EPUB are, isn't there".into()))?;
+    let (name, _) = locate(zip)?.ok_or_else(|| Trouble::Broken("the package, where the tags of an EPUB are, isn't there".into()))?;
     open_package(zip, name)?.map_err(|e| Trouble::Broken(format!("its package isn't well-formed: line {}: {}", e.line, e.why)))
 }
 
 /// Whether DRM keeps the book closed: more than fonts is encrypted.
 fn is_protected(zip: &mut Archive) -> Result<bool, Trouble> {
-    let bytes = match zip.read(ENCRYPTION) {
-        None | Some(Err(Trouble::Broken(_))) => return Ok(false),
-        Some(bytes) => bytes?,
-    };
-    let Some(root) = Text::decode(&bytes).ok().and_then(|text| text.parse(false).ok()) else { return Ok(false) };
+    let Some(root) = side_file(zip, ENCRYPTION)? else { return Ok(false) };
     let files = root.all().filter(|one| one.is("EncryptedData"));
     let ways: Vec<_> = files.filter_map(|one| one.child("EncryptionMethod")?.attribute("Algorithm")).collect();
     Ok(ways.iter().any(|way| !OBFUSCATED.contains(way)))
@@ -197,8 +198,7 @@ impl Package {
             }
             text.push_str(words);
         }
-        let known = |name: &str| resolve_xml_entity(name).or_else(|| resolve_html5_entity(name));
-        lines(unescape_with(&text, known).map_or_else(|_| text.clone(), String::from).lines())
+        lines(unescape_with(&text, any_entity).map_or_else(|_| text.clone(), String::from).lines())
     }
 
     /// A new element of the Dublin Core, where the title and the like are from.
@@ -312,10 +312,13 @@ impl Package {
         (all, collection)
     }
 
+    fn is_free(&self, id: &str) -> bool {
+        !self.root.all().any(|one| one.attribute("id") == Some(id))
+    }
+
     /// An id that nothing in the package has.
     fn free_id(&self, id: &str) -> String {
-        let is_free = |id: &String| !self.root.all().any(|one| one.attribute("id") == Some(id));
-        std::iter::once(id.to_string()).chain((2u32..).map(|n| format!("{id}-{n}"))).find(is_free).expect("the numbers don't run out")
+        std::iter::once(id.to_string()).chain((2u32..).map(|n| format!("{id}-{n}"))).find(|id| self.is_free(id)).expect("the numbers don't run out")
     }
 
     fn has_identifier(&self) -> bool {
@@ -331,8 +334,7 @@ impl Package {
         if let Some(one) = self.named("identifier").find(|one| wanted.is_some() && one.attribute("id") == wanted) {
             return self.changed(vec![one.filled(source, &identifier)], &[]);
         }
-        let is_free = |id: &&str| !self.root.all().any(|one| one.attribute("id") == Some(id));
-        let id = wanted.filter(is_free).map_or_else(|| self.free_id("book-id"), str::to_string);
+        let id = wanted.filter(|id| self.is_free(id)).map_or_else(|| self.free_id("book-id"), str::to_string);
         let mut changes = Vec::new();
         if wanted != Some(id.as_str()) {
             changes.push(self.root.with_attribute(source, "unique-identifier", &id));
@@ -388,18 +390,12 @@ fn look(path: &Path, found: &mut Vec<Finding>) -> Result<bool, Trouble> {
         }
     }
     found.extend(wrong_type(&mut zip)?.map(|text| repairable(text, TYPE_FILE)));
-    let name = match named_package(&mut zip)? {
-        Some(name) => name,
-        None => {
-            let text = if zip.has(CONTAINER) { "It doesn’t say where the package is" } else { "The file that says where the package is, is missing" };
-            let Some(name) = only_package(&zip) else {
-                found.push(Finding::error(text, CONTAINER));
-                return Ok(false);
-            };
-            found.push(repairable(text, CONTAINER));
-            name
-        }
-    };
+    let place = locate(&mut zip)?;
+    if !matches!(place, Some((_, true))) {
+        let text = if zip.has(CONTAINER) { "It doesn’t say where the package is" } else { "The file that says where the package is, is missing" };
+        found.push(if place.is_some() { repairable(text, CONTAINER) } else { Finding::error(text, CONTAINER) });
+    }
+    let Some((name, _)) = place else { return Ok(false) };
     if broken.contains(&name) {
         return Ok(false);
     }
@@ -516,13 +512,10 @@ pub(super) fn repair(from: &Path, to: &Path) -> Result<(), String> {
     let repair = || {
         let mut zip = Archive::open(from)?;
         let mut new = BTreeMap::new();
-        let name = match named_package(&mut zip)? {
-            Some(name) => Some(name),
-            None => only_package(&zip).inspect(|name| {
-                new.insert(CONTAINER.to_string(), container(name).into_bytes());
-            }),
-        };
-        if let Some(name) = name {
+        if let Some((name, is_named)) = locate(&mut zip)? {
+            if !is_named {
+                new.insert(CONTAINER.to_string(), container(&name).into_bytes());
+            }
             if let Ok(package) = open_package(&mut zip, name)? {
                 if !package.has_identifier() {
                     new.extend(instead(&package.name, &package.text, &package.identified()));
