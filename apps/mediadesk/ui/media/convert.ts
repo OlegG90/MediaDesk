@@ -3,6 +3,7 @@ import { el, factList, find } from '../shared/dom'
 import { formatSize } from '../shared/format'
 import type { Entry } from '../shared/types'
 import { firstChoice, planOf, resolutions, soundChoices, type Choice, type Job, type Left, type Plan } from './converting'
+import { leftOut } from './subject'
 import { ToolDialog } from './tool-dialog'
 import type { VideoFile } from './tracks'
 
@@ -104,6 +105,7 @@ export class ConvertDialog extends ToolDialog {
     const all: [string, string][] = [
       ...grouped(jobs, change, ({ file }) => file),
       ...grouped(left, ({ why }: Left) => `Left as it is: ${why}`, ({ file }) => file),
+      ...leftOut(this.others),
     ]
     if (!jobs.length) {
       const hint: [string, string][] = left.some(({ hardly }) => hardly) ? [['New', 'None. Choose another resolution or quality.']] : [['New', 'None']]

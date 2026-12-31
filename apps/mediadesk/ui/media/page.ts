@@ -8,9 +8,9 @@ import { fileDetails } from './detail'
 import { CheckBooksDialog } from './check-books'
 import { CONVERT, ConvertDialog } from './convert'
 import { DetailsPane } from './details'
-import { openFileMenu, openFolderMenu, openWithMenu, type ToolRunners } from './file-menu'
+import { hasTools, openFileMenu, openFolderMenu, openWithMenu, selectionTools, type ToolRunners } from './file-menu'
 import { FolderDialog } from './folder-dialog'
-import { buildItems, isInside, isOffline, isPlayable, placeOf, sourceNames, type Item } from './library'
+import { buildItems, distinct, isBook, isInside, isOffline, isPlayable, isVideo, placeOf, sourceNames, type Item } from './library'
 import { FileList } from './list'
 import { NetworkDialog } from './network-dialog'
 import { EDIT_TRACKS, EditTracksDialog } from './edit-tracks'
@@ -22,8 +22,6 @@ import './style.css'
 /** Coming back to the window rescans the folders, but not more often than this. */
 const RESCAN_AFTER = 60_000
 
-const isVideo = ({ kind }: Entry): boolean => kind === 'video'
-const isBook = ({ kind }: Entry): boolean => kind === 'book'
 const hasName = (entry: Entry): boolean => isVideo(entry) || entry.tags
 
 interface PageOptions {
@@ -60,9 +58,9 @@ export class MediaPage {
   private readonly dialogs = [this.rename, this.arrange, this.network, this.newFolder, this.editTracks, this.convert, this.checkBooks]
   /** What opens the tools and the checks, by their ids. */
   private readonly tools: ToolRunners = {
-    [EDIT_TRACKS]: (what, entries, isFolder) => this.editTracks.show(what, entries, isFolder),
-    [CONVERT]: (what, entries, isFolder) => this.convert.show(what, entries, isFolder),
-    [CHECK_BOOKS]: (what, entries, isFolder) => this.checkBooks.show(what, entries, isFolder),
+    [EDIT_TRACKS]: (subject) => this.editTracks.show(subject),
+    [CONVERT]: (subject) => this.convert.show(subject),
+    [CHECK_BOOKS]: (subject) => this.checkBooks.show(subject),
   }
   private readonly options: PageOptions
   private items: Item[] = []
@@ -205,12 +203,13 @@ export class MediaPage {
         : { kind: 'folder', sourceId: row.folder.source.id, folder: row.folder.path.join('/') },
     )
     const from = new Set(rows.map((row) => sourceOf(row).id))
-    const files = filesOf(rows).map(({ entry }) => entry)
-    const [named, books] = [files.filter(hasName), files.filter(isBook)]
-    const what = (chosen: Entry[]): string => (chosen.length === 1 ? chosen[0].name : 'the selection')
+    const items = filesOf(rows)
+    const files = items.map(({ entry }) => entry)
+    const named = files.filter(hasName)
+    const what = named.length === 1 ? named[0].name : 'the selection'
     return [
-      { label: 'Ask the agent…', run: () => this.options.ask(what(named), named), disabled: !named.length },
-      { label: 'Check…', run: () => this.checkBooks.show(what(books), books, books.length > 1), hidden: !books.length || !isOn(CHECK_BOOKS) },
+      { label: 'Tools', run: () => {}, items: () => selectionTools(distinct(items).map(({ entry }) => entry), this.tools), disabled: !files.some(hasTools) },
+      { label: 'Ask the agent…', run: () => this.options.ask(what, named), disabled: !named.length },
       ...this.carryMenu(targets, from.size === 1 ? [...from][0] : null, false, () => void this.list.done(rows)),
     ]
   }
@@ -262,7 +261,7 @@ export class MediaPage {
       { label: 'New folder…', run: () => this.showNewFolder(source, folder), disabled: away },
       ...this.carryMenu(targets, source.id, away),
     ]
-    return openFolderMenu(name, entries.filter((entry) => isVideo(entry) || isBook(entry)), away, at, menu, this.tools)
+    return openFolderMenu(name, entries, away, at, menu, this.tools)
   }
 
   private refreshNow(): void {

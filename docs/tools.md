@@ -15,7 +15,7 @@ A tool is one operation on one file. It describes itself and does the work; the 
 | `run(…)` | Writes the new file, reports progress, can be cancelled |
 | `editor(file)`, `has_room(file)`, `is_edit(options)`, `edit(…)` | For a tool that can also change the file itself: the program that does it, whether the file has room for a change, whether the user chose so, and the change |
 
-The tools are listed in `tools::ALL`. The window asks for those of some files and gets `{id, label, keys, problem?}`; they are in the menu of a file and of a folder, and under "Tools" in a file's details. A new tool needs an entry in that list and the dialog for its options, which `media/page.ts` gives in `tools` under the tool's id. `media/tool-dialog.ts` has what such dialogs share: it reads the files, and starts the tool with the choice.
+The tools are listed in `tools::ALL`. The window asks for those of some files and gets `{id, label, keys, problem?}`; they are in the menu of a file and of a folder, under "Tools" in a file's details, and under "Tools" for what is ticked, in the bar over the list and in its menu. For a folder and for what is ticked, a line under the tool says how many files it would take, those in subfolders too; its dialog says so again, and which other files are left out and why. A new tool needs an entry in that list and the dialog for its options, which `media/page.ts` gives in `tools` under the tool's id. `media/tool-dialog.ts` has what such dialogs share: it reads the files, and starts the tool with the choice.
 
 ## The rules for every tool
 
@@ -51,7 +51,7 @@ Closing the app while files are being made asks whether to stop; hiding it in th
 
 ## Edit tracks
 
-For videos in MKV, WebM, MP4, M4V, MOV and AVI. The dialog lists the sound tracks and subtitles, each with a tick: ticked ones stay. A pencil opens a track's name, its language and the marks Default and Forced. For a folder, files with the same tracks are one group, for which the choice is made once; a group where nothing is different is left alone.
+For videos in MKV, WebM, MP4, M4V, MOV and AVI. The dialog lists the sound tracks and subtitles, each with a tick: ticked ones stay. A pencil opens a track's name, its language and the marks Default and Forced. For a folder or a selection, files with the same tracks are one group, for which the choice is made once; a group where nothing is different is left alone.
 
 What comes of it depends on the choice:
 
@@ -99,7 +99,7 @@ All else is copied as in Edit tracks: other sound, subtitles, chapters, names, m
 
 **The graphics chip gets a bitrate**, because it has no quality to aim at that works everywhere, and by itself takes one far too low. It gets 1.8 times what the processor would need: several times faster, bigger, and still without some of the fine detail in dark pictures. It encodes 8 bits only. With most ways to keep to a bitrate it leaves out frames without a word, so it is told `u_vbr`, and the frames that go in and come out are counted: a file that lacks some isn't kept. What it writes lacks the data that Matroska wants at the start of a track, so for an MKV the picture goes into an MP4 first (`….picture.mediadesk-part`) and is copied from there; for that time it is on the disk twice, which the space in the dialog counts.
 
-**HDR stays as it is**, Dolby Vision too: its colours would have to be kept with their data or brought down to SDR, and neither is built yet. So does a file with several pictures. For a folder the dialog says which files are left alone and why.
+**HDR stays as it is**, Dolby Vision too: its colours would have to be kept with their data or brought down to SDR, and neither is built yet. So does a file with several pictures. For a folder or a selection the dialog says which files are left alone and why.
 
 `ffmpeg` runs with a lower priority, so that the computer can be used meanwhile.
 

@@ -15,8 +15,8 @@ An app for work on the media files on your computer: video, audio, subtitles and
 - Details in the right panel: the picture, sound tracks and subtitles of a video (from `ffprobe`), the tags, sound and lyrics of a sound file, the tags of an EPUB or FB2.
 - Tag editing, and renaming by templates for films, episodes and audio, with a preview.
 - Removing sound tracks and subtitles from a video or a whole season, or changing their names, languages and marks, without re-encoding (with `ffmpeg`, and `mkvpropedit` of MKVToolNix if it is there).
-- Converting videos to smaller files, one or a whole season, with the processor or the graphics chip (with `ffmpeg`).
-- Checking EPUB and FB2 files, one or a whole folder: what is wrong, and what can be done about it, such as a repaired copy. Their tags can be edited.
+- Converting videos to smaller files, one or many at once, with the processor or the graphics chip (with `ffmpeg`).
+- Checking EPUB and FB2 files, one or many: what is wrong, and what can be done about it, such as a repaired copy. Their tags can be edited.
 - Open with any app registered for the file, custom actions.
 - Copy or move to another folder and delete, one file or several, done by Windows as in Explorer; make folders.
 - An agent over [Pi Coding Agent](https://pi.dev) that proposes names for videos, names and tags for music, and places in your catalogs; nothing changes until you confirm.

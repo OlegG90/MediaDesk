@@ -1,3 +1,4 @@
+import { count } from '../shared/format'
 import type { Entry } from '../shared/types'
 
 /** One thing that is wrong with a file. */
@@ -22,8 +23,6 @@ export interface Checked {
 
 /** A file with what the check says of it, or why it couldn't be read. */
 export type Result = { entry: Entry } & ({ checked: Checked } | { failed: string })
-
-const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
 
 /** `7 books`. */
 export const books = (n: number): string => count(n, 'book')

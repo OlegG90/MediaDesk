@@ -12,8 +12,6 @@ export interface FlyoutItem {
   toggle?: boolean
   count?: number
   disabled?: boolean
-  /** Left out while it makes no sense. */
-  hidden?: boolean
   /** Opens a submenu with these instead of running. */
   items?: () => Promise<FlyoutEntry[]>
 }
@@ -66,6 +64,18 @@ export function openFlyout(at: HTMLElement | Point, entries: FlyoutEntry[]): voi
   }
   place(menu, x, y)
   focusFirst(menu)
+}
+
+/** Counts the menus asked for: one that is still being read gives way to a later one. */
+let latest = 0
+// So does one when something else is clicked or pressed meanwhile.
+for (const event of ['pointerdown', 'keydown']) window.addEventListener(event, () => latest++, { capture: true })
+
+/** Opens a menu once its entries are read, unless something else was done by then. */
+export async function openFlyoutLater(at: HTMLElement | Point, load: () => Promise<FlyoutEntry[]>): Promise<void> {
+  const turn = ++latest
+  const entries = await load()
+  if (turn === latest) openFlyout(at, entries)
 }
 
 /** Puts a menu at a point, or as near as the window allows. */
@@ -127,7 +137,7 @@ function buildMenu(entries: FlyoutEntry[], back: () => void, closeAll: () => voi
     if (focused) focusFirst(loading.menu)
   }
 
-  for (const entry of entries.filter((one) => one === 'separator' || 'heading' in one || !one.hidden)) {
+  for (const entry of entries) {
     if (entry === 'separator') menu.append(el('div', 'flyout-separator'))
     else if ('heading' in entry) menu.append(el('div', 'flyout-heading', entry.heading))
     else {

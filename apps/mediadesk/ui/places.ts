@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { files } from './shared/changes'
+import { files } from './shared/format'
 import { attempt, button, el, redraw } from './shared/dom'
 import type { Outcome } from './shared/types'
 

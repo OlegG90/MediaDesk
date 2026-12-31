@@ -1,9 +1,6 @@
 import { el } from './dom'
 import type { Change, Outcome, Preview } from './types'
 
-/** `1 file`, `2 files`. */
-export const files = (count: number): string => `${count} ${count === 1 ? 'file' : 'files'}`
-
 /** The changes of a preview, old names and tags and new ones, with a tick for each that can be applied. */
 export class ChangeList {
   readonly element = el('ul', 'changes')

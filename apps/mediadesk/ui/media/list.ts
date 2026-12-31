@@ -1,8 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
-import { files as countFiles } from '../shared/changes'
 import { attempt, button, el, keep, kept, redraw, whenReleased } from '../shared/dom'
-import { openFlyout, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
-import { formatDate, formatSize } from '../shared/format'
+import { openFlyout, openFlyoutLater, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
+import { files as countFiles, formatDate, formatSize } from '../shared/format'
 import { icon, type IconName } from '../shared/icons'
 import { books } from './findings'
 import {
@@ -157,7 +156,7 @@ export class FileList {
     this.commands = options.selectionMenu([]).map(({ label, items }, index) => {
       const command: HTMLButtonElement = button('', [label, ...(items ? [icon('down')] : [])], () => {
         const { run, items: load } = options.selectionMenu(this.ticked.rows)[index]
-        if (load) void load().then((entries) => openFlyout(command, entries))
+        if (load) void openFlyoutLater(command, load)
         else run()
       })
       if (items) command.setAttribute('aria-haspopup', 'menu')
@@ -349,10 +348,7 @@ export class FileList {
     this.count.textContent = rows.length ? `${counted.join(', ')} · ${size}` : 'Tick files or folders'
     this.allButton.textContent = isAll ? 'Clear' : 'Select all'
     const entries = this.options.selectionMenu(rows)
-    this.commands.forEach((command, index) => {
-      command.disabled = !rows.length || !!entries[index].disabled
-      command.hidden = !!entries[index].hidden
-    })
+    this.commands.forEach((command, index) => (command.disabled = !rows.length || !!entries[index].disabled))
   }
 
   private get scope(): 'all' | 'folder' {

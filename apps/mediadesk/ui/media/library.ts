@@ -37,6 +37,9 @@ export const kindOf = (source: Source): { label: string; icon: IconName } =>
 /** Whether the file has sound or a picture to read. */
 export const isPlayable = ({ entry: { kind } }: Item): boolean => kind === 'video' || kind === 'audio'
 
+export const isVideo = ({ kind }: Entry): boolean => kind === 'video'
+export const isBook = ({ kind }: Entry): boolean => kind === 'book'
+
 /** Whether the file holds something for its details. */
 export const isReadable = (item: Item): boolean => isPlayable(item) || item.entry.kind === 'book'
 
@@ -110,6 +113,9 @@ function fullPath({ source, dirs, entry }: Item): string {
   const root = source.path.replaceAll('/', '\\').replace(/\\+$/, '')
   return [root, ...dirs, entry.name].join('\\').toLowerCase()
 }
+
+/** Each file once, though a source that lies inside another has it a second time. */
+export const distinct = (items: Item[]): Item[] => [...new Map(items.map((item) => [fullPath(item), item])).values()]
 
 /** The items with every word of `query` in their name, place or tags. */
 export function searchItems(items: Item[], query: string): Item[] {

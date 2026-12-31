@@ -5,6 +5,7 @@ import { EDIT_BOOK_TAGS, isOn } from '../shared/modules'
 import type { Entry } from '../shared/types'
 import { bookTags, type BookInfo } from './books'
 import { books, compare, isFine, isRepairable, summary, verdict, type Checked, type Finding, type Result } from './findings'
+import { titleOf, type Subject } from './subject'
 import { TagForm, type TagSheet } from './tags'
 
 /** The fields that a finding may ask for; the details have the others. */
@@ -69,15 +70,16 @@ export class CheckBooksDialog {
     })
   }
 
-  /** Opens it and checks the books; `what` says which they are. */
-  show(what: string, entries: Entry[], isFolder: boolean): void {
+  /** Opens it and checks the books. */
+  show(subject: Subject): void {
     if (this.starting) return
     // Tags that were typed for another book bring it back as it was.
     if (this.remindOfTyped()) {
       this.element.hidden = false
       return this.close.focus()
     }
-    this.what.textContent = isFolder ? `${books(entries.length)} in ${what}` : what
+    const { entries } = subject
+    this.what.textContent = titleOf(subject)
     this.rows = []
     this.results.clear()
     this.list.replaceChildren()
