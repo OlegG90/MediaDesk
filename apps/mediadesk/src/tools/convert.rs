@@ -69,7 +69,11 @@ impl Tool for Convert {
     }
 
     fn what(&self) -> &'static str {
-        "Videos: encodes the picture again to save space, in fewer pixels if you like"
+        "Encode the picture again to save space, in fewer pixels if you like"
+    }
+
+    fn takes(&self) -> &'static [&'static str] {
+        &["Video"]
     }
 
     fn accepts(&self, file: &Entry) -> bool {

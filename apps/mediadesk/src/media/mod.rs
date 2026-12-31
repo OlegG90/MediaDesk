@@ -20,7 +20,7 @@ const EDIT_TAGS: (&str, &str) = ("edit-tags", "Edit tags");
 pub(crate) fn edit_tags(off: &[String]) -> Module {
     let (id, label) = EDIT_TAGS;
     let what = "Change the title, artist, album, track and lyrics of music, by hand or with the agent";
-    Module { id: id.into(), label, what, on: modules::is_on(id, off), problem: None }
+    Module { id: id.into(), label, what, takes: &["Audio"], on: modules::is_on(id, off), problem: None }
 }
 
 /// Refuses to change tags when that is turned off.

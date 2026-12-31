@@ -30,6 +30,9 @@ export function card(title: string, note: Node, ...controls: HTMLElement[]): HTM
   return el('li', 'card', el('div', 'card-text', title, note), ...controls)
 }
 
+/** What something in the settings is for, beside its name. */
+export const kindTags = (kinds: string[]): HTMLElement => el('span', 'kinds', ...kinds.map((kind) => el('span', 'kind', kind)))
+
 /** Facts, each a name and a value. */
 export function factList(rows: [string, string][]): HTMLElement {
   return el('dl', 'facts', ...rows.flatMap(([label, value]) => [el('dt', '', label), el('dd', '', value)]))

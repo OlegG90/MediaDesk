@@ -3,6 +3,7 @@ import { attempt, button, el, keep, kept, redraw, whenReleased } from '../shared
 import { openFlyout, openFlyoutLater, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
 import { files as countFiles, formatDate, formatSize } from '../shared/format'
 import { icon, type IconName } from '../shared/icons'
+import { KINDS } from '../shared/kinds'
 import { books } from './findings'
 import {
   emptyIn,
@@ -37,8 +38,6 @@ interface ViewState {
 const SORTS: Record<SortKey, string> = { name: 'Name', folder: 'Folder', date: 'Date modified', size: 'Size' }
 
 const ICONS: Record<FileKind, IconName> = { video: 'video', audio: 'music', subtitles: 'subtitles', book: 'book', other: 'file' }
-
-const KINDS: [FileKind, string][] = [['video', 'Video'], ['audio', 'Audio'], ['subtitles', 'Subtitles'], ['book', 'Books']]
 
 const isLayout = (value: unknown): value is Layout => value === 'list' || value === 'icons'
 

@@ -88,7 +88,7 @@ pub(crate) fn modules(off: &[String]) -> Vec<Module> {
     let listed = ALL.iter().map(|service| {
         let About { id, label, what, .. } = service.about();
         let id = module(id);
-        Module { on: is_on(&id, off), id, label, what, problem: None }
+        Module { on: is_on(&id, off), id, label, what, takes: &[], problem: None }
     });
     listed.collect()
 }

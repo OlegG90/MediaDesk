@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { openFlyoutLater, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
 import type { Action, Entry } from '../shared/types'
+import { isFor } from '../shared/kinds'
 import { CHECK_BOOKS, isOn } from '../shared/modules'
 import { isBook, isOffline, isVideo, type Item } from './library'
 import { counted, type Subject } from './subject'
@@ -28,12 +29,12 @@ async function tools(
   // Of many files most may be of no use to a tool.
   const keys = (many ? entries.filter(hasTools) : entries).map(({ key }) => key)
   const offers = await invoke<Offer[]>('file_tools', { keys }).catch((): Offer[] => [])
-  const item = (id: string, label: string, isFor: (entry: Entry) => boolean, problem?: string): FlyoutItem => {
-    const its = entries.filter(isFor)
+  const item = (id: string, label: string, takes: (entry: Entry) => boolean, problem?: string): FlyoutItem => {
+    const its = entries.filter(takes)
     return {
       label: `${label}…`,
       note: problem ?? (many ? counted(its) : undefined),
-      run: () => runners[id]({ what, entries: its, many, others: entries.filter((entry) => !isFor(entry)) }),
+      run: () => runners[id]({ what, entries: its, many, others: entries.filter((entry) => !takes(entry)) }),
       disabled: away || !!problem,
     }
   }
@@ -69,7 +70,7 @@ export async function toolMenu({ entry, source }: Item, runners: ToolRunners): P
     tools(entry.name, [entry], false, away, runners),
     invoke<Action[]>('actions').catch((): Action[] => []),
   ])
-  const own = actions.map(({ id, name }) => ({
+  const own = actions.filter((action) => isFor(action, entry.kind)).map(({ id, name }) => ({
     label: name,
     run: () => void invoke('run_action', { id, key: entry.key }).catch(console.error),
     disabled: away,

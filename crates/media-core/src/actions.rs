@@ -5,6 +5,7 @@
 //! is split into arguments on double-quote boundaries. The program runs
 //! detached; Media Desk does not wait for it.
 
+use crate::media::FileKind;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::process::Command;
@@ -18,12 +19,15 @@ pub struct Action {
     pub command: String,
     /// One string, split into arguments at run time; placeholders allowed.
     pub args: String,
+    /// The kinds of files whose menu it is in; none means any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kinds: Vec<FileKind>,
 }
 
 impl Action {
     /// Whether the two differ in nothing but their ids.
     pub(crate) fn does_same(&self, other: &Action) -> bool {
-        (&self.name, &self.command, &self.args) == (&other.name, &other.command, &other.args)
+        (&self.name, &self.command, &self.args, &self.kinds) == (&other.name, &other.command, &other.args, &other.kinds)
     }
 }
 
@@ -96,6 +100,18 @@ mod tests {
         assert_eq!(split_args("a b c"), vec!["a", "b", "c"]);
         assert_eq!(split_args("--rename \"%f\""), vec!["--rename", "%f"]);
         assert_eq!(split_args("a \"b c\" d"), vec!["a", "b c", "d"]);
+    }
+
+    #[test]
+    fn an_action_without_kinds_is_for_any_file() {
+        let old = r#"{"id":"action-1","name":"Tag","command":"t","args":"%f"}"#;
+        let action: Action = serde_json::from_str(old).unwrap();
+        assert!(action.kinds.is_empty());
+        assert_eq!(serde_json::to_string(&action).unwrap(), old);
+        let action = Action { kinds: vec![FileKind::Video, FileKind::Book], ..action };
+        let kept = serde_json::to_string(&action).unwrap();
+        assert!(kept.ends_with(r#""kinds":["video","book"]}"#), "{kept}");
+        assert_eq!(serde_json::from_str::<Action>(&kept).unwrap(), action);
     }
 
     #[test]

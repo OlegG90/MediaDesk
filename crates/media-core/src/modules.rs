@@ -9,6 +9,8 @@ pub struct Module {
     pub id: String,
     pub label: &'static str,
     pub what: &'static str,
+    /// The files it is for, in words. Empty for one that isn't about files.
+    pub takes: &'static [&'static str],
     pub on: bool,
     /// Why it can't run on this computer.
     #[serde(skip_serializing_if = "Option::is_none")]

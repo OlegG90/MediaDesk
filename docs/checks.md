@@ -9,6 +9,7 @@ A tool ends with a new file, or with a change to one; a check ends with **findin
 | Part | What it says |
 |---|---|
 | `id`, `label`, `what` | `check:books`, "Check books", and a line for the list of modules |
+| `takes` | The files it is for, in words, for that list: "EPUB", "FB2" |
 | `accepts(file)` | Whether it makes sense for this file |
 | `check(file)` | Reads the file and returns the findings |
 | `repair(file)` | Writes a new file without the findings that can be repaired |

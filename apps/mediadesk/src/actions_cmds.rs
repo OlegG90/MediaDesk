@@ -2,6 +2,7 @@
 
 use crate::CmdResult;
 use media_core::actions::Action;
+use media_core::media::FileKind;
 use media_core::desk::Desk;
 use media_core::store;
 use tauri::State;
@@ -19,10 +20,11 @@ pub(crate) fn add_action(
     name: String,
     command: String,
     args: String,
+    kinds: Vec<FileKind>,
 ) -> CmdResult<()> {
     desk.store.change(|s| {
         let id = store::next_id(s.actions.iter().map(|a| a.id.as_str()), "action");
-        s.actions.push(Action { id, name, command, args });
+        s.actions.push(Action { id, name, command, args, kinds });
     })
 }
 

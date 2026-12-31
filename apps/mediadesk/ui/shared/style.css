@@ -1084,6 +1084,22 @@ input[type="radio"] {
   margin-bottom: 4px;
 }
 
+/* What a module or an action is for. */
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.kind {
+  padding: 1px 8px;
+  border-radius: 3px;
+  background: var(--selected);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .cards {
   display: grid;
   gap: 4px;
@@ -1242,6 +1258,65 @@ input[type="radio"] {
 .inline-form input {
   flex: 1 1 160px;
   min-width: 0;
+}
+
+.action-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.action-form .field {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.action-form .field input {
+  width: 100%;
+  min-width: 0;
+}
+
+.action-form .field span,
+.action-form legend {
+  color: var(--text2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.action-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  grid-column: 1 / -1;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.action-kinds legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.action-kinds label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.action-kinds input {
+  margin: 0;
+}
+
+.action-form button {
+  justify-self: start;
 }
 
 /* Menus and dialogs. */

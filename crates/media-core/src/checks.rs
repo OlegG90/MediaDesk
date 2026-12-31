@@ -68,6 +68,8 @@ pub trait Check: Sync {
     fn label(&self) -> &'static str;
     /// What it does, for the list of modules.
     fn what(&self) -> &'static str;
+    /// The files it is for, in words, for the list of modules.
+    fn takes(&self) -> &'static [&'static str];
     /// Whether it makes sense for the file.
     fn accepts(&self, file: &Entry) -> bool;
     /// Reads the file. Fails only when that can't be done, which says nothing
@@ -79,7 +81,14 @@ pub trait Check: Sync {
 
 /// The check as a module, for the settings.
 pub fn module(check: &dyn Check, off: &[String]) -> Module {
-    Module { id: check.id().into(), label: check.label(), what: check.what(), on: modules::is_on(check.id(), off), problem: None }
+    Module {
+        id: check.id().into(),
+        label: check.label(),
+        what: check.what(),
+        takes: check.takes(),
+        on: modules::is_on(check.id(), off),
+        problem: None,
+    }
 }
 
 /// The repair a check offers, run as a tool is.
@@ -97,6 +106,9 @@ impl<C: Check> Tool for Repair<C> {
     }
     fn what(&self) -> &'static str {
         self.0.what()
+    }
+    fn takes(&self) -> &'static [&'static str] {
+        self.0.takes()
     }
     fn accepts(&self, file: &Entry) -> bool {
         self.0.accepts(file)
@@ -156,6 +168,9 @@ mod tests {
         }
         fn what(&self) -> &'static str {
             ""
+        }
+        fn takes(&self) -> &'static [&'static str] {
+            &[]
         }
         fn accepts(&self, _file: &Entry) -> bool {
             true
