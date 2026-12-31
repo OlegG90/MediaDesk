@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { files as countFiles } from '../shared/changes'
 import { attempt, button, el, keep, kept, redraw, whenReleased } from '../shared/dom'
-import { openFlyout, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
+import { openFlyout, openFlyoutLater, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
 import { formatDate, formatSize } from '../shared/format'
 import { icon, type IconName } from '../shared/icons'
 import { books } from './findings'
@@ -157,7 +157,7 @@ export class FileList {
     this.commands = options.selectionMenu([]).map(({ label, items }, index) => {
       const command: HTMLButtonElement = button('', [label, ...(items ? [icon('down')] : [])], () => {
         const { run, items: load } = options.selectionMenu(this.ticked.rows)[index]
-        if (load) void load().then((entries) => openFlyout(command, entries))
+        if (load) void openFlyoutLater(command, load)
         else run()
       })
       if (items) command.setAttribute('aria-haspopup', 'menu')

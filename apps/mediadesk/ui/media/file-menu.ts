@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { openFlyout, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
+import { openFlyoutLater, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
 import type { Action, Entry } from '../shared/types'
 import { CHECK_BOOKS, isOn } from '../shared/modules'
 import { isOffline, type Item } from './library'
@@ -51,19 +51,14 @@ export async function selectionTools(entries: Entry[], runners: ToolRunners): Pr
   return own.length ? own : [{ label: 'No tools for these files', run: () => {}, disabled: true }]
 }
 
-/** Counts the menus asked for: one still waiting for its tools gives way to a later one. */
-let latest = 0
-// So does one when something else is clicked meanwhile.
-window.addEventListener('pointerdown', () => latest++, { capture: true })
-
 /** Opens the menu over a folder: `menu`, then the tools for the files in it. */
 export async function openFolderMenu(
   name: string, entries: Entry[], away: boolean, at: Point, menu: FlyoutEntry[], runners: ToolRunners,
 ): Promise<void> {
-  const turn = ++latest
-  const own = entries.some(hasTools) ? await tools(name, entries, true, away, runners) : []
-  if (turn !== latest) return
-  openFlyout(at, [...menu, ...(own.length ? ['separator' as const] : []), ...own])
+  await openFlyoutLater(at, async () => {
+    const own = entries.some(hasTools) ? await tools(name, entries, true, away, runners) : []
+    return [...menu, ...(own.length ? ['separator' as const] : []), ...own]
+  })
 }
 
 /** What can be done to a file besides the usual: its tools, then the custom actions. */
@@ -83,10 +78,10 @@ export async function toolMenu({ entry, source }: Item, runners: ToolRunners): P
 
 /** Opens the menu over a file: `entries`, then its tools and custom actions. */
 export async function openFileMenu(item: Item, at: Point, entries: FlyoutEntry[], runners: ToolRunners): Promise<void> {
-  const turn = ++latest
-  const more = await toolMenu(item, runners)
-  if (turn !== latest) return
-  openFlyout(at, [...entries, ...(more.length ? ['separator' as const] : []), ...more])
+  await openFlyoutLater(at, async () => {
+    const more = await toolMenu(item, runners)
+    return [...entries, ...(more.length ? ['separator' as const] : []), ...more]
+  })
 }
 
 interface App {

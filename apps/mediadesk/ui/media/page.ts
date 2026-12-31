@@ -10,7 +10,7 @@ import { CONVERT, ConvertDialog } from './convert'
 import { DetailsPane } from './details'
 import { hasTools, openFileMenu, openFolderMenu, openWithMenu, selectionTools, type ToolRunners } from './file-menu'
 import { FolderDialog } from './folder-dialog'
-import { buildItems, isInside, isOffline, isPlayable, placeOf, sourceNames, type Item } from './library'
+import { buildItems, distinct, isInside, isOffline, isPlayable, placeOf, sourceNames, type Item } from './library'
 import { FileList } from './list'
 import { NetworkDialog } from './network-dialog'
 import { EDIT_TRACKS, EditTracksDialog } from './edit-tracks'
@@ -205,11 +205,12 @@ export class MediaPage {
         : { kind: 'folder', sourceId: row.folder.source.id, folder: row.folder.path.join('/') },
     )
     const from = new Set(rows.map((row) => sourceOf(row).id))
-    const files = filesOf(rows).map(({ entry }) => entry)
+    const items = filesOf(rows)
+    const files = items.map(({ entry }) => entry)
     const named = files.filter(hasName)
     const what = named.length === 1 ? named[0].name : 'the selection'
     return [
-      { label: 'Tools', run: () => {}, items: () => selectionTools(files, this.tools), disabled: !files.some(hasTools) },
+      { label: 'Tools', run: () => {}, items: () => selectionTools(distinct(items).map(({ entry }) => entry), this.tools), disabled: !files.some(hasTools) },
       { label: 'Ask the agent…', run: () => this.options.ask(what, named), disabled: !named.length },
       ...this.carryMenu(targets, from.size === 1 ? [...from][0] : null, false, () => void this.list.done(rows)),
     ]

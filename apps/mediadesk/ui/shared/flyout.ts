@@ -66,6 +66,18 @@ export function openFlyout(at: HTMLElement | Point, entries: FlyoutEntry[]): voi
   focusFirst(menu)
 }
 
+/** Counts the menus asked for: one that is still being read gives way to a later one. */
+let latest = 0
+// So does one when something else is clicked or pressed meanwhile.
+for (const event of ['pointerdown', 'keydown']) window.addEventListener(event, () => latest++, { capture: true })
+
+/** Opens a menu once its entries are read, unless something else was done by then. */
+export async function openFlyoutLater(at: HTMLElement | Point, load: () => Promise<FlyoutEntry[]>): Promise<void> {
+  const turn = ++latest
+  const entries = await load()
+  if (turn === latest) openFlyout(at, entries)
+}
+
 /** Puts a menu at a point, or as near as the window allows. */
 function place(menu: HTMLElement, x: number, y: number): void {
   menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - menu.offsetWidth - 4))}px`

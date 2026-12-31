@@ -111,6 +111,9 @@ function fullPath({ source, dirs, entry }: Item): string {
   return [root, ...dirs, entry.name].join('\\').toLowerCase()
 }
 
+/** Each file once, though a source that lies inside another has it a second time. */
+export const distinct = (items: Item[]): Item[] => [...new Map(items.map((item) => [fullPath(item), item])).values()]
+
 /** The items with every word of `query` in their name, place or tags. */
 export function searchItems(items: Item[], query: string): Item[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)

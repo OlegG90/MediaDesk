@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildItems, emptyIn, folderContents, searchItems, sortItems, sourceNames, splitName, valuesOf } from './library'
+import { buildItems, distinct, emptyIn, folderContents, searchItems, sortItems, sourceNames, splitName, valuesOf } from './library'
 import type { Entry, Source } from '../shared/types'
 
 const entry = (sourceId: string, folder: string, name: string, more: Partial<Entry> = {}): Entry => ({
@@ -24,6 +24,14 @@ const source = (id: string, path: string): Source => ({
 
 const local = source('s1', 'C:\\Videos')
 const share = source('s2', '\\\\nas\\Download')
+
+describe('distinct', () => {
+  it('has a file of two sources once', () => {
+    const [outer, inner] = [source('s1', 'C:\\Media'), source('s2', 'c:\\media\\Films\\')]
+    const items = buildItems([entry('s1', 'Films', 'A.mkv'), entry('s1', '', 'A.mkv'), entry('s2', '', 'A.mkv')], [outer, inner])
+    expect(distinct(items).map(({ entry }) => entry.key).sort()).toEqual(['s1:/A.mkv', 's2:/A.mkv'])
+  })
+})
 
 describe('splitName', () => {
   it('finds the extension', () => {

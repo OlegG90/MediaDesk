@@ -7,6 +7,7 @@ use media_core::scanner;
 use media_core::tools::{self, Offer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::path::{Component, Path};
 use tauri::async_runtime::spawn_blocking;
 use tauri::{AppHandle, State};
 
@@ -24,7 +25,7 @@ pub(crate) fn file_tools(desk: State<Desk>, keys: Vec<String>) -> CmdResult<Vec<
 pub(crate) struct Room {
     /// The name of a new file beside the first one.
     name: String,
-    /// The bytes free there, if Windows tells.
+    /// The bytes free there, if Windows tells and all the files are on that disk.
     free: Option<u64>,
     /// The files that can be changed themselves.
     editable: Vec<String>,
@@ -38,7 +39,9 @@ pub(crate) struct Room {
 pub(crate) async fn room_beside(desk: State<'_, Desk>, id: String, keys: Vec<String>) -> CmdResult<Room> {
     let tool = tools::find(ALL, &id, &[])?;
     let file = desk.library.entry(keys.first().ok_or("no file was chosen")?)?;
-    let files = desk.library.entries_of(&keys).into_values().filter_map(|file| Some((tool.editor(&file)?, file)));
+    let files = desk.library.entries_of(&keys);
+    let together = files.values().all(|other| disk(&other.path) == disk(&file.path));
+    let files = files.into_values().filter_map(|file| Some((tool.editor(&file)?, file)));
     let (editors, mut editable): (Vec<_>, Vec<_>) = files.unzip();
     // A tool has one editor; it is looked for once, however many files there are.
     let wanted = editors.first().filter(|editor| desk.find(editor).is_none()).map(|editor| editor.label);
@@ -47,11 +50,16 @@ pub(crate) async fn room_beside(desk: State<'_, Desk>, id: String, keys: Vec<Str
     }
     let room = move || {
         let extension = tool.extension(&file, &Value::Null);
-        let free = file.path.parent().and_then(tools::free_space);
+        let free = file.path.parent().filter(|_| together).and_then(tools::free_space);
         let editable = editable.into_iter().filter(|file| tool.has_room(file)).map(|file| file.key).collect();
         Room { name: tools::new_name(&file, &extension), free, editable, wanted }
     };
     spawn_blocking(room).await.map_err(|e| e.to_string())
+}
+
+/// The drive or the share that a file is on.
+fn disk(path: &Path) -> Option<Component<'_>> {
+    path.components().next()
 }
 
 /// A file for a tool, as the window saw it when the user chose.
