@@ -316,7 +316,7 @@ export class FileList {
     const { target, key, code, ctrlKey, altKey, shiftKey } = event
     const isElsewhere =
       document.querySelector('.dialog:not([hidden]), .flyout') !== null ||
-      (target instanceof Element && target.closest('input, textarea, .side') !== null)
+      (target instanceof Element && target.closest('input, textarea, .side, .dialog') !== null)
     if (isElsewhere || event.defaultPrevented || !this.element.checkVisibility() || this.selectButton.hidden) return
     if (key === 'Escape' && this.selecting) this.endSelection()
     else if (code === 'KeyA' && ctrlKey && !altKey && !shiftKey) {
