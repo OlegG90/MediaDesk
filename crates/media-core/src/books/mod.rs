@@ -135,6 +135,9 @@ pub fn write(path: &Path, edit: BookEdit) -> Result<(), String> {
         return Err("a book needs a title".into());
     }
     let expected = edit.applied(&info.tags);
+    if expected.series.is_empty() && edit.number.as_ref().is_some_and(|number| !number.is_empty()) {
+        return Err("a number needs a series".into());
+    }
     let work = |part: &Path| {
         let written = if is_epub { epub::write(path, part, &expected, &edit) } else { fb2::write(path, part, &expected, &edit) };
         let read = written.and_then(|()| read_as(part, is_epub)).map_err(io::Error::other)?;
@@ -184,6 +187,8 @@ mod tests {
         write(path, empty).unwrap();
         assert_eq!(read(path).unwrap().tags, BookTags { title: after.title, ..Default::default() });
         assert!(write(path, BookEdit { title: Some(" ".into()), ..Default::default() }).is_err());
+        // It has no series any more.
+        assert!(write(path, BookEdit { number: Some("2".into()), ..Default::default() }).is_err());
         write(path, BookEdit { title: Some(before.title.clone()), authors: Some(before.authors.clone()), ..Default::default() }).unwrap();
         let tags = read(path).unwrap().tags;
         assert_eq!((tags.title, tags.authors), (before.title, before.authors));

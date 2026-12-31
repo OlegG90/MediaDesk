@@ -1,6 +1,6 @@
 //! Commands for the tools: which some files can have, and their runs.
 
-use super::{replace, start, Progress, Replaced, Runs, Task, ALL};
+use super::{replace, start, Progress, Runs, Task, ALL};
 use crate::{window, CmdResult};
 use media_core::desk::Desk;
 use media_core::scanner;
@@ -99,12 +99,13 @@ pub(crate) fn forget_tools(runs: State<Runs>) {
     runs.forget();
 }
 
-/// Deletes the originals of the new files, which get their names.
+/// Deletes the original with this key, or all of them, and gives the new files
+/// their names. Returns what wasn't done, and why.
 #[tauri::command(async)]
-pub(crate) async fn replace_originals(app: AppHandle, desk: State<'_, Desk>, runs: State<'_, Runs>) -> CmdResult<Replaced> {
-    let (made, owner) = (runs.made()?, window::handle(&app));
+pub(crate) async fn replace_originals(app: AppHandle, desk: State<'_, Desk>, runs: State<'_, Runs>, key: Option<String>) -> CmdResult<Vec<String>> {
+    let (made, owner) = (runs.made(key.as_deref())?, window::handle(&app));
     let replaced = spawn_blocking(move || replace(made, owner)).await.map_err(|e| e.to_string())??;
     runs.replaced(&replaced.gone);
     scanner::rescan(&desk).await?;
-    Ok(replaced)
+    Ok(replaced.notes)
 }
