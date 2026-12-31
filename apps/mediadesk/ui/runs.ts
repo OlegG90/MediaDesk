@@ -1,16 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
-import { fileNote, fileSize, outcome, timeLeft, type FileRun, type Progress } from './outcome'
+import { fileNote, fileSize, originalsNote, outcome, timeLeft, type FileRun, type Progress } from './outcome'
 import { button, el, keep, kept, whenReleased } from './shared/dom'
 import { icon, type IconName } from './shared/icons'
 import { say } from './shared/layout'
-
-/** What became of the originals. */
-interface Replaced {
-  done: number
-  /** How many new files have the names of theirs. */
-  named: number
-  notes: string[]
-}
 
 const CHECK = 400
 
@@ -47,6 +39,8 @@ export class RunStrip {
   private atWork = -1
   /** What wasn't done and why: of the files, and of deleting the originals. */
   private said: { files: string[]; originals: string[] } = { files: [], originals: [] }
+  /** Originals are being deleted. */
+  private replacing = false
   private watching = false
   /** A tool was started while the last answer was on its way. */
   private again = false
@@ -68,6 +62,7 @@ export class RunStrip {
     this.again = true
     if (this.watching) return
     this.watching = true
+    this.said.originals = []
     try {
       for (;;) {
         this.again = false
@@ -99,16 +94,14 @@ export class RunStrip {
       if (left != null) parts.push(timeLeft(left))
       this.note.textContent = parts.join(' · ')
       this.bar.value = percent
-      this.said = { files: [], originals: [] }
+      this.said.files = []
     } else if (progress.state === 'over') {
-      const { made, edited, notes, stopped, replaceable } = progress
+      const count = progress.files.filter(({ replaceable }) => replaceable).length
       this.text.textContent = outcome(progress)
-      const originals = stopped || !made.length ? 'The originals are as they were.' : 'The originals are still there.'
-      const ofNew = made.length && !stopped ? 'The originals of the new files are still there.' : ''
-      this.note.textContent = edited.length ? ofNew : originals
-      this.said = { files: notes, originals: [] }
-      this.remove.hidden = stopped || !replaceable
-      this.remove.textContent = replaceable === 1 ? 'Delete the original…' : 'Delete the originals…'
+      this.note.textContent = originalsNote(progress)
+      this.said.files = progress.notes
+      this.remove.hidden = progress.stopped || !count
+      this.remove.textContent = count === 1 ? 'Delete the original…' : 'Delete the originals…'
     }
     this.showFiles()
   }
@@ -144,13 +137,13 @@ export class RunStrip {
   }
 
   private drawFiles(): void {
-    const looks = this.files.map((file) => JSON.stringify(file))
+    const looks = this.files.map((file) => JSON.stringify([file, file.replaceable && this.replacing]))
     // Another file has begun, or the list has just been opened.
     const at = this.files.findIndex((file) => file.state === 'running')
     while (this.list.children.length > looks.length) this.list.lastElementChild?.remove()
     looks.forEach((look, i) => {
       if (this.drawn[i] === look && this.list.children[i]) return
-      const row = fileRow(this.files[i])
+      const row = this.row(this.files[i])
       if (this.list.children[i]) this.list.children[i].replaceWith(row)
       else this.list.append(row)
     })
@@ -159,27 +152,33 @@ export class RunStrip {
     this.atWork = at
   }
 
-  /** Puts the originals into the Recycle Bin, where Windows may ask; the new files get their names. */
-  private async replace(): Promise<void> {
-    this.remove.disabled = true
+  /** A row of the list; a new file has what puts it in the place of the original. */
+  private row(file: FileRun): HTMLElement {
+    const row = fileRow(file)
+    if (!file.replaceable) return row
+    const remove = button('', ['Delete the original…'], () => void this.replace(file.key))
+    remove.setAttribute('aria-label', `Delete the original of ${file.name}`)
+    remove.disabled = this.replacing
+    row.append(remove)
+    return row
+  }
+
+  /** Puts the original with this key, or all of them, into the Recycle Bin, where Windows may ask; the new files get their names. */
+  private async replace(key?: string): Promise<void> {
+    if (this.replacing) return
+    this.replacing = this.remove.disabled = true
+    this.said.originals = []
+    this.showFiles()
     try {
-      const { done, named, notes } = await invoke<Replaced>('replace_originals')
-      const now = await invoke<Progress>('tool_progress')
-      // Other files may be in the works already.
-      if (now.state !== 'over') return
-      this.show(now)
-      if (done) {
-        this.text.textContent = done === 1 ? 'The original is deleted' : `${done} originals are deleted`
-        const names = done === 1 ? 'The new file has its name.' : 'The new files have their names.'
-        this.note.textContent = named === done ? names : ''
-      }
-      this.said.originals = notes
+      this.said.originals = await invoke<string[]>('replace_originals', { key })
     } catch (why) {
       this.said.originals = [String(why)]
-    } finally {
-      this.remove.disabled = false
-      this.showFiles()
     }
+    this.replacing = this.remove.disabled = false
+    // Other files may be in the works already.
+    this.show(await invoke<Progress>('tool_progress'))
+    // The button that was pressed is gone.
+    if (document.activeElement === document.body) (this.opener.hidden ? this.close : this.opener).focus()
   }
 
   private closeButton(): HTMLButtonElement {

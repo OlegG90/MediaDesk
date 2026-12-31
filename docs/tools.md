@@ -33,6 +33,8 @@ A strip at the bottom of the window shows the file, which one of how many it is,
 
 When all are done, the strip says how many new files there are, how much smaller they are, and what wasn't done and why. **Delete the originals…** puts the originals where Delete does, with Windows' own questions, and the new files get their names, so that subtitles beside them and media servers still find them. An original that changed, or whose new file did, is left alone; so is one with several new files, one that is a new file of the same run itself, and one that `ffmpeg` found a hole in, which the strip says.
 
+With several files, each one that is done has its own **Delete the original…** in the list below, also while others are still being made, so that the space is free at once. The same rules hold for it, and an original waits while a tool still needs it or its new file. The common button takes the ones that are left.
+
 With several files, an arrow opens a list of them in the strip, and the app remembers whether it is open. Each file has a row, during the work and after it:
 
 | The file | What its row says |
@@ -40,6 +42,7 @@ With several files, an arrow opens a list of them in the strip, and the app reme
 | Waits | "waiting", and its size |
 | Is being worked on | Its own progress, and about how long it still takes |
 | Has a new file | How long that took, both sizes, and by how much the new one is smaller |
+| Has taken the place of its original | "original deleted", and both sizes |
 | Was changed itself | "changed" |
 | Wasn't done, or something is wrong with the new file | Why |
 | Was stopped, or still waited then | "stopped" |

@@ -15,7 +15,7 @@ use media_core::scanner;
 use media_core::tools::{self, Job, Tool};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -41,6 +41,8 @@ impl Task {
 /// A new file, and the one it was made from.
 #[derive(Clone)]
 struct Made {
+    /// The place of the original among the files.
+    at: usize,
     original: Entry,
     path: PathBuf,
     size: u64,
@@ -48,6 +50,8 @@ struct Made {
     doubtful: bool,
     /// It is the original put right.
     repaired: bool,
+    /// The original is deleted.
+    replaced: bool,
 }
 
 /// What came of a file, or is yet to.
@@ -72,6 +76,9 @@ pub(crate) enum Fate {
 /// A file of the runs, as the window lists it.
 #[derive(Clone, Serialize)]
 pub(crate) struct Listed {
+    key: String,
+    #[serde(skip)]
+    path: PathBuf,
     name: String,
     size: u64,
     #[serde(flatten)]
@@ -80,9 +87,18 @@ pub(crate) struct Listed {
     took: Option<u64>,
     /// Why it failed, or what is wrong with what was made.
     why: Option<String>,
+    /// Its new file can take its place now.
+    replaceable: bool,
+    /// Its new file has taken its place.
+    replaced: bool,
 }
 
 impl Listed {
+    fn new(file: &Entry) -> Self {
+        let (key, path, name) = (file.key.clone(), file.path.clone(), file.name.clone());
+        Listed { key, path, name, size: file.size, fate: Fate::Waiting, took: None, why: None, replaceable: false, replaced: false }
+    }
+
     fn is_over(&self) -> bool {
         !matches!(self.fate, Fate::Waiting | Fate::Running { .. })
     }
@@ -147,8 +163,6 @@ pub(crate) struct Report {
     /// What wasn't done, and why.
     notes: Vec<String>,
     stopped: bool,
-    /// How many originals can be replaced by their new files.
-    replaceable: usize,
     files: Vec<Listed>,
 }
 
@@ -161,9 +175,8 @@ impl Runs {
         }
         // They are to be made, whatever was stopped before them.
         state.stopped = false;
-        let listed = |task: &Task| Listed { name: task.file.name.clone(), size: task.file.size, fate: Fate::Waiting, took: None, why: None };
         let first = state.files.len();
-        state.files.extend(tasks.iter().map(listed));
+        state.files.extend(tasks.iter().map(|task| Listed::new(&task.file)));
         state.waiting.extend((first..).zip(tasks));
         !std::mem::replace(&mut state.busy, true)
     }
@@ -198,7 +211,8 @@ impl Runs {
             Ok(tools::Made { edited: true, doubt, .. }) => (Fate::Edited, doubt),
             Ok(tools::Made { path, doubt, .. }) => {
                 let size = path.metadata().map_or(0, |meta| meta.len());
-                state.made.push(Made { original, path, size, doubtful: doubt.is_some(), repaired: now.tool.is_repair() });
+                let (doubtful, repaired) = (doubt.is_some(), now.tool.is_repair());
+                state.made.push(Made { at: now.at, original, path, size, doubtful, repaired, replaced: false });
                 (Fate::Made { new_size: size }, doubt)
             }
             Err(_) if cancelled => (Fate::Stopped, None),
@@ -231,8 +245,11 @@ impl Runs {
 
     fn progress(&self) -> Progress {
         let state = self.0.lock().unwrap();
+        let mut files = state.files.clone();
+        for made in replaceable(&state) {
+            files[made.at].replaceable = true;
+        }
         if state.busy {
-            let mut files = state.files.clone();
             let (mut doing, mut name, mut rest) = ("", String::new(), None);
             if let Some(now) = &state.now {
                 let (took, percent, size) = (now.started.elapsed(), now.job.percent(), files[now.at].size);
@@ -261,8 +278,7 @@ impl Runs {
             saved: state.made.iter().map(|made| made.original.size.saturating_sub(made.size)).sum(),
             notes: state.files.iter().filter_map(|file| Some(format!("{}: {}", file.name, file.why.as_ref()?))).collect(),
             stopped: state.stopped,
-            replaceable: replaceable(&state.made).len(),
-            files: state.files.clone(),
+            files,
         })
     }
 
@@ -274,15 +290,27 @@ impl Runs {
         }
     }
 
-    /// The new files of the runs that are over whose originals may go.
-    fn made(&self) -> Result<Vec<Made>, String> {
+    /// The new files whose originals may go: that of the file with this key, or
+    /// all of them once the runs are over.
+    fn made(&self, key: Option<&str>) -> Result<Vec<Made>, String> {
         let state = self.0.lock().unwrap();
-        if state.busy { Err("files are still being made".into()) } else { Ok(replaceable(&state.made)) }
+        if key.is_none() && state.busy {
+            return Err("files are still being made".into());
+        }
+        let made: Vec<_> = replaceable(&state).into_iter().filter(|made| key.is_none_or(|key| made.original.key == key)).cloned().collect();
+        if key.is_some() && made.is_empty() { Err("this original can't be deleted now".into()) } else { Ok(made) }
     }
 
-    /// Takes off the list the new files whose originals are gone.
-    fn replaced(&self, gone: &[PathBuf]) {
-        self.0.lock().unwrap().made.retain(|made| !gone.contains(&made.original.path));
+    /// Notes the originals that are gone, each with where its new file is now.
+    fn replaced(&self, gone: &[(PathBuf, PathBuf)]) {
+        let mut state = self.0.lock().unwrap();
+        let State { made, files, .. } = &mut *state;
+        for (original, path) in gone {
+            for made in made.iter_mut().filter(|made| made.original.path == *original) {
+                (made.path, made.replaced) = (path.clone(), true);
+                files[made.at].replaced = true;
+            }
+        }
     }
 }
 
@@ -325,26 +353,31 @@ fn left(took: Duration, percent: u8, size: u64, waiting: u64) -> Option<u64> {
 }
 
 /// The new files that can take the place of their originals: not where the
-/// original is a new file itself, or has several new ones.
-fn replaceable(all: &[Made]) -> Vec<Made> {
+/// original is a new file itself, or has several new ones, nor while a tool
+/// still works on either of them.
+fn replaceable(state: &State) -> Vec<&Made> {
+    let mut taken: HashSet<&Path> = state.files.iter().filter(|file| !file.is_over()).map(|file| file.path.as_path()).collect();
+    let mut new_ones: HashMap<&Path, usize> = HashMap::new();
+    for made in &state.made {
+        *new_ones.entry(&made.original.path).or_default() += 1;
+    }
+    let is_free = |made: &&Made| !taken.contains(made.path.as_path());
+    let free: Vec<_> = state.made.iter().filter(is_free).collect();
+    taken.extend(state.made.iter().map(|made| made.path.as_path()));
     let can = |made: &&Made| {
-        let original = &made.original.path;
-        let new_ones = all.iter().filter(|other| other.original.path == *original).count();
-        !made.doubtful && new_ones == 1 && !all.iter().any(|other| other.path == *original)
+        let original = made.original.path.as_path();
+        !made.doubtful && !made.replaced && new_ones[original] == 1 && !taken.contains(original)
     };
-    all.iter().filter(can).cloned().collect()
+    free.into_iter().filter(can).collect()
 }
 
 /// What became of the originals.
-#[derive(Default, Serialize)]
-pub(crate) struct Replaced {
-    /// How many are deleted.
-    done: usize,
-    /// How many new files have the names of theirs.
-    named: usize,
+#[derive(Default)]
+struct Replaced {
+    /// Those that are deleted, each with where its new file is now.
+    gone: Vec<(PathBuf, PathBuf)>,
+    /// What wasn't done, and why.
     notes: Vec<String>,
-    #[serde(skip)]
-    gone: Vec<PathBuf>,
 }
 
 /// Deletes the originals, about which Windows asks, and gives the new files
@@ -367,12 +400,14 @@ fn replace(made: Vec<Made>, owner: Option<isize>) -> Result<Replaced, String> {
         if path.symlink_metadata().is_err() || !matches!(original.path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
             continue;
         }
-        match take_name(&path, &original) {
-            Ok(()) => replaced.named += 1,
-            Err(why) => replaced.notes.push(format!("{}: deleted, but the new file couldn't take its name: {why}", original.name)),
-        }
-        replaced.done += 1;
-        replaced.gone.push(original.path);
+        let now = match take_name(&path, &original) {
+            Ok(()) => original.path.clone(),
+            Err(why) => {
+                replaced.notes.push(format!("{}: deleted, but the new file couldn't take its name: {why}", original.name));
+                path
+            }
+        };
+        replaced.gone.push((original.path, now));
     }
     if let Err(why) = deleted {
         replaced.notes.push(why);
@@ -467,7 +502,7 @@ mod tests {
         assert!(runs.add(vec![task(dir.path(), "a.mkv"), task(dir.path(), "bad.mkv")]));
         // Those added later are worked off by the same one.
         assert!(!runs.add(vec![task(dir.path(), "c.mkv")]));
-        assert!(runs.goes_on() && runs.made().is_err());
+        assert!(runs.goes_on() && runs.made(None).is_err());
         runs.work(&|_| None, || {});
         let Progress::Over(report) = runs.progress() else { panic!() };
         assert_eq!((report.made, report.saved, report.stopped), (vec!["a (2).mkv".into(), "c (2).mkv".to_string()], 6, false));
@@ -477,7 +512,7 @@ mod tests {
         assert!(runs.add(vec![task(dir.path(), "d.mkv")]));
         assert!(matches!(runs.progress(), Progress::Running { at: 1, total: 1, .. }));
         runs.work(&|_| None, || {});
-        assert_eq!(runs.made().unwrap().len(), 1);
+        assert_eq!(runs.made(None).unwrap().len(), 1);
         runs.forget();
         assert!(matches!(runs.progress(), Progress::Idle));
     }
@@ -532,7 +567,8 @@ mod tests {
         runs.add(vec![edit(), task(dir.path(), "b.mkv")]);
         runs.work(&|_| Some("editor.exe".into()), || {});
         let Progress::Over(report) = runs.progress() else { panic!() };
-        assert_eq!((report.edited, report.made, report.replaceable), (vec!["a.mkv".into()], vec!["b (2).mkv".to_string()], 1));
+        assert_eq!((report.edited, report.made), (vec!["a.mkv".into()], vec!["b (2).mkv".to_string()]));
+        assert_eq!(report.files.iter().map(|file| file.replaceable).collect::<Vec<_>>(), [false, true]);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
     }
 
@@ -540,13 +576,15 @@ mod tests {
     fn replaces_only_an_original_that_has_one_new_file() {
         let dir = tempfile::tempdir().unwrap();
         let made = |original: &str, new: &str, doubtful: bool| Made {
+            at: 0,
             original: task(dir.path(), original).file,
             path: dir.path().join(new),
             size: 1,
             doubtful,
             repaired: false,
+            replaced: false,
         };
-        let all = [
+        let all = vec![
             made("a", "a (2)", false),
             made("b", "b (2)", false),
             made("b (2)", "b (2) (2)", false),
@@ -554,8 +592,38 @@ mod tests {
             made("c", "c (3)", false),
             made("d", "d (2)", true),
         ];
-        let names: Vec<_> = replaceable(&all).into_iter().map(|made| made.original.name).collect();
-        assert_eq!(names, ["a", "b"]);
+        let mut state = State { made: all, ..State::default() };
+        let names = |state: &State| replaceable(state).into_iter().map(|made| made.original.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&state), ["a", "b"]);
+
+        // Neither the original nor the new file while a tool still needs it.
+        state.files = ["a", "b (2)"].map(|name| Listed::new(&task(dir.path(), name).file)).into();
+        assert!(names(&state).is_empty());
+        state.files[0].fate = Fate::Failed;
+        assert_eq!(names(&state), ["a"]);
+    }
+
+    #[test]
+    fn replaces_an_original_while_others_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let runs = Runs::default();
+        runs.add(vec![task(dir.path(), "a.mkv"), task(dir.path(), "b.mkv")]);
+        let (first, job) = runs.next().unwrap();
+        assert!(runs.made(Some("a.mkv")).is_err());
+        let made = tools::run(first.tool, &first.file, &first.options, &|_| None, &job);
+        runs.end(first.file, made, false);
+        assert!(runs.made(None).is_err() && runs.made(Some("b.mkv")).is_err());
+        let made = runs.made(Some("a.mkv")).unwrap();
+        let original = made[0].original.path.clone();
+        runs.replaced(&[(original.clone(), original)]);
+        let Progress::Running { files, .. } = runs.progress() else { panic!() };
+        assert!(files[0].replaced && !files[0].replaceable && runs.made(Some("a.mkv")).is_err());
+
+        // The rest can still go together, and the new file has its name.
+        runs.work(&|_| None, || {});
+        assert_eq!(runs.made(None).unwrap().iter().map(|made| made.original.name.as_str()).collect::<Vec<_>>(), ["b.mkv"]);
+        let Progress::Over(report) = runs.progress() else { panic!() };
+        assert_eq!((report.made, report.saved), (vec!["a.mkv".into(), "b (2).mkv".to_string()], 6));
     }
 
     #[test]
