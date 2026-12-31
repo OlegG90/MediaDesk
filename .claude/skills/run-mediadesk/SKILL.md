@@ -1,6 +1,6 @@
 ---
 name: run-mediadesk
-description: Build and start a test copy of Media Desk on Windows with made-up videos, sound files and subtitles, away from the maintainer's settings, folders and running app. Use whenever the app has to be started to check a change, take a screenshot or reproduce a bug.
+description: Build and start a test copy of Media Desk on Windows with made-up videos, sound files, subtitles and books, away from the maintainer's settings, folders and running app. Use whenever the app has to be started to check a change, take a screenshot or reproduce a bug.
 ---
 
 # Run a test copy of Media Desk

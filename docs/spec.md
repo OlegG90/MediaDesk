@@ -37,12 +37,13 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 
 ### Layer 1 — optional modules
 
-`disabledModules` in the settings; a module that is off disappears from the menus and refuses its commands with `"<Label> is turned off in System > Modules"`. All of them are built into the app. There are five kinds, and a sixth is planned:
+`disabledModules` in the settings; a module that is off disappears from the menus and refuses its commands with `"<Label> is turned off in System > Modules"`. All of them are built into the app. There are seven kinds:
 
 - **Edit tags** (`edit-tags`), the changing of tags by hand and by the agent. While it is off, tags are still shown, and the agent proposes only names.
+- **Edit book tags** (`edit-book-tags`), the changing of the tags of EPUB and FB2 files by hand. While it is off, they are still shown.
 - **Arrange series** (`arrange-series`), the laying out of episodes into folders of their series and seasons; see "Arrange series…" below. While it is off, the item isn't in a folder's menu.
 - **Tools** (`tool:…`), operations on a file such as Edit tracks; how they plug in is in [tools.md](tools.md).
-- *(planned)* **Checks** (`check:…`), which say what is wrong with a file and what to do about it, such as Check books; see [checks.md](checks.md).
+- **Checks** (`check:…`), which say what is wrong with a file and what to do about it, such as Check books; see [checks.md](checks.md).
 - **Web search** (`web-search`), what the agent falls back on when the databases have no answer. While it is off, the agent has only the databases.
 - **Services of catalogs** (`catalog:…`), Jellyfin and Navidrome; see [Catalogs](#catalogs). While one is off, it can't be added, nothing asks it, and the agent doesn't see its libraries. Its catalogs stay on the list with their addresses, folders and keys for when it is on again.
 
@@ -72,8 +73,8 @@ The navigation has two items: **Media**, which unfolds into the added folders, a
 - **Copy to**, **Move to** and **Delete**, in the menu of a file and of a folder, done by Windows as Explorer does: its progress, its questions about files that are there already, the Recycle Bin. Copy to and Move to offer the other added folders, into which the files go at once, and "Another folder…", which asks for any folder: a subfolder, or one within the same added folder too. A delete asks only where Windows asks: on a network folder, which has no Recycle Bin, Windows warns that it is for good. The folders are rescanned after either. Neither is offered while the folder is offline.
 - **Edit tracks…**, in the menu of a video and of a folder: sound tracks and subtitles are left out, or get another name, language, or the marks Default and Forced. A new file appears beside the original, with nothing re-encoded; with MKVToolNix, names and marks alone are changed in an MKV itself. For a folder, files with the same tracks are chosen for once. A strip at the bottom shows the progress, opens to show it file by file, and at the end offers to delete the originals. How it works is in [tools.md](tools.md).
 - **Convert to a smaller file…**, in the same menus: the picture is encoded again in HEVC or H.264, in fewer pixels if you like, and heavy sound is compressed. The dialog says about how big the new file will be; one that isn't smaller isn't kept. HDR videos are left alone for now.
-- *(planned)* **Books**: EPUB and FB2 are a kind of file of their own, with an icon, a colour and a place in the filter. A `.fb2.zip` is one too.
-  - **Details** show the book's tags: title, authors, series and number in it, language and description, and its format. A module, **Edit book tags**, lets them be changed there as those of music are, with the same rules. The rest of the book stays as it was: it is written to a new file first, which takes the original's place once it is whole and reads back with the new tags. A book with DRM isn't changed.
+- **Books**: EPUB and FB2 are a kind of file of their own, with an icon, a colour and a place in the filter. A `.fb2.zip` is one too.
+  - **Details** show the book's tags: title, authors, series and number in it, language and description, and its format. A module, **Edit book tags**, lets them be changed there as those of music are, with the same rules. The rest of the book stays as it was: it is written to a new file first, which takes the original's place once it is whole and reads back with the new tags. A book with DRM isn't changed. Authors are parted with commas, or with semicolons when a name has a comma. A series is written as Calibre does, and in an EPUB 3 also as the format has it.
   - **Check…**, in the menu of a book, of a folder and of what is ticked, looks for what is wrong with books and offers what can be done: repair it in a new file, or edit the tags. How it works is in [checks.md](checks.md).
 - The folders are rescanned at the start and when the window is back in front, at most once a minute.
 
@@ -142,7 +143,7 @@ The app runs once: a second start brings the first one's window to the front, an
 `mediadesk.exe` takes:
 
 - `<file>` — shows the file in Media: its folder opens and its details are shown. A second start hands the file to the running app. A file newer than the last scan is found too, by scanning its folder again. A file in none of the added folders gets a notice with a button that adds its folder; a hidden file that the list leaves out, or one in a folder that doesn't answer, gets a notice that says so.
-- `--print-library [--json]` — prints the virtual library as last scanned, also while the app runs. As text it is the path of every video and sound file, one per line. As JSON it is `{folders: [{path, state, reason}], files: [{path, kind, codec, size, modified, available}]}`; `kind` is `video`, `audio`, `subtitles` or `other`, `modified` is in ms since the Unix epoch, and `available` is false for the files of a folder that was offline at the last scan.
+- `--print-library [--json]` — prints the virtual library as last scanned, also while the app runs. As text it is the path of every video and sound file, one per line. As JSON it is `{folders: [{path, state, reason}], files: [{path, kind, codec, size, modified, available}]}`; `kind` is `video`, `audio`, `subtitles`, `book` or `other`, `modified` is in ms since the Unix epoch, and `available` is false for the files of a folder that was offline at the last scan.
 - `--quit`, `--help` and `--version`.
 
 The release exe has no console of its own: it prints into the console it was started from, or into a pipe or a file. Started from Explorer or a shortcut, it shows the text in a message box instead. Bad arguments end with code 2, and a missing file, or settings that can't be read, with code 1; PowerShell and cmd wait for the exit code only when the output is redirected.

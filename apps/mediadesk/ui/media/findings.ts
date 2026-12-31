@@ -56,8 +56,8 @@ export function compare(a: Result, b: Result): number {
   )
 }
 
-/** How many files are fine, and what the others have. */
-export function summary(results: Result[]): string {
+/** How many files are fine, and what the others have; `edited` once tags were written. */
+export function summary(results: Result[], edited = false): string {
   const fine = results.filter(isFine).length
   if (fine === results.length) return fine === 1 ? 'Nothing is wrong with it.' : `Nothing was found: all ${fine} are fine.`
   const errors = results.filter((result) => of(result, 'error')).length
@@ -71,5 +71,5 @@ export function summary(results: Result[]): string {
     closed && `${closed} ${closed === 1 ? 'is' : 'are'} protected with DRM and can’t be checked`,
     failed && `${failed} couldn’t be read`,
   ]
-  return `Nothing was changed. ${parts.filter(Boolean).join(', ')}.`
+  return `${edited ? 'Tags were saved.' : 'Nothing was changed.'} ${parts.filter(Boolean).join(', ')}.`
 }

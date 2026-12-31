@@ -44,7 +44,7 @@ export const isOffline = (source: Source): boolean => source.status.state === 'u
 
 /** Splits a file name into its title and extension. */
 export function splitName(name: string): { title: string; ext: string } {
-  const match = /^(.+)\.(fb2\.zip|[^.]+)$/i.exec(name)
+  const match = /^(.+?)\.(fb2\.zip|[^.]+)$/i.exec(name)
   return match ? { title: match[1], ext: match[2].toUpperCase() } : { title: name, ext: '' }
 }
 

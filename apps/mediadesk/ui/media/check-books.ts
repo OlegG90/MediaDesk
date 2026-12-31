@@ -45,6 +45,8 @@ export class CheckBooksDialog {
   private checking = false
   private stopped = false
   private starting = false
+  /** The tags of a book were written from here. */
+  private edited = false
   /** Counts the openings: what was read for an earlier one is dropped. */
   private turn = 0
 
@@ -71,7 +73,7 @@ export class CheckBooksDialog {
     this.results.clear()
     this.list.replaceChildren()
     this.total = entries.length
-    this.stopped = false
+    this.stopped = this.edited = false
     this.error.hidden = true
     this.element.hidden = false
     void this.check(entries)
@@ -214,6 +216,7 @@ export class CheckBooksDialog {
       (saved) => {
         row.form = null
         if (saved) {
+          this.edited = true
           this.options.onSaved(entry)
           void this.again(row)
         } else {
@@ -239,8 +242,8 @@ export class CheckBooksDialog {
   private render(): void {
     const results = [...this.results.values()]
     if (this.checking) this.summary.textContent = this.total > 1 ? `Checking, ${results.length + 1} of ${this.total}…` : 'Checking…'
-    else if (this.stopped) this.summary.textContent = `Stopped after ${results.length} of ${this.total}.${results.length ? ` ${summary(results)}` : ''}`
-    else this.summary.textContent = summary(results)
+    else if (this.stopped) this.summary.textContent = `Stopped after ${results.length} of ${this.total}.${results.length ? ` ${summary(results, this.edited)}` : ''}`
+    else this.summary.textContent = summary(results, this.edited)
     this.list.hidden = !this.rows.length
     const count = this.ticked.length
     const can = this.rows.some(({ result }) => isRepairable(result))

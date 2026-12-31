@@ -39,6 +39,7 @@ it('sums the books up', () => {
   expect(summary([fine, fine])).toBe('Nothing was found: all 2 are fine.')
   expect(summary([fine, fine, book('a', [ERROR, WARNING]), book('b', [WARNING])])).toBe('Nothing was changed. 2 are fine, 1 has errors, 1 has only warnings.')
   expect(summary([book('a', [], true), FAILED])).toBe('Nothing was changed. 1 is protected with DRM and can’t be checked, 1 couldn’t be read.')
+  expect(summary([fine, FAILED], true)).toBe('Tags were saved. 1 is fine, 1 couldn’t be read.')
 })
 
 it('puts the worst first', () => {

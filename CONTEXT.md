@@ -10,7 +10,7 @@ One word has one meaning in the code, the docs and the window. A new term is add
 | **Source** | A folder added to Media, on this computer or on the network. The window calls it an added folder | `library::Source` | catalog, library |
 | **Virtual library** | All the sources with the files found in them, kept in the index cache. What `--print-library` prints | `library::Library` | library alone |
 | **Entry** | A file as the last scan found it. Its **key** is its source and the path in it | `library::Entry` | |
-| **Kind** | Of a file: video, audio, subtitles or other. Of a library: films, series, music or mixed | `media::FileKind`, `catalogs::Kind` | type |
+| **Kind** | Of a file: video, audio, subtitles, book or other. Of a library: films, series, music or mixed | `media::FileKind`, `catalogs::Kind` | type |
 
 ## Catalogs
 
@@ -30,9 +30,9 @@ One word has one meaning in the code, the docs and the window. A new term is add
 | **Module** | A part of the app that can be turned off in System > Modules | `modules::Module` | plugin: nothing is loaded from files |
 | **Tool** | A module that does one operation on a file, such as Edit tracks. What Pi may call is always **the agent's tool** | `tools::Tool`; `agent/mediadesk.js` | action |
 | **Action** | A command of the user's own that is run on a file: "custom action" | `actions::Action` | tool |
-| **Check** | *(planned)* A module that says what is wrong with a file and never changes it, such as Check books | | tool, validation |
-| **Finding** | *(planned)* One thing that a check found, with its weight, error or warning, and what can be done about it | | issue |
-| **Repair** | *(planned)* Making a new file without the findings that the app can put right | | fix |
+| **Check** | A module that says what is wrong with a file and never changes it, such as Check books | `checks::Check` | tool, validation |
+| **Finding** | One thing that a check found, with its weight, error or warning, and what can be done about it, its remedy | `checks::Finding` | issue |
+| **Repair** | Making a new file without the findings that the app can put right | `checks::Repair` | fix |
 | **Program** | A program that isn't a part of the app and that it runs: ffprobe, ffmpeg, mkvpropedit, Pi | `programs::Program` | tool |
 | **Template** | A pattern of names, such as `{n}.({y})` | `settings::NameTemplates`, `settings::FolderTemplates` | |
 
