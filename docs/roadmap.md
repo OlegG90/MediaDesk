@@ -15,6 +15,7 @@ On 2026-12-19 the idea changed: MediaHub, an umbrella over media apps, became **
 9. Jellyfin, Navidrome and Edit tags as modules of their own, with switches in System. Done.
 10. The agent searches the web when the databases have no answer. Done.
 11. Converting videos to smaller files, HDR aside. Done.
+12. EPUB and FB2: checking them, with what can be done about what was found ([checks.md](checks.md)), then their tags. Planned.
 
 ## What was built as MediaHub
 

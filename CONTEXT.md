@@ -30,6 +30,9 @@ One word has one meaning in the code, the docs and the window. A new term is add
 | **Module** | A part of the app that can be turned off in System > Modules | `modules::Module` | plugin: nothing is loaded from files |
 | **Tool** | A module that does one operation on a file, such as Edit tracks. What Pi may call is always **the agent's tool** | `tools::Tool`; `agent/mediadesk.js` | action |
 | **Action** | A command of the user's own that is run on a file: "custom action" | `actions::Action` | tool |
+| **Check** | *(planned)* A module that says what is wrong with a file and never changes it, such as Check books | | tool, validation |
+| **Finding** | *(planned)* One thing that a check found, with its weight, error or warning, and what can be done about it | | issue |
+| **Repair** | *(planned)* Making a new file without the findings that the app can put right | | fix |
 | **Program** | A program that isn't a part of the app and that it runs: ffprobe, ffmpeg, mkvpropedit, Pi | `programs::Program` | tool |
 | **Template** | A pattern of names, such as `{n}.({y})` | `settings::NameTemplates`, `settings::FolderTemplates` | |
 
