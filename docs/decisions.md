@@ -61,5 +61,6 @@ The other decisions about the agent, with the trials behind them, are in [agent.
 | 2026-12-31 | **EPUB and FB2 are checked by the app itself**, in Rust, and their tags are edited in it. The way tried before, Python scripts run as custom actions, was dropped | After a check one must be told what to do about what was found, and the app never sees what comes of an action. Scripts would also need Python beside a portable app |
 | 2026-12-31 | **Checks are a kind of module of their own**, not tools | A tool makes a file, a check only says what it found |
 | 2026-12-31 | **The original of a file that is done can be deleted while others are still being made**, one by one; before, only all of them at the end | Converting is there to free space, and a long queue may need it before it ends |
+| 2026-12-31 | **What is ticked has the tools of a folder**, under one button Tools, with the checks in it too. The custom actions stay with one file | The bar has room for one button, not for one of each tool. What an action does with many files the app can't know |
 
 Why tools are built in and not loaded as plugins is in [tools.md](tools.md).

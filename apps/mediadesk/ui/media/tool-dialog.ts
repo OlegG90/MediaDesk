@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { attempt, button, el, find } from '../shared/dom'
 import type { Entry } from '../shared/types'
 import { readTracks } from './detail'
+import { titleOf, type Subject } from './subject'
 import type { VideoFile } from './tracks'
 
 /** How many files are read at once: more of them would only wait for the disk. */
@@ -53,8 +54,10 @@ export abstract class ToolDialog {
   protected readonly result: HTMLElement
   protected readonly submit: HTMLButtonElement
   protected room: Room | null = null
-  /** It was opened for a folder. */
+  /** It was opened for a folder or a selection. */
   protected many = false
+  /** The files there that the tool isn't for. */
+  protected others: Entry[] = []
   protected reading = false
   protected starting = false
   private readonly id: string
@@ -99,11 +102,12 @@ export abstract class ToolDialog {
   /** The files to work on, each with what the tool is to do. */
   protected abstract tasks(): { entry: Entry; options: object }[]
 
-  /** Opens it for the videos of a folder, or for one of them; `what` says which. */
-  show(what: string, entries: Entry[], many: boolean): void {
+  show(subject: Subject): void {
     if (this.starting) return
-    this.what.textContent = what
+    const { entries, many, others } = subject
+    this.what.textContent = titleOf(subject)
     this.many = many
+    this.others = others
     this.room = null
     this.error.hidden = true
     this.element.hidden = false

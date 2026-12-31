@@ -5,6 +5,7 @@ import { icon } from '../shared/icons'
 import type { Entry } from '../shared/types'
 import { trackText } from './details'
 import { isText, languages, trackLine } from './stream'
+import { leftOut } from './subject'
 import { ToolDialog } from './tool-dialog'
 import {
   abilities, changeOf, chosen, groupFiles, isMatroska, planOf, setDefault, settled, type Plan, type TrackGroup, type VideoFile,
@@ -158,7 +159,7 @@ export class EditTracksDialog extends ToolDialog {
     const plan = planOf(this.groups, this.room?.editable)
     this.silent.hidden = !plan.silent
     this.result.hidden = this.reading || !this.groups.length
-    this.result.replaceChildren(factList(this.facts(plan)))
+    this.result.replaceChildren(factList([...leftOut(this.others), ...this.facts(plan)]))
     this.submit.disabled = !plan.files.length || this.starting
     const made = plan.files.length - plan.edited
     const go = !made ? 'Save changes' : this.many ? `Make ${newFiles(made)}${plan.edited ? `, change ${plan.edited}` : ''}` : 'Make a new file'

@@ -30,7 +30,7 @@ A **finding** has a text, the place in the file it is about, its weight, and wha
 
 ## In the window
 
-**Check…** is in the menu of a file, of a folder, and of what is ticked; for a folder it takes the books in it and in the folders within it. A dialog opens and the check begins at once, since it changes nothing. It can be stopped.
+**Check…** is in the menu of a file, of a folder, and of what is ticked, under Tools there; for a folder it takes the books in it and in the folders within it. A dialog opens and the check begins at once, since it changes nothing. It can be stopped.
 
 - At the top is how many books are fine, how many have errors and how many only warnings. Those that are protected or couldn't be read are counted apart.
 - Under it are the books with findings, the worst first. Each unfolds into its findings, and each finding has its button or says that nothing can be done. Books without findings are only counted.

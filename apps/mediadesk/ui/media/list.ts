@@ -349,10 +349,7 @@ export class FileList {
     this.count.textContent = rows.length ? `${counted.join(', ')} · ${size}` : 'Tick files or folders'
     this.allButton.textContent = isAll ? 'Clear' : 'Select all'
     const entries = this.options.selectionMenu(rows)
-    this.commands.forEach((command, index) => {
-      command.disabled = !rows.length || !!entries[index].disabled
-      command.hidden = !!entries[index].hidden
-    })
+    this.commands.forEach((command, index) => (command.disabled = !rows.length || !!entries[index].disabled))
   }
 
   private get scope(): 'all' | 'folder' {

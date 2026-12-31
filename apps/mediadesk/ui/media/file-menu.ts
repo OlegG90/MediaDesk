@@ -1,11 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
-import { openFlyout, type FlyoutEntry, type Point } from '../shared/flyout'
+import { openFlyout, type FlyoutEntry, type FlyoutItem, type Point } from '../shared/flyout'
 import type { Action, Entry } from '../shared/types'
 import { CHECK_BOOKS, isOn } from '../shared/modules'
 import { isOffline, type Item } from './library'
+import { counted, type Subject } from './subject'
 
-/** What opens the tools and the checks, by their ids: over one file, or over those in a folder. `what` names it. */
-export type ToolRunners = Record<string, (what: string, entries: Entry[], isFolder: boolean) => void>
+/** What opens the tools and the checks, by their ids. */
+export type ToolRunners = Record<string, (subject: Subject) => void>
 
 /** A tool for some files, as the app offers it. */
 interface Offer {
@@ -17,24 +18,37 @@ interface Offer {
   problem?: string
 }
 
-/** The tools and the checks for a file, or for the files in a folder. */
+/** Whether some tool or check may be for the file. */
+export const hasTools = ({ kind }: Entry): boolean => kind === 'video' || (kind === 'book' && isOn(CHECK_BOOKS))
+
+/** The tools and the checks for a file, or with `many` for the files in a folder or a selection. `what` names it. */
 async function tools(
-  what: string, entries: Entry[], isFolder: boolean, away: boolean, runners: ToolRunners,
-): Promise<FlyoutEntry[]> {
+  what: string, entries: Entry[], many: boolean, away: boolean, runners: ToolRunners,
+): Promise<FlyoutItem[]> {
   const offers = await invoke<Offer[]>('file_tools', { keys: entries.map(({ key }) => key) }).catch((): Offer[] => [])
+  const item = (id: string, label: string, isFor: (entry: Entry) => boolean, problem?: string): FlyoutItem => {
+    const its = entries.filter(isFor)
+    return {
+      label: `${label}…`,
+      note: problem ?? (many ? counted(its) : undefined),
+      run: () => runners[id]({ what, entries: its, many, others: entries.filter((entry) => !isFor(entry)) }),
+      disabled: away || !!problem,
+    }
+  }
   // A tool needs the dialog for its options.
-  const books = entries.filter(({ kind }) => kind === 'book')
-  const check = { label: 'Check…', run: () => runners[CHECK_BOOKS](what, books, isFolder), disabled: away }
-  const own = offers.filter(({ id }) => runners[id]).map(({ id, label, keys, problem }) => ({
-    label: `${label}…`,
-    note: problem,
-    run: () => {
-      const its = new Set(keys)
-      runners[id](what, entries.filter(({ key }) => its.has(key)), isFolder)
-    },
-    disabled: away || !!problem,
-  }))
-  return books.length && isOn(CHECK_BOOKS) ? [...own, check] : own
+  const own = offers.filter(({ id }) => runners[id]).map(({ id, label, keys, problem }) => {
+    const its = new Set(keys)
+    return item(id, label, ({ key }) => its.has(key), problem)
+  })
+  const isBook = ({ kind }: Entry): boolean => kind === 'book'
+  return entries.some(isBook) && isOn(CHECK_BOOKS) ? [...own, item(CHECK_BOOKS, 'Check', isBook)] : own
+}
+
+/** The tools for what is ticked. */
+export async function selectionTools(entries: Entry[], runners: ToolRunners): Promise<FlyoutEntry[]> {
+  const many = entries.length > 1
+  const own = await tools(many ? 'the selection' : entries[0].name, entries, many, false, runners)
+  return own.length ? own : [{ label: 'No tools for these files', run: () => {}, disabled: true }]
 }
 
 /** Counts the menus asked for: one still waiting for its tools gives way to a later one. */
@@ -47,7 +61,7 @@ export async function openFolderMenu(
   name: string, entries: Entry[], away: boolean, at: Point, menu: FlyoutEntry[], runners: ToolRunners,
 ): Promise<void> {
   const turn = ++latest
-  const own = entries.length ? await tools(name, entries, true, away, runners) : []
+  const own = entries.some(hasTools) ? await tools(name, entries, true, away, runners) : []
   if (turn !== latest) return
   openFlyout(at, [...menu, ...(own.length ? ['separator' as const] : []), ...own])
 }
