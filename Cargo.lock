@@ -1998,7 +1998,7 @@ dependencies = [
 
 [[package]]
 name = "media-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "encoding_rs",
  "lofty",
@@ -2014,7 +2014,7 @@ dependencies = [
 
 [[package]]
 name = "mediadesk"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "keyring",
  "lofty",
