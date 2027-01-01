@@ -69,9 +69,8 @@ export class LibraryCheckPage {
   /** Follows a check that runs already, or has the result of one that is over. */
   async load(): Promise<void> {
     this.check = await invoke<Check | null>('library_check')
-    if (!this.check) this.outcome = null
-    else if (this.check.running) void this.watch()
-    // A snapshot may have been deleted meanwhile.
+    if (this.check?.running) void this.watch()
+    // A snapshot may have been deleted meanwhile, or the catalog removed.
     else await this.read()
   }
 
@@ -124,7 +123,8 @@ export class LibraryCheckPage {
 
   /** Reads what was found, compared with the chosen snapshot. */
   private async read(): Promise<void> {
-    if (this.check && !this.check.error) {
+    if (!this.check) this.outcome = this.since = null
+    else if (!this.check.error) {
       await attempt(this.error, async () => {
         this.outcome = await invoke<Outcome>('library_report', { since: this.since, zone: zone() })
         this.since = this.outcome.since

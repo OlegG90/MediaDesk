@@ -350,6 +350,8 @@ export class CatalogsPage {
 
   private async remove(id: string): Promise<void> {
     await attempt(this.error, () => invoke('remove_catalog', { id }))
+    // Its check went with it, and the next catalog may get its id.
+    await this.check.load().catch(console.error)
     await this.read()
   }
 }
