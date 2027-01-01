@@ -12,6 +12,7 @@ mod xml;
 pub use check::CheckBooks;
 
 use crate::carry::change;
+use crate::checks::Checked;
 use archive::Trouble;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -93,6 +94,75 @@ fn lines<'a>(all: impl Iterator<Item = &'a str>) -> String {
 /// The formats, as the settings name them.
 pub const FORMATS: &[&str] = &["EPUB", "FB2"];
 
+/// The only type of pictures that is put into books.
+const JPEG: &str = "image/jpeg";
+
+/// A picture that a book names and hasn't got.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Gap {
+    /// As the book calls it.
+    pub name: String,
+    pub kind: GapKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum GapKind {
+    Cover,
+    /// The book lists it, and nothing shows it.
+    Listed,
+    /// The text may show it.
+    Shown,
+}
+
+impl GapKind {
+    /// Whether it is one of those that `Mend::Gaps` takes out.
+    pub fn is_taken(self, cover: bool) -> bool {
+        self == GapKind::Shown || (cover && self == GapKind::Cover)
+    }
+}
+
+/// What is wrong with a book.
+pub(crate) struct Looked {
+    /// The worst first.
+    pub checked: Checked,
+    /// The pictures it hasn't got; each is one of the findings too.
+    pub gaps: Vec<Gap>,
+}
+
+/// Says what is wrong with the book. `like` is the name that tells its type.
+pub(crate) fn look(path: &Path, like: &str) -> Result<Looked, String> {
+    let mut looked = if is_epub(like) { epub::check(path)? } else { fb2::check(path)? };
+    looked.checked.findings.sort_by_key(|finding| finding.weight);
+    Ok(looked)
+}
+
+/// What can be changed in a book besides its tags.
+pub(crate) enum Mend {
+    /// What Check books can repair.
+    Repair,
+    /// Puts this picture where the cover is missing.
+    Cover(Vec<u8>),
+    /// Takes out what names the pictures it hasn't got; the cover too, or not.
+    Gaps { cover: bool },
+}
+
+/// Writes the book at `from` to `to` with the change. `like` is the name that tells its type.
+pub(crate) fn mend(from: &Path, to: &Path, like: &str, mend: Mend) -> Result<(), String> {
+    if let Mend::Cover(picture) = &mend {
+        if !picture.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            return Err("cover.jpg isn’t a JPEG picture".into());
+        }
+    }
+    match (is_epub(like), mend) {
+        (true, Mend::Repair) => epub::repair(from, to),
+        (true, Mend::Cover(picture)) => epub::put_cover(from, to, picture),
+        (true, Mend::Gaps { cover }) => epub::take_gaps(from, to, cover),
+        (false, Mend::Repair) => Err("an FB2 can't be repaired".into()),
+        (false, Mend::Cover(picture)) => fb2::put_cover(from, to, &picture),
+        (false, Mend::Gaps { cover }) => fb2::take_gaps(from, to, cover),
+    }
+}
+
 /// What the app shows of a book.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BookInfo {
@@ -143,6 +213,12 @@ pub(crate) fn letters(path: &Path, like: &str) -> Option<String> {
 /// Writes the tags to the book. All else in it stays; the file is never there
 /// half written, and one that wouldn't read back with the new tags isn't kept.
 pub fn write(path: &Path, edit: BookEdit) -> Result<(), String> {
+    write_with(path, edit, |work| change(path, work)).map(drop)
+}
+
+/// The same, with `change` to put the new file in the place of the old one.
+/// Returns whether there was anything to write.
+pub(crate) fn write_with(path: &Path, edit: BookEdit, change: impl FnOnce(&dyn Fn(&Path) -> io::Result<()>) -> io::Result<()>) -> Result<bool, String> {
     let is_epub = is_epub(&path.to_string_lossy());
     let info = read_as(path, is_epub)?;
     if info.protected {
@@ -150,7 +226,7 @@ pub fn write(path: &Path, edit: BookEdit) -> Result<(), String> {
     }
     let edit = edit.against(&info.tags);
     if edit == BookEdit::default() {
-        return Ok(());
+        return Ok(false);
     }
     if edit.title.as_ref().is_some_and(String::is_empty) {
         return Err("a book needs a title".into());
@@ -167,7 +243,7 @@ pub fn write(path: &Path, edit: BookEdit) -> Result<(), String> {
             false => Err(io::Error::other("the tags didn't read back as they were written, so the file was left as it was")),
         }
     };
-    change(path, work).map_err(|e| e.to_string())
+    change(&work).map(|()| true).map_err(|e| e.to_string())
 }
 
 /// The bytes of one file of a book in place of those it had.

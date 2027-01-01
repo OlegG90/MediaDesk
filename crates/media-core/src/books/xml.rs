@@ -136,6 +136,11 @@ impl Element {
         self.attributes.iter().find(|(key, _)| local(key) == name).map(|(_, value)| value.as_str())
     }
 
+    /// The name of an attribute as it is written, with its prefix.
+    pub fn whole_name(&self, name: &str) -> Option<&str> {
+        self.attributes.iter().map(|(key, _)| key.as_str()).find(|key| local(key) == name)
+    }
+
     /// Whether the attribute is there under exactly this name.
     pub fn declares(&self, name: &str) -> bool {
         self.attributes.iter().any(|(key, _)| key == name)
@@ -224,6 +229,27 @@ impl Element {
             at = end;
         }
         (first..first, format!(" {new}"))
+    }
+
+    /// The changes that take out each element that `goes` in this one, and those of
+    /// the names in `hollow` that nothing else is left in. One with an id stays:
+    /// a link may lead to it.
+    pub fn without(&self, source: &str, goes: &dyn Fn(&Element) -> bool, hollow: &[&str]) -> Vec<Change> {
+        fn is_gone(one: &Element, source: &str, goes: &dyn Fn(&Element) -> bool, hollow: &[&str]) -> bool {
+            let may_go = || hollow.contains(&local(&one.name)) && one.attribute("id").is_none() && !one.children.is_empty();
+            let is_left = || one.children.iter().any(|child| !is_gone(child, source, goes, hollow)) || !one.raw_text(source).trim().is_empty();
+            goes(one) || (may_go() && !is_left())
+        }
+        let (mut changes, mut waiting) = (Vec::new(), vec![self]);
+        while let Some(one) = waiting.pop() {
+            match is_gone(one, source, goes, hollow) {
+                // The words on its two sides stay apart.
+                true if source[one.outer.end..].starts_with(char::is_whitespace) => changes.push(one.removed(source)),
+                true => changes.push((one.outer.clone(), String::new())),
+                false => waiting.extend(&one.children),
+            }
+        }
+        changes
     }
 
     /// The change that takes it out, with the space before it.

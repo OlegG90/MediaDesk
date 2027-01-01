@@ -1,6 +1,6 @@
 # Checks — what is wrong with a file, and what to do about it
 
-This is about single files. The check of a whole Calibre library is in [calibre.md](calibre.md).
+This is about single files. The check of a whole Calibre library is in [calibre.md](calibre.md); it can also do something about missing pictures, as Calibre keeps the cover beside the book.
 
 A check reads a file and says what is wrong with it. It never changes the file. For each thing it found it also says what can be done, and the user decides. The first one is **Check books**, for EPUB and FB2.
 
@@ -22,7 +22,7 @@ A **finding** has a text, the place in the file it is about, its weight, and wha
 
 | Weight | Meaning |
 |---|---|
-| Error | A reader may not open the book, or a part of it is missing |
+| Error | A reader may not open the book, or a part of its text is missing |
 | Warning | The book opens, but something isn't as the format wants it |
 
 | What can be done | When | How |
@@ -55,6 +55,7 @@ For `.epub`, `.fb2` and `.fb2.zip`. It looks at the structure and doesn't replac
 | No `container.xml`, or no package where it points | Error | Repair, when there is exactly one `.opf` in the file |
 | The package isn't well-formed XML, or has no manifest or spine | Error | Nothing |
 | A file of the manifest is missing | Error | Nothing |
+| A picture of the manifest is missing | Warning | Repair, when no page and no style names it and it isn't the cover: the line is taken out. Otherwise nothing |
 | The spine names what isn't in the manifest | Error | Nothing |
 | A chapter isn't well-formed XML | Error | Nothing |
 | No title | Error | Edit tags |
@@ -71,7 +72,7 @@ The names for characters that XHTML has, such as `&nbsp;`, are well-formed. Font
 | No author with a name, or no language | Warning | Edit tags |
 | One of several authors has no name | Warning | Nothing |
 | A body has no section; for the notes too | Warning | Nothing |
-| A picture that the text or the cover names is missing, or its data is broken | Error | Nothing |
+| A picture that the text or the cover names is missing, or its data is broken | Warning | Nothing |
 | A link leads nowhere, such as to a note that isn't there | Warning | Nothing |
 
 The file's own encoding is followed, `windows-1251` too.

@@ -52,6 +52,23 @@ impl Finding {
     }
 }
 
+/// What is wrong now and wasn't before, or is wrong more often. The lines that
+/// a finding names may be others by now.
+pub(crate) fn newly_wrong<'a>(before: &[Finding], after: &'a [Finding]) -> Option<&'a Finding> {
+    fn place(one: &Finding) -> String {
+        let (start, rest) = one.place.split_once("line ").unwrap_or((&one.place, ""));
+        format!("{start}{}", rest.trim_start_matches(|one: char| one.is_ascii_digit()))
+    }
+    let mut left: Vec<_> = before.iter().map(|one| (&one.text, place(one))).collect();
+    after.iter().find(|one| match left.iter().position(|old| *old == (&one.text, place(one))) {
+        Some(at) => {
+            left.swap_remove(at);
+            false
+        }
+        None => true,
+    })
+}
+
 /// What a check says of a file.
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Checked {
@@ -139,7 +156,7 @@ impl<C: Check> Tool for Repair<C> {
         goes_on()?;
         job.progress(60);
         let after = self.0.check(output, &file.name)?.findings;
-        if let Some(wrong) = after.iter().find(|finding| finding.remedy == Remedy::Repair || !before.findings.contains(finding)) {
+        if let Some(wrong) = after.iter().find(|finding| finding.remedy == Remedy::Repair).or_else(|| newly_wrong(&before.findings, &after)) {
             return Err(format!("the new file wasn't kept, as something was still wrong with it: {} ({})", wrong.text, wrong.place));
         }
         let left = after.iter().find(|finding| finding.weight == Weight::Error);
@@ -153,6 +170,16 @@ mod tests {
     use crate::media::FileKind;
     use crate::tools::{self, Job};
     use std::fs;
+
+    #[test]
+    fn a_finding_on_another_line_is_not_a_new_one() {
+        let at = |place: &str| Finding::error("A link leads nowhere", place);
+        let before = [at("#a, line 3"), at("#b, line 20")];
+        assert_eq!(newly_wrong(&before, &[at("#b, line 2"), at("#a, line 30")]), None);
+        for new in ["#c, line 3", "#a, line 4"] {
+            assert_eq!(newly_wrong(&before, &[at("#a, line 3"), at(new)]), Some(&at(new)));
+        }
+    }
 
     /// Wants a file to begin with `good`, and knows how to put that right.
     struct Wants {

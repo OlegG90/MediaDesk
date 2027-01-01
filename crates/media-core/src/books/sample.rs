@@ -73,8 +73,13 @@ GgoAAA==</binary>
 
 /// An EPUB with nothing wrong, with a title, an author and a text of its own.
 pub fn epub(path: &Path, title: &str, author: &str, text: &str) {
+    identified(path, title, author, text, "urn:made-up");
+}
+
+/// The same with this identifier, which may be none.
+pub fn identified(path: &Path, title: &str, author: &str, text: &str, identifier: &str) {
     let opf = format!(
-        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:made-up</dc:identifier><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>"#
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">{identifier}</dc:identifier><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>"#
     );
     let page = format!("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>{title}</title></head><body><p>{text}</p></body></html>");
     zip(path, &[TYPE, ("META-INF/container.xml", CONTAINER), ("OPS/content.opf", &opf), ("OPS/a.xhtml", &page)], &[]);

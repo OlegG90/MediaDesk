@@ -1,16 +1,20 @@
 //! Calibre libraries as catalogs: each is a folder, with no service to sign in
-//! to, and it is only read. The check itself is in `media_core::calibre`, and
-//! all of it is in `docs/calibre.md`.
+//! to. Nothing is written there but what the user ticks after a check. The check
+//! and the fixes are in `media_core::calibre`, and all of it is in `docs/calibre.md`.
 
 use super::service::About;
 use super::{change, check_on, find, find_on};
 use crate::file_ops_cmds::names;
-use crate::{dialogs, network_cmds, open_with, CmdResult};
-use media_core::calibre::{self, Checked, Group, Job, Kept, Progress, Report, Snapshots};
+use crate::file_ops::{self, Operation};
+use crate::{books as book_modules, dialogs, network_cmds, open_with, window, CmdResult};
+use media_core::busy::Write;
+use media_core::calibre::{self, Checked, Fix, Fixed, Group, Ignored, Job, Kept, Kind, Progress, Report, Snapshots};
 use media_core::catalogs::{Books, Catalog};
 use media_core::desk::Desk;
+use media_core::library::has_bin;
 use media_core::store;
 use serde::Serialize;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::async_runtime::spawn_blocking;
@@ -25,7 +29,7 @@ pub(super) const ABOUT: About = About {
     icon: "book",
     has_user: false,
     secret: "",
-    help: "The folder where Calibre keeps the books, with metadata.db in it. Each Calibre library is a catalog of its own. Media Desk only reads it.",
+    help: "The folder where Calibre keeps the books, with metadata.db in it. Each Calibre library is a catalog of its own. Media Desk never writes its database.",
     is_folder: true,
     knows_titles: false,
 };
@@ -133,6 +137,10 @@ struct Run {
     outcome: Option<Result<Checked, String>>,
     /// The snapshot that was made of it.
     kept: Option<u64>,
+    /// The fix that runs.
+    fixing: Option<Fix>,
+    /// What came of the last fix.
+    fixed: Option<Fixed>,
 }
 
 /// How far the check is, or how it ended.
@@ -143,6 +151,8 @@ pub(crate) struct Status {
     folder: PathBuf,
     copy_of: Option<String>,
     running: bool,
+    /// What runs is this fix, and no check.
+    fixing: Option<Fix>,
     progress: Progress,
     /// Why there is no result.
     error: Option<String>,
@@ -164,6 +174,16 @@ pub(crate) struct Outcome {
     can_keep: bool,
     /// It was kept.
     kept: Option<u64>,
+    /// What is left out of the report.
+    ignored: Vec<Group>,
+    /// Findings can be ignored.
+    can_ignore: bool,
+    /// The fixes that can be made.
+    fixes: Vec<Fix>,
+    /// What they take away goes to the Recycle Bin.
+    has_bin: bool,
+    /// What came of the last one.
+    fixed: Option<Fixed>,
 }
 
 impl LibraryCheck {
@@ -179,7 +199,7 @@ impl LibraryCheck {
     fn start(&self, run: Run) -> CmdResult<()> {
         let mut last = self.0.lock().unwrap();
         if last.as_ref().is_some_and(|run| run.outcome.is_none()) {
-            return Err("Another library is being checked. Stop that check, or wait until it is done.".into());
+            return Err("Another library is being checked or fixed. Stop that, or wait until it is done.".into());
         }
         *last = Some(run);
         Ok(())
@@ -195,6 +215,39 @@ impl LibraryCheck {
             }
             run.outcome = Some(outcome);
         }
+    }
+
+    /// Takes the result out for a fix, which is asked for with the folder and the
+    /// job it has; `end_fix` gives it back.
+    fn start_fix(&self, fix: Fix, off: &[String]) -> CmdResult<(Checked, Arc<Job>, PathBuf)> {
+        let mut last = self.0.lock().unwrap();
+        let run = last.as_mut().ok_or("there is no check")?;
+        match run.outcome.take() {
+            None => Err("the library is still being checked or fixed".into()),
+            Some(Ok(checked)) if fixes(run, &checked, off).contains(&fix) => {
+                (run.job, run.fixing, run.fixed) = (Arc::new(run.job.again()), Some(fix), None);
+                Ok((checked, run.job.clone(), run.folder.clone()))
+            }
+            outcome => {
+                run.outcome = outcome;
+                Err("this can’t be done with the library now".into())
+            }
+        }
+    }
+
+    fn end_fix(&self, job: &Arc<Job>, checked: Option<Checked>, fixed: CmdResult<Fixed>) -> CmdResult<()> {
+        let mut last = self.0.lock().unwrap();
+        // The catalog may be gone by now.
+        let Some(run) = last.as_mut().filter(|run| Arc::ptr_eq(&run.job, job)) else { return Ok(()) };
+        run.fixing = None;
+        run.outcome = Some(checked.ok_or_else(|| "The fixing crashed. Check the library again.".into()));
+        let fixed = fixed?;
+        if fixed.done > 0 {
+            // The snapshot is of what was there before.
+            run.kept = None;
+        }
+        run.fixed = Some(fixed);
+        Ok(())
     }
 
     /// Asks the last check, once it is over and has a result.
@@ -217,14 +270,16 @@ pub(crate) async fn check_library(
     check: State<'_, LibraryCheck>,
     id: String,
     copy: Option<String>,
+    zone: i64,
 ) -> CmdResult<bool> {
     let catalog = find_on(&desk, &id)?;
     let library = library_in(catalog.clone())?;
     let Some(folder) = folder(&app, copy.as_deref().unwrap_or(&catalog.url)).await? else { return Ok(false) };
-    let job = Arc::new(Job::default());
+    let job = Arc::new(Job::new(zone));
     let copy_of = copy.map(|_| catalog.url.clone());
     let is_copy = copy_of.is_some();
-    check.start(Run { job: job.clone(), catalog: id, library, folder: folder.clone(), copy_of, outcome: None, kept: None })?;
+    let run = Run { job: job.clone(), catalog: id, library, folder: folder.clone(), copy_of, outcome: None, kept: None, fixing: None, fixed: None };
+    check.start(run)?;
     tauri::async_runtime::spawn(async move {
         let own = job.clone();
         let checked = spawn_blocking(move || calibre::check(&folder, &own)).await.unwrap_or_else(|_| Err("the check crashed".into()));
@@ -247,6 +302,7 @@ pub(crate) fn library_check(check: State<LibraryCheck>) -> Option<Status> {
         folder: run.folder.clone(),
         copy_of: run.copy_of.clone(),
         running: run.outcome.is_none(),
+        fixing: run.fixing,
         progress: run.job.progress(),
         error: run.outcome.as_ref().and_then(|outcome| outcome.as_ref().err().cloned()),
     })
@@ -263,22 +319,49 @@ pub(crate) fn stop_library_check(check: State<LibraryCheck>) {
 /// last one. `zone` is how many minutes the user's clock is ahead of UTC.
 #[tauri::command(async)]
 pub(crate) fn library_report(
+    desk: State<Desk>,
     check: State<LibraryCheck>,
     snapshots: State<Snapshots>,
     since: Option<u64>,
     zone: i64,
 ) -> CmdResult<Outcome> {
-    check.ask(|run, checked| Ok(result(run, checked, &snapshots, since, zone)))
+    let off = desk.store.read(|s| s.disabled_modules.clone());
+    check.ask(|run, checked| Ok(result(run, checked, &snapshots, &off, since, zone)))
 }
 
-fn result(run: &Run, checked: &Checked, snapshots: &Snapshots, since: Option<u64>, zone: i64) -> Outcome {
+/// What can be done about the findings: nothing in a copy, nor when not all is
+/// known of the library, and what a module does only while it is on.
+fn fixes(run: &Run, checked: &Checked, off: &[String]) -> Vec<Fix> {
+    if run.copy_of.is_some() || !checked.report.is_sure() {
+        return Vec::new();
+    }
+    let is_on = |fix: &Fix| match fix {
+        Fix::Repair => book_modules::can_repair(off),
+        Fix::Tags => book_modules::can_edit_tags(off),
+        Fix::Cover | Fix::Gaps | Fix::Delete => true,
+    };
+    [Fix::Repair, Fix::Cover, Fix::Gaps, Fix::Delete, Fix::Tags].into_iter().filter(is_on).collect()
+}
+
+fn result(run: &Run, checked: &Checked, snapshots: &Snapshots, off: &[String], since: Option<u64>, zone: i64) -> Outcome {
     let is_another = run.copy_of.is_some() && checked.library() != run.library;
     let mut all = if is_another { Vec::new() } else { snapshots.of(&run.library) };
     // It doesn't differ from itself.
     all.retain(|one| Some(one.taken) != run.kept);
     let since = since.filter(|since| all.iter().any(|one| one.taken == *since)).or(all.last().map(|one| one.taken));
+    let mut report = checked.report.clone();
+    let has_bin = has_bin(&run.folder);
+    if !has_bin {
+        report.untick();
+    }
+    let ignored = if is_another { Vec::new() } else { report.leave_out(&snapshots.ignored(&run.library)) };
     Outcome {
-        report: checked.report.clone(),
+        report,
+        ignored,
+        can_ignore: run.copy_of.is_none() && !checked.library().is_empty(),
+        fixes: fixes(run, checked, off),
+        has_bin,
+        fixed: run.fixed.clone(),
         snapshots: all.iter().map(calibre::Snapshot::kept).collect(),
         changes: since.map(|since| checked.since(&all, since, zone)).unwrap_or_default(),
         since,
@@ -286,6 +369,50 @@ fn result(run: &Run, checked: &Checked, snapshots: &Snapshots, since: Option<u64
         can_keep: run.copy_of.is_none() && run.kept.is_none() && checked.report.is_whole() && !checked.library().is_empty(),
         kept: run.kept,
     }
+}
+
+/// Fixes the findings of a group at these paths, as the user has seen and ticked
+/// them. Ends when that is done; `library_check` says how far it is.
+#[tauri::command(async)]
+pub(crate) async fn fix_library(
+    app: AppHandle,
+    desk: State<'_, Desk>,
+    check: State<'_, LibraryCheck>,
+    kind: Kind,
+    fix: Fix,
+    paths: Vec<String>,
+) -> CmdResult<()> {
+    check_on(&desk, &ABOUT)?;
+    let off = desk.store.read(|s| s.disabled_modules.clone());
+    let (mut checked, job, folder) = check.start_fix(fix, &off)?;
+    let (own, owner) = (job.clone(), window::handle(&app));
+    let work = move || {
+        // An app closed meanwhile waits for the files.
+        let _write = Write::start();
+        let bin = |path: &Path| match file_ops::run(Operation::Delete, vec![path.into()], owner) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(io::Error::other("it wasn’t deleted")),
+            Err(why) => Err(io::Error::other(why)),
+        };
+        let fixed = checked.fix(kind, fix, &paths, &own, has_bin(&folder).then_some(&bin));
+        (checked, fixed)
+    };
+    let (checked, fixed) = match spawn_blocking(work).await {
+        Ok((checked, fixed)) => (Some(checked), fixed),
+        Err(e) => (None, Err(e.to_string())),
+    };
+    check.end_fix(&job, checked, fixed)
+}
+
+/// Leaves a finding out of this check and the next ones, or takes that back.
+#[tauri::command(async)]
+pub(crate) fn ignore_finding(check: State<LibraryCheck>, snapshots: State<Snapshots>, finding: Ignored, on: bool) -> CmdResult<()> {
+    check.ask(|run, _| {
+        if run.copy_of.is_some() {
+            return Err("Nothing is ignored in a copy.".into());
+        }
+        snapshots.ignore(&run.library, finding, on)
+    })
 }
 
 /// Keeps what the last check found the library to be.
@@ -306,13 +433,15 @@ pub(crate) fn save_snapshot(check: State<LibraryCheck>, snapshots: State<Snapsho
 #[tauri::command(async)]
 pub(crate) async fn save_findings(
     app: AppHandle,
+    desk: State<'_, Desk>,
     check: State<'_, LibraryCheck>,
     snapshots: State<'_, Snapshots>,
     since: Option<u64>,
     zone: i64,
 ) -> CmdResult<bool> {
+    let off = desk.store.read(|s| s.disabled_modules.clone());
     let (table, folder) = check.ask(|run, checked| {
-        let Outcome { report, changes, .. } = result(run, checked, &snapshots, since, zone);
+        let Outcome { report, changes, .. } = result(run, checked, &snapshots, &off, since, zone);
         Ok((calibre::csv(report.groups.iter().chain(&changes)), run.folder.clone()))
     })?;
     let file = dialogs::ask(&app, |dialog| dialog.add_filter("CSV", &["csv"]).set_file_name("Calibre library.csv").blocking_save_file()).await?;
@@ -382,6 +511,8 @@ mod tests {
             copy_of: None,
             outcome: None,
             kept: None,
+            fixing: None,
+            fixed: None,
         };
         let check = LibraryCheck::default();
         let first = run("catalog-1");

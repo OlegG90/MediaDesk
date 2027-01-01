@@ -2,8 +2,9 @@
 
 use super::archive::{Archive, Trouble};
 use super::xml::{self, changed, element, Change, Element, Lines, Text};
-use super::{instead, lines, BookEdit, BookTags};
-use crate::checks::{Finding, Remedy, Weight};
+use super::{instead, lines, BookEdit, BookTags, Gap, GapKind, Looked, JPEG};
+use crate::checks::{Checked, Finding, Remedy, Weight};
+use base64::prelude::{Engine, BASE64_STANDARD};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
@@ -14,6 +15,9 @@ const NAME: [&str; 3] = ["first-name", "middle-name", "last-name"];
 /// The order of what `title-info` holds.
 const ORDER: [&str; 11] =
     ["genre", "author", "book-title", "annotation", "keywords", "date", "coverpage", "lang", "src-lang", "translator", "sequence"];
+
+/// What goes with the last picture in it, when nothing else is there.
+const HOLLOW: [&str; 8] = ["p", "title", "subtitle", "coverpage", "a", "strong", "emphasis", "style"];
 
 /// The book's name in its zip, if it is in one, and its text.
 pub(super) fn open(path: &Path) -> Result<(Option<String>, Text), Trouble> {
@@ -89,11 +93,16 @@ pub(super) fn text(path: &Path) -> Option<String> {
 
 /// Writes the book with the tags of `edit` to `to`; `tags` is all they say then.
 pub(super) fn write(from: &Path, to: &Path, tags: &BookTags, edit: &BookEdit) -> Result<(), String> {
+    rewrite(from, to, |source| edited(source, tags, edit))
+}
+
+/// Writes the book to `to` with what `change` makes of its text.
+fn rewrite(from: &Path, to: &Path, change: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
     let (name, text) = open(from).map_err(Trouble::why)?;
     if text.broken {
         return Err("some of its letters aren't in the encoding it names, so it can't be changed without losing them".into());
     }
-    let new = edited(&text.text, tags, edit)?;
+    let new = change(&text.text)?;
     match name {
         Some(name) => {
             let mut zip = Archive::open(from).map_err(Trouble::why)?;
@@ -101,6 +110,43 @@ pub(super) fn write(from: &Path, to: &Path, tags: &BookTags, edit: &BookEdit) ->
         }
         None => std::fs::write(to, text.encode(&new)).map_err(|e| e.to_string()),
     }
+}
+
+/// Writes the book to `to` with the picture, a JPEG, where its cover is missing.
+pub(super) fn put_cover(from: &Path, to: &Path, picture: &[u8]) -> Result<(), String> {
+    rewrite(from, to, |source| {
+        let root = whole(source)?;
+        let cover = gaps(source, &root).into_iter().find(|one| one.kind == GapKind::Cover);
+        let Missing { href, image, data, .. } = cover.ok_or("its cover isn’t missing")?;
+        let picture = BASE64_STANDARD.encode(picture);
+        if let Some(data) = data {
+            return Ok(changed(source, vec![data.with_attribute(source, "content-type", JPEG), (data.inner.clone(), picture)]));
+        }
+        let mut changes = Vec::new();
+        // The book may name nothing where the cover is to be.
+        let is_free = |id: &str| !root.all().any(|one| one.attribute("id") == Some(id));
+        let id = if id_of(href).is_empty() {
+            let free = std::iter::once("cover.jpg".to_string()).chain((2u32..).map(|n| format!("cover-{n}.jpg"))).find(|id| is_free(id)).expect("the numbers don't run out");
+            changes.push(image.with_attribute(source, image.whole_name("href").unwrap_or("href"), &format!("#{free}")));
+            free
+        } else {
+            id_of(href).to_string()
+        };
+        let name = format!("{}binary", root.prefix());
+        let new = format!("\n<{name} id=\"{}\" content-type=\"{JPEG}\">{picture}</{name}>", quick_xml::escape::escape(id.as_str()));
+        changes.push(root.added(source, root.children.last(), &new));
+        Ok(changed(source, changes))
+    })
+}
+
+/// Writes the book to `to` without what names the pictures that it hasn't got.
+pub(super) fn take_gaps(from: &Path, to: &Path, cover: bool) -> Result<(), String> {
+    rewrite(from, to, |source| {
+        let root = whole(source)?;
+        let gone: HashSet<_> = gaps(source, &root).into_iter().filter(|gap| gap.kind.is_taken(cover)).map(|gap| gap.href.to_string()).collect();
+        let shows = |one: &Element| one.is("image") && one.attribute("href").is_some_and(|href| gone.contains(href));
+        Ok(changed(source, root.without(source, &shows, &HOLLOW)))
+    })
 }
 
 fn edited(source: &str, tags: &BookTags, edit: &BookEdit) -> Result<String, String> {
@@ -191,7 +237,13 @@ fn new_author(prefix: &str, name: &str) -> String {
 }
 
 /// What is wrong with the book.
-pub(super) fn check(path: &Path) -> Result<Vec<Finding>, String> {
+pub(super) fn check(path: &Path) -> Result<Looked, String> {
+    let mut gaps = Vec::new();
+    let findings = look(path, &mut gaps)?;
+    Ok(Looked { checked: Checked { findings, protected: false }, gaps })
+}
+
+fn look(path: &Path, missing: &mut Vec<Gap>) -> Result<Vec<Finding>, String> {
     let text = match open(path) {
         Ok((_, text)) => text,
         Err(Trouble::System(why)) => return Err(why),
@@ -225,7 +277,12 @@ pub(super) fn check(path: &Path) -> Result<Vec<Finding>, String> {
         });
     }
     let lines = Lines::of(source);
-    pictures(source, &lines, &root, &mut found);
+    for Missing { href, image, data, kind, .. } in gaps(source, &root) {
+        let what = if kind == GapKind::Cover { "The picture of the cover" } else { "A picture" };
+        let (how, at) = data.map_or(("missing", image), |data| ("broken", data));
+        found.push(Finding::new(format!("{what} is {how}"), format!("{href}, line {}", lines.at(at.outer.start)), Weight::Warning, Remedy::None));
+        missing.push(Gap { name: href.into(), kind });
+    }
     links(&lines, &root, &mut found);
     Ok(found)
 }
@@ -240,22 +297,33 @@ pub(super) fn missing_tags(tags: &BookTags, place: &str) -> Vec<Finding> {
     missing.into_iter().filter(|(is, ..)| *is).map(|(_, text, weight)| Finding::new(text, place, weight, Remedy::Tags)).collect()
 }
 
-fn pictures(source: &str, lines: &Lines, root: &Element, found: &mut Vec<Finding>) {
-    let covers: HashSet<_> = root.all().filter(|one| one.is("coverpage")).flat_map(Element::all).map(|one| one.outer.start).collect();
+/// A picture that the text names and that can't be shown.
+struct Missing<'a> {
+    href: &'a str,
+    /// Where it is named first.
+    image: &'a Element,
+    /// What is there under this name, when that is no picture.
+    data: Option<&'a Element>,
+    kind: GapKind,
+}
+
+/// The id of the picture that a link names, which may be empty.
+fn id_of(href: &str) -> &str {
+    href.trim_start_matches('#')
+}
+
+fn gaps<'a>(source: &str, root: &'a Element) -> Vec<Missing<'a>> {
+    let cover = root.all().filter(|one| one.is("coverpage")).flat_map(Element::all).find(|one| one.is("image")).map(|one| one.outer.start);
     let data: HashMap<_, _> = root.children_named("binary").filter_map(|one| Some((one.attribute("id")?, one))).collect();
     let mut seen = HashSet::new();
-    for image in root.all().filter(|one| one.is("image")) {
-        let Some(name) = image.attribute("href").filter(|name| seen.insert(*name)) else { continue };
-        let what = if covers.contains(&image.outer.start) { "The picture of the cover" } else { "A picture" };
-        let id = name.trim_start_matches('#');
-        let Some(data) = data.get(id) else {
-            found.push(Finding::error(format!("{what} is missing"), format!("{name}, line {}", lines.at(image.outer.start))));
-            continue;
-        };
-        if !is_base64(&source[data.inner.clone()]) {
-            found.push(Finding::error(format!("{what} is broken"), format!("{name}, line {}", lines.at(data.outer.start))));
-        }
-    }
+    let tell = |image: &'a Element| {
+        let href = image.attribute("href").filter(|href| seen.insert(*href))?;
+        let data = data.get(id_of(href)).copied();
+        let kind = if cover == Some(image.outer.start) { GapKind::Cover } else { GapKind::Shown };
+        let is_whole = data.is_some_and(|data| is_base64(&source[data.inner.clone()]));
+        (!is_whole).then_some(Missing { href, image, data, kind })
+    };
+    root.all().filter(|one| one.is("image")).filter_map(tell).collect()
 }
 
 /// Whether the text is some bytes written as base64, all of them.

@@ -3,7 +3,7 @@
 
 use super::check::{Checked, ReadFile};
 use super::files::{key, name_of};
-use super::report::{grouped, Finding, Group, Kind};
+use super::report::{day, grouped, size, Finding, Group, Kind};
 use crate::store;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
@@ -63,7 +63,7 @@ pub struct Kept {
 
 impl Snapshot {
     fn of(checked: &Checked, taken: u64) -> Self {
-        let records = &checked.records;
+        let records = &checked.all.records;
         let book = |book: &super::Book| Book {
             uuid: book.uuid.clone(),
             title: book.title.clone(),
@@ -76,7 +76,7 @@ impl Snapshot {
             library: records.library.clone(),
             taken,
             books: records.books.iter().map(book).collect(),
-            files: checked.files.iter().map(file).collect(),
+            files: checked.files().map(file).collect(),
         }
     }
 
@@ -97,7 +97,7 @@ impl Snapshots {
 
     /// Where those of a library are. Its id is from a database that anyone may
     /// have made, and has to be the name of a folder here.
-    fn folder(&self, library: &str) -> Option<PathBuf> {
+    pub(super) fn folder(&self, library: &str) -> Option<PathBuf> {
         let is_name = !library.is_empty() && library.chars().all(|one| one.is_ascii_alphanumeric() || one == '-');
         is_name.then(|| self.0.join(library.to_lowercase()))
     }
@@ -158,7 +158,7 @@ impl Checked {
     /// The uuid of the file's book, and its format there.
     fn place(&self, file: &ReadFile) -> Option<(String, String)> {
         let (book, format) = file.book?;
-        let book = &self.records.books[book];
+        let book = &self.all.records.books[book];
         Some((book.uuid.clone(), book.formats[format].name.clone()))
     }
 
@@ -173,9 +173,9 @@ impl Checked {
             return Vec::new();
         }
         let (then, earlier) = (&snapshots[at], &snapshots[..at]);
-        let here: HashSet<&str> = self.files.iter().map(|file| file.hash.as_str()).collect();
-        let now: HashMap<_, _> = self.files.iter().map(|file| (key(&file.path), file)).collect();
-        let placed: HashMap<_, _> = self.files.iter().filter_map(|file| Some((self.place(file)?, file))).collect();
+        let here: HashSet<&str> = self.files().map(|file| file.hash.as_str()).collect();
+        let now: HashMap<_, _> = self.files().map(|file| (key(&file.path), file)).collect();
+        let placed: HashMap<_, _> = self.files().filter_map(|file| Some((self.place(file)?, file))).collect();
         let titles: HashMap<_, _> = then.books.iter().map(|book| (book.uuid.as_str(), book)).collect();
         // When each of the contents was last in an earlier snapshot.
         let once: HashMap<_, _> = earlier.iter().flat_map(|one| one.files.iter().map(|old| (old.hash.as_str(), one.taken))).collect();
@@ -192,7 +192,7 @@ impl Checked {
             if here.contains(old.hash.as_str()) && !is_new {
                 continue;
             }
-            if at_path.is_none() && self.closed.contains(&key(&old.path)) {
+            if at_path.is_none() && self.is_closed(&old.path) {
                 // It is there and can't be read: that is said already.
                 continue;
             }
@@ -201,21 +201,21 @@ impl Checked {
             if let Some(file) = found_now {
                 told.insert(file.path.as_str());
                 let text = self.change(old, file, &titles, once.get(file.hash.as_str()).map(|taken| day(*taken)));
-                found.push((Kind::Changed, Finding { name: name_of(&file.path).into(), path: file.path.clone(), text }));
+                found.push((Kind::Changed, Finding::new(name_of(&file.path), &file.path, text)));
             } else {
                 let size = size(old.size);
                 let book = old.book.as_ref().and_then(|(uuid, _)| titles.get(uuid.as_str()));
                 let text = book.map_or_else(|| size.clone(), |book| format!("{}, {size}", book.title));
-                found.push((Kind::Gone, Finding { name: name_of(&old.path).into(), path: old.path.clone(), text }));
+                found.push((Kind::Gone, Finding::new(name_of(&old.path), &old.path, text)));
             }
         }
 
-        for file in self.files.iter().filter(|file| !before.contains(file.hash.as_str()) && !told.contains(file.path.as_str())) {
+        for file in self.files().filter(|file| !before.contains(file.hash.as_str()) && !told.contains(file.path.as_str())) {
             let (kind, text) = match once.get(file.hash.as_str()) {
                 Some(taken) => (Kind::Back, format!("Was here on {}", day(*taken))),
                 None => (Kind::New, size(file.size)),
             };
-            found.push((kind, Finding { name: name_of(&file.path).into(), path: file.path.clone(), text }));
+            found.push((kind, Finding::new(name_of(&file.path), &file.path, text)));
         }
         grouped(found)
     }
@@ -223,7 +223,7 @@ impl Checked {
     /// How a file that has other contents now differs from what it was.
     fn change(&self, old: &File, file: &ReadFile, then: &HashMap<&str, &Book>, once: Option<String>) -> String {
         let record = file.book.and_then(|(book, _)| {
-            let book = &self.records.books[book];
+            let book = &self.all.records.books[book];
             Some(then.get(book.uuid.as_str())?.changed != book.changed)
         });
         let mut text = match record {
@@ -240,32 +240,6 @@ impl Checked {
         }
         text
     }
-}
-
-/// `1.2 MB`.
-fn size(bytes: u64) -> String {
-    let (mut size, mut unit) = (bytes as f64, "bytes");
-    for next in ["KB", "MB", "GB"] {
-        if size < 1024.0 {
-            break;
-        }
-        (size, unit) = (size / 1024.0, next);
-    }
-    if unit == "bytes" { format!("{bytes} bytes") } else { format!("{size:.1} {unit}") }
-}
-
-/// The day of a moment, as `20 September 2026`.
-fn day(taken: u64) -> String {
-    const MONTHS: [&str; 12] =
-        ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    // The days since 1 March of year 0, by eras of 400 years: a leap day is then a year's last.
-    let days = (taken / 86_400) as i64 + 719_468;
-    let (era, day) = (days / 146_097, days % 146_097);
-    let year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365;
-    let day = day - (365 * year + year / 4 - year / 100);
-    let month = (5 * day + 2) / 153;
-    let (date, month) = (day - (153 * month + 2) / 5 + 1, (month + 2) % 12);
-    format!("{date} {} {}", MONTHS[month as usize], era * 400 + year + i64::from(month < 2))
 }
 
 #[cfg(test)]
@@ -295,7 +269,7 @@ mod tests {
         /// What has changed since the snapshot, each as `kind name: text`.
         fn since(&self, taken: u64) -> Vec<String> {
             let groups = self.check().since(&self.1.of(Sample::ID), taken, 0);
-            groups.iter().flat_map(|group| group.findings.iter().map(|one| format!("{:?} {}: {}", group.kind, one.name, one.text))).collect()
+            groups.iter().flat_map(|group| group.findings().map(|one| format!("{:?} {}: {}", group.kind, one.name, one.text))).collect()
         }
     }
 

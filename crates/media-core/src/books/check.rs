@@ -1,6 +1,6 @@
 //! Check books, the check for EPUB and FB2.
 
-use super::{epub, fb2, is_epub, FORMATS};
+use super::{look, mend, Mend, FORMATS};
 use crate::checks::{Check, Checked};
 use crate::library::Entry;
 use crate::media::FileKind;
@@ -27,22 +27,19 @@ impl Check for CheckBooks {
     }
 
     fn check(&self, path: &Path, like: &str) -> Result<Checked, String> {
-        let mut checked = if is_epub(like) { epub::check(path)? } else { Checked { findings: fb2::check(path)?, protected: false } };
-        checked.findings.sort_by_key(|finding| finding.weight);
-        Ok(checked)
+        look(path, like).map(|looked| looked.checked)
     }
 
     fn repair(&self, file: &Entry, to: &Path) -> Result<(), String> {
-        if !is_epub(&file.name) {
-            return Err("an FB2 can't be repaired".into());
-        }
-        epub::repair(&file.path, to)
+        mend(&file.path, to, &file.name, Mend::Repair)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::archive::Archive;
     use super::super::sample::{self, FB2, OPF};
+    use super::super::{epub, GapKind};
     use super::*;
     use crate::checks::{Remedy, Weight};
     use std::path::PathBuf;
@@ -120,7 +117,6 @@ mod tests {
         let bare = "<package><metadata/></package>";
         for (files, findings) in [
             (without(CHAPTER), vec!["A chapter is missing from the file (OPS/text/one more.xhtml)"]),
-            (without("OPS/p.png"), vec!["A picture is missing from the file (OPS/p.png)"]),
             (with(CHAPTER, "<html>\n<p></html>"), vec!["A chapter isn’t well-formed XML (OPS/text/one more.xhtml, line 2: "]),
             (with("OPS/content.opf", &lost), vec!["The order names a chapter that isn’t in the list (OPS/content.opf, “c9”)"]),
             (with("OPS/content.opf", "<package>"), vec!["The package isn’t well-formed XML (OPS/content.opf, line 1: "]),
@@ -141,6 +137,132 @@ mod tests {
             let all = found(&path);
             assert!(all.len() == findings.len() && all.iter().zip(&findings).all(|(one, start)| one.starts_with(start)), "{all:?}");
         }
+    }
+
+    fn gaps(path: &Path) -> Vec<(String, GapKind)> {
+        look(path, &path.to_string_lossy()).unwrap().gaps.into_iter().map(|gap| (gap.name, gap.kind)).collect()
+    }
+
+    /// The book after the change, with nothing newly wrong.
+    fn mended(path: &Path, how: Mend) -> PathBuf {
+        let new = path.with_file_name(format!("new {}", path.file_name().unwrap().to_string_lossy()));
+        mend(path, &new, &path.to_string_lossy(), how).unwrap();
+        assert_eq!(found(&new), Vec::<String>::new());
+        new
+    }
+
+    const JPEG: &[u8] = b"\xFF\xD8\xFF made up";
+
+    #[test]
+    fn a_picture_that_nothing_shows_goes_from_the_list() {
+        let (_dir, path) = epub(&without("OPS/p.png"), &[]);
+        assert_eq!(found(&path), ["A picture is missing from the file (OPS/p.png)"]);
+        assert_eq!(gaps(&path), [("OPS/p.png".into(), GapKind::Listed)]);
+        let checked = CheckBooks.check(&path, "a.epub").unwrap();
+        assert_eq!((checked.findings[0].weight, checked.findings[0].remedy), (Weight::Warning, Remedy::Repair));
+        let mut new = Archive::open(&mended(&path, Mend::Repair)).unwrap();
+        let opf = String::from_utf8(new.read("OPS/content.opf").unwrap().unwrap()).unwrap();
+        assert!(!opf.contains("p.png") && opf.contains("urn:isbn:made-up") && opf.contains("a.mp3"));
+    }
+
+    #[test]
+    fn takes_out_what_names_a_missing_picture() {
+        const CHAPTER: &str = "OPS/text/one more.xhtml";
+        let page = r#"<html><head><style>p { background: url('../p.png') red }</style></head><body><p>Words <img src="../p.png" alt="x"/> here</p>
+<div><svg><image xlink:href="../p.png"/></svg></div><p id="here"><img src="../p.png"/></p><p><img src="../q.png"/></p><p style="color: red; background: url(../p.png)">End</p></body></html>"#;
+        let opf = OPF.replace("  </manifest>", "<item id=\"s\" href=\"s.css\" media-type=\"text/css\"/></manifest>").replace("</metadata>", "<meta name=\"cover\" content=\"p1\"/></metadata>");
+        let css = "a { background: url( \"p.png\" ); } b { background: url(q.png) }";
+        for cover in [false, true] {
+            let opf = if cover { opf.clone() } else { opf.replace("content=\"p1\"", "content=\"q\"") };
+            let mut files: Vec<_> = with("OPS/content.opf", &opf).into_iter().filter(|(name, _)| *name != "OPS/p.png").collect();
+            files.iter_mut().find(|(name, _)| *name == CHAPTER).unwrap().1 = page;
+            files.push(("OPS/s.css", css));
+            let (_dir, path) = epub(&files, &[]);
+            assert_eq!(gaps(&path), [("OPS/p.png".into(), if cover { GapKind::Cover } else { GapKind::Shown })]);
+            let mut new = Archive::open(&mended(&path, Mend::Gaps { cover: true })).unwrap();
+            let mut read = |name| String::from_utf8(new.read(name).unwrap().unwrap()).unwrap();
+            assert_eq!(read("OPS/s.css"), "a { background: none; } b { background: url(q.png) }");
+            assert_eq!(
+                read(CHAPTER),
+                r#"<html><head><style>p { background: none red }</style></head><body><p>Words here</p>
+<p id="here"></p><p><img src="../q.png"/></p><p style="color: red; background: none">End</p></body></html>"#
+            );
+            let opf = read("OPS/content.opf");
+            assert!(!opf.contains("p.png") && opf.contains("name=\"cover\"") != cover, "{opf}");
+        }
+    }
+
+    #[test]
+    fn taking_gaps_out_loses_no_words_and_no_cover() {
+        const CHAPTER: &str = "OPS/text/one more.xhtml";
+        let take = |page: &str, opf: &str, cover: bool| {
+            let mut files: Vec<_> = with(CHAPTER, page).into_iter().filter(|(name, _)| *name != "OPS/p.png").collect();
+            files.iter_mut().find(|(name, _)| name.ends_with(".opf")).unwrap().1 = opf;
+            let (dir, path) = epub(&files, &[]);
+            let new = dir.path().join("b.epub");
+            mend(&path, &new, "a.epub", Mend::Gaps { cover })?;
+            let mut zip = Archive::open(&new).unwrap();
+            let mut read = |name| String::from_utf8(zip.read(name).unwrap().unwrap()).unwrap();
+            Ok::<_, String>((read(CHAPTER), read("OPS/content.opf")))
+        };
+        // A reader shows what is in the object.
+        let page = "<html><body><object data=\"../p.png\"><p>The river</p></object><object data=\"../p.png\"/></body></html>";
+        assert_eq!(take(page, OPF, true).unwrap().0, "<html><body><object data=\"../p.png\"><p>The river</p></object></body></html>");
+        // A page that can't be changed would name it still.
+        assert!(take("<html><p><img src=\"../p.png\"></html>", OPF, true).unwrap_err().contains("isn’t well-formed"));
+        // The cover may be had from elsewhere.
+        let opf = OPF.replace("</metadata>", "<meta name=\"cover\" content=\"p1\"/></metadata>");
+        let page = "<html><body><img src=\"../p.png\"/></body></html>";
+        assert_eq!(take(page, &opf, false).unwrap(), (page.to_string(), opf.clone()));
+        assert!(!take(page, &opf, true).unwrap().1.contains("p.png"));
+    }
+
+    #[test]
+    fn puts_a_cover_into_an_epub() {
+        for cover in ["<meta name=\"cover\" content=\"p1\"/>", ""] {
+            let opf = OPF.replace("</metadata>", &format!("{cover}</metadata>"));
+            let opf = if cover.is_empty() { opf.replace("id=\"p1\"", "id=\"p1\" properties=\"svg cover-image\"") } else { opf };
+            let files: Vec<_> = with("OPS/content.opf", &opf).into_iter().filter(|(name, _)| *name != "OPS/p.png").collect();
+            let (_dir, path) = epub(&files, &[]);
+            assert_eq!(found(&path), ["The picture of the cover is missing from the file (OPS/p.png)"]);
+            let mut new = Archive::open(&mended(&path, Mend::Cover(JPEG.into()))).unwrap();
+            assert_eq!(new.read("OPS/p.png").unwrap().unwrap(), JPEG);
+            assert!(String::from_utf8(new.read("OPS/content.opf").unwrap().unwrap()).unwrap().contains("href=\"p.png\" media-type=\"image/jpeg\""));
+            assert!(mend(&path, &path.with_file_name("b"), "a.epub", Mend::Cover(b"GIF89a".into())).is_err());
+        }
+    }
+
+    #[test]
+    fn puts_a_cover_into_an_fb2() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("a.fb2");
+        let without = FB2.split_once("<binary").unwrap().0.to_string() + "</FictionBook>";
+        for (text, id) in [
+            (FB2.replace("id=\"cover.png\"", "id=\"other.png\""), "cover.png"),
+            (FB2.replace("GgoAAA==", "GgoAA=A"), "cover.png"),
+            (without.clone(), "cover.png"),
+            (without.replace("#cover.png", "#"), "cover.jpg"),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(gaps(&path).iter().map(|gap| gap.1).collect::<Vec<_>>(), [GapKind::Cover]);
+            let new = std::fs::read_to_string(mended(&path, Mend::Cover(JPEG.into()))).unwrap();
+            assert!(new.contains(&format!("<image l:href=\"#{id}\"/>")) && new.contains(&format!("<binary id=\"{id}\" content-type=\"image/jpeg\">/9j/IG1hZGUgdXA=</binary>")), "{new}");
+        }
+    }
+
+    #[test]
+    fn takes_gaps_out_of_an_fb2() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("a.fb2");
+        let more = "<p>Слова <image l:href=\"#x.png\"/>далі</p><image l:href=\"#\"/><p><image l:href=\"#x.png\"/></p><image l:href=\"#cover.png\"/></section></body>\n<body";
+        std::fs::write(&path, FB2.replace("</section></body>\n<body", more)).unwrap();
+        assert_eq!(gaps(&path), [("#x.png".into(), GapKind::Shown), ("#".into(), GapKind::Shown)]);
+        let new = std::fs::read_to_string(mended(&path, Mend::Gaps { cover: true })).unwrap();
+        assert!(new.contains("<p>Слова далі</p><image l:href=\"#cover.png\"/></section>") && new.contains("coverpage"), "{new}");
+        // With the cover gone its page goes too.
+        std::fs::write(&path, FB2.replace("id=\"cover.png\"", "id=\"other.png\"")).unwrap();
+        let new = std::fs::read_to_string(mended(&path, Mend::Gaps { cover: true })).unwrap();
+        assert!(!new.contains("coverpage") && new.contains("other.png"));
     }
 
     #[test]

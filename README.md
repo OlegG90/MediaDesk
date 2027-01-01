@@ -35,7 +35,7 @@ This page describes `main`. What was added since the last release isn't in its f
 **Catalogs**
 
 - Jellyfin and Navidrome: their libraries, and where the folders of those are on your network. The agent finds the place of a file in them, and the app moves or copies it there once you agree.
-- Calibre: a check of a library against its database and an earlier snapshot, for missing, damaged, unknown and changed files. It only reads.
+- Calibre: a check of a library against its database and an earlier snapshot, for missing, damaged, unknown and changed files. What it found can be put right where that takes only files: you tick what, and see first what will change. Calibre's database is never written.
 
 **Agent**, over [Pi Coding Agent](https://pi.dev)
 

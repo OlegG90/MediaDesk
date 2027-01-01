@@ -165,7 +165,33 @@ async function makeLibrary(to) {
   write(`${folder}/only here.txt`, 'a made-up text')
   write(`${folder}/Степова зоря.sync-conflict-20260101-101010-ABCDEFG.fb2`, 'a conflict copy')
   write('Nobody/Left behind (77)/cover.jpg', 'a cover')
+  // What can be put right.
+  // The smallest grey picture.
+  const jpeg = Buffer.from(
+    '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==',
+    'base64',
+  )
+  const fine = fb2('Pictures', 'Jan Sample')
+  const pictures = book(7, 'Pictures', 'Jan Sample', {
+    FB2: fine.replace('<lang>', '<coverpage><image href="#cover.jpg"/></coverpage><lang>').replace('<section>', '<section><image href="#map.png"/>'),
+  })
+  writeFileSync(join(to, pictures, 'cover.jpg'), jpeg)
+  book(8, 'A name with more', 'Jan M. Sample', { FB2: fb2('A name with more', 'Jan Sample') })
+  book(9, 'No title', 'Jan Sample', { FB2: fb2('', 'Jan Sample') })
+  book(10, 'No identifier', 'Jan Sample', { EPUB: noIdentifier('No identifier', 'Jan Sample', words) })
+  write('Jan Sample/No title (9)/No title - Jan Sample.sync-conflict-20260101-101010-ABCDEFG.fb2', fb2('', 'Jan Sample'))
+  write('Jan Sample/No title (9)/~syncthing~cover.jpg.tmp', 'a co')
   db.close()
+}
+
+/** An EPUB that says everything but what it is told apart by. */
+function noIdentifier(title, author, words) {
+  return zip([
+    ['mimetype', 'application/epub+zip'],
+    ['META-INF/container.xml', '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'],
+    ['content.opf', `<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${title}</dc:title><dc:creator>${author}</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>`],
+    ['a.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>${title}</title></head><body><p>${words}</p></body></html>`],
+  ])
 }
 
 /** Makes books with something wrong in most of them, for Check books. */

@@ -1272,8 +1272,8 @@ input[type="radio"] {
   overflow-wrap: anywhere;
 }
 
-.library-check > [role='status'] {
-  margin: 14px 0 10px;
+.library-check [role='status'] {
+  margin: 0;
 }
 
 .library-check progress {
@@ -1375,22 +1375,121 @@ input[type="radio"] {
   color: var(--text2);
 }
 
-.finding-groups ul {
-  margin: 0;
+.finding-groups .part {
   padding: 0 4px 10px 32px;
+}
+
+.part-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 8px 4px 10px;
+  border-radius: 4px;
+  background: var(--selected);
+}
+
+.part-bar button {
+  flex: none;
+}
+
+.library-check input[type='checkbox'] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.finding-groups ul,
+.check-summary ul {
+  margin: 0;
+  padding: 0 0 0 10px;
   list-style: none;
 }
 
-.finding-groups li {
+.finding-groups li,
+.check-summary li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  gap: 16px;
+  grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: center;
   padding: 5px 0;
   overflow-wrap: anywhere;
 }
 
-.finding-groups .path {
+.check-summary {
+  margin: 14px 0 10px;
+}
+
+.check-summary button {
+  color: var(--accent);
+}
+
+.check-summary button .icon {
+  width: 12px;
+  height: 12px;
+  margin-left: 6px;
+}
+
+.row-buttons {
+  display: flex;
+}
+
+.library-check .notice ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.scrim {
+  position: fixed;
+  z-index: 5;
+  inset: 0;
+  background: rgb(0 0 0 / 30%);
+}
+
+/* It covers the page, whatever the width of what is on it. */
+.page > .scrim {
+  max-width: none;
+}
+
+.dialog.fix {
+  display: flex;
+  flex-direction: column;
+  width: 640px;
+}
+
+.dialog.fix > * {
+  flex: none;
+}
+
+.dialog.fix ul {
+  flex: 0 1 auto;
+  min-height: 96px;
+  max-height: 300px;
+  margin: 12px 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--stroke);
+  border-radius: 4px;
+  list-style: none;
+}
+
+.dialog.fix li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+}
+
+.dialog.fix li + li {
+  border-top: 1px solid var(--stroke);
+}
+
+.finding-groups .path,
+.check-summary .path,
+.dialog.fix .path {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

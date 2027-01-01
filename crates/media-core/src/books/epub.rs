@@ -4,10 +4,10 @@
 use super::archive::{Archive, Trouble};
 use super::fb2::missing_tags;
 use super::xml::{any_entity, changed, Change, Element, Malformed, Text};
-use super::{instead, lines, one_line, BookEdit, BookInfo, BookTags};
+use super::{instead, lines, one_line, BookEdit, BookInfo, BookTags, Gap, GapKind, Looked, JPEG};
 use crate::checks::{Checked, Finding, Remedy, Weight};
 use quick_xml::escape::{escape, unescape_with};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::path::Path;
 
@@ -18,6 +18,12 @@ const ENCRYPTION: &str = "META-INF/encryption.xml";
 /// The ways to obfuscate fonts, which readers undo by themselves.
 const OBFUSCATED: [&str; 2] = ["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"];
 const DC: &str = "http://purl.org/dc/elements/1.1/";
+/// What holds the text of a book and how it looks, by the ends of the names.
+const TEXTS: [&str; 6] = [".xhtml", ".html", ".htm", ".xml", ".svg", ".css"];
+/// What shows a picture on a page, each with the attribute that names it.
+const SHOW: [(&str, &str); 5] = [("img", "src"), ("image", "href"), ("object", "data"), ("source", "src"), ("embed", "src")];
+/// What goes with the last picture in it, when nothing else is there.
+const HOLLOW: [&str; 11] = ["p", "div", "span", "a", "svg", "g", "figure", "picture", "center", "em", "strong"];
 
 /// The package of a book, as it was read.
 struct Package {
@@ -340,14 +346,15 @@ impl Package {
         self.named("identifier").any(|one| !one.text(self.source()).is_empty())
     }
 
-    /// The package with an identifier of its own, which its root points to.
-    fn identified(&self) -> String {
+    /// What gives the package an identifier of its own, which its root points to:
+    /// the changes, and the new elements.
+    fn identified(&self) -> (Vec<Change>, Vec<String>) {
         let source = self.source();
         let identifier = new_identifier();
         let wanted = self.root.attribute("unique-identifier").filter(|id| !id.is_empty());
         // There may be an empty one.
         if let Some(one) = self.named("identifier").find(|one| wanted.is_some() && one.attribute("id") == wanted) {
-            return self.changed(vec![one.filled(source, &identifier)], &[]);
+            return (vec![one.filled(source, &identifier)], Vec::new());
         }
         let id = wanted.filter(|id| self.is_free(id)).map_or_else(|| self.free_id("book-id"), str::to_string);
         let mut changes = Vec::new();
@@ -355,8 +362,74 @@ impl Package {
             changes.push(self.root.with_attribute(source, "unique-identifier", &id));
         }
         let new = self.new_dc("identifier", &identifier).replacen('>', &format!(" id=\"{}\">", escape(id.as_str())), 1);
-        self.changed(changes, &[new])
+        (changes, vec![new])
     }
+
+    fn items(&self) -> impl Iterator<Item = &Element> {
+        self.root.child("manifest").into_iter().flat_map(|manifest| manifest.children_named("item"))
+    }
+
+    /// The line of the list with the picture of the cover.
+    fn cover(&self) -> Option<&Element> {
+        let is_cover = |item: &&Element| item.attribute("properties").is_some_and(|all| all.split(' ').any(|one| one == "cover-image"));
+        let id = self.calibre("cover").and_then(|meta| meta.attribute("content"));
+        self.items().find(is_cover).or_else(|| self.items().find(|item| id.is_some() && item.attribute("id") == id))
+    }
+
+    /// The pictures of the list that aren't in the zip, each with its line there.
+    fn gaps(&self, zip: &mut Archive) -> Result<Vec<(&Element, Gap)>, Trouble> {
+        let pictures = self.items().filter(|item| item.attribute("media-type").is_some_and(|media| media.starts_with("image/")));
+        let missing: Vec<_> = pictures
+            .filter_map(|item| Some((item, resolve(&self.name, item.attribute("href")?)?)))
+            .filter(|(_, name)| !zip.has(name))
+            .collect();
+        if missing.is_empty() {
+            return Ok(Vec::new());
+        }
+        let cover = self.cover().map(|item| item.outer.start);
+        let texts: Vec<_> = texts(zip)?.iter().map(|(_, text)| searchable(&text.text)).collect();
+        let is_named = |name: &str| texts.iter().any(|text| names(text, name));
+        let gaps = missing.into_iter().map(|(item, name)| {
+            let kind = match () {
+                () if cover == Some(item.outer.start) => GapKind::Cover,
+                () if self.is_used(item) || is_named(&name) => GapKind::Shown,
+                () => GapKind::Listed,
+            };
+            (item, Gap { name, kind })
+        });
+        Ok(gaps.collect())
+    }
+
+    /// Whether anything else in the package names the line of the list.
+    fn is_used(&self, item: &Element) -> bool {
+        let Some(id) = item.attribute("id") else { return false };
+        let names = |one: &Element| ["idref", "fallback", "content", "media-overlay"].iter().any(|name| one.attribute(name) == Some(id));
+        self.root.all().filter(|one| one.outer != item.outer).any(names)
+    }
+}
+
+/// Whether the text has the name of the picture, wherever it stands: one that may
+/// be shown isn't called useless.
+fn names(searchable: &str, picture: &str) -> bool {
+    searchable.contains(&picture.rsplit('/').next().unwrap_or_default().to_lowercase())
+}
+
+fn searchable(text: &str) -> String {
+    unquoted(text).replace("&amp;", "&").to_lowercase()
+}
+
+/// The pages and the styles of the book that can be read, with their names.
+fn texts(zip: &mut Archive) -> Result<Vec<(String, Text)>, Trouble> {
+    let is_text = |name: &&String| !name.starts_with("META-INF/") && TEXTS.iter().any(|end| name.to_lowercase().ends_with(end));
+    let names: Vec<_> = zip.names().iter().filter(is_text).cloned().collect();
+    let mut all = Vec::new();
+    for name in names {
+        match zip.read(&name).expect("the name is from the zip") {
+            Err(Trouble::Broken(_)) => {}
+            bytes => all.extend(Text::decode(&bytes?).ok().map(|text| (name, text))),
+        }
+    }
+    Ok(all)
 }
 
 /// `urn:uuid:…`, made at random.
@@ -370,16 +443,17 @@ fn new_identifier() -> String {
 }
 
 /// What is wrong with the book.
-pub(super) fn check(path: &Path) -> Result<Checked, String> {
-    let mut found = Vec::new();
-    match look(path, &mut found) {
-        Ok(protected) => Ok(Checked { findings: if protected { Vec::new() } else { found }, protected }),
-        Err(Trouble::System(why)) => Err(why),
+pub(super) fn check(path: &Path) -> Result<Looked, String> {
+    let (mut found, mut gaps) = (Vec::new(), Vec::new());
+    let protected = match look(path, &mut found, &mut gaps) {
+        Ok(protected) => protected,
+        Err(Trouble::System(why)) => return Err(why),
         Err(Trouble::Broken(why)) => {
             found.push(Finding::error("The file can’t be read", why));
-            Ok(Checked { findings: found, protected: false })
+            false
         }
-    }
+    };
+    Ok(Looked { checked: Checked { findings: if protected { Vec::new() } else { found }, protected }, gaps })
 }
 
 fn repairable(text: &str, place: impl Into<String>) -> Finding {
@@ -387,7 +461,7 @@ fn repairable(text: &str, place: impl Into<String>) -> Finding {
 }
 
 /// Adds what is wrong with the book, and tells whether it is protected.
-fn look(path: &Path, found: &mut Vec<Finding>) -> Result<bool, Trouble> {
+fn look(path: &Path, found: &mut Vec<Finding>, gaps: &mut Vec<Gap>) -> Result<bool, Trouble> {
     let mut zip = Archive::open(path)?;
     if is_protected(&mut zip)? {
         return Ok(true);
@@ -431,6 +505,12 @@ fn look(path: &Path, found: &mut Vec<Finding>) -> Result<bool, Trouble> {
         found.push(repairable("No identifier", &name));
     }
     package.look_at_files(&mut zip, &broken, found)?;
+    for (_, gap) in package.gaps(&mut zip)? {
+        let text = if gap.kind == GapKind::Cover { "The picture of the cover is missing from the file" } else { "A picture is missing from the file" };
+        let remedy = if gap.kind == GapKind::Listed { Remedy::Repair } else { Remedy::None };
+        found.push(Finding::new(text, &gap.name, Weight::Warning, remedy));
+        gaps.push(gap);
+    }
     Ok(false)
 }
 
@@ -453,19 +533,17 @@ fn wrong_type(zip: &mut Archive) -> Result<Option<&'static str>, Trouble> {
 impl Package {
     /// Adds what is wrong with the files the package lists.
     fn look_at_files(&self, zip: &mut Archive, broken: &[String], found: &mut Vec<Finding>) -> Result<(), Trouble> {
-        let items: Vec<_> = self.root.child("manifest").into_iter().flat_map(|manifest| manifest.children_named("item")).collect();
+        let items: Vec<_> = self.items().collect();
         let types: HashMap<_, _> = items.iter().filter_map(|item| Some((item.attribute("id")?, *item))).collect();
         for item in &items {
             let Some(name) = item.attribute("href").and_then(|href| resolve(&self.name, href)) else { continue };
             let media = item.attribute("media-type").unwrap_or_default();
             let is_page = media == "application/xhtml+xml";
             if !zip.has(&name) {
-                let what = match media {
-                    _ if is_page => "A chapter",
-                    _ if media.starts_with("image/") => "A picture",
-                    _ => "A file",
-                };
-                found.push(Finding::error(format!("{what} is missing from the file"), name));
+                // The pictures are told of apart: a book can be read without them.
+                if !media.starts_with("image/") {
+                    found.push(Finding::error(format!("{} is missing from the file", if is_page { "A chapter" } else { "A file" }), name));
+                }
                 continue;
             }
             if !is_page || broken.contains(&name) {
@@ -532,14 +610,106 @@ pub(super) fn repair(from: &Path, to: &Path) -> Result<(), String> {
                 new.insert(CONTAINER.to_string(), container(&name).into_bytes());
             }
             if let Ok(package) = open_package(&mut zip, name)? {
-                if !package.has_identifier() {
-                    new.extend(instead(&package.name, &package.text, &package.identified()));
+                let (mut changes, added) = if package.has_identifier() { Default::default() } else { package.identified() };
+                let useless = package.gaps(&mut zip)?.into_iter().filter(|(_, gap)| gap.kind == GapKind::Listed);
+                changes.extend(useless.map(|(item, _)| item.removed(package.source())));
+                if !changes.is_empty() || !added.is_empty() {
+                    new.extend(instead(&package.name, &package.text, &package.changed(changes, &added)));
                 }
             }
         }
         zip.rewrite(to, Some((TYPE_FILE, TYPE)), &new)
     };
     repair().map_err(Trouble::why)
+}
+
+/// Writes the book to `to` with the picture, a JPEG, where its cover is missing.
+pub(super) fn put_cover(from: &Path, to: &Path, picture: Vec<u8>) -> Result<(), String> {
+    let put = || {
+        let mut zip = Archive::open(from)?;
+        let package = find_package(&mut zip)?;
+        let gap = package.gaps(&mut zip)?.into_iter().find(|(_, gap)| gap.kind == GapKind::Cover);
+        let (item, gap) = gap.ok_or_else(|| Trouble::Broken("its cover isn’t missing".into()))?;
+        let mut new = BTreeMap::from([(gap.name, picture)]);
+        if item.attribute("media-type") != Some(JPEG) {
+            let source = package.source();
+            new.extend(instead(&package.name, &package.text, &changed(source, vec![item.with_attribute(source, "media-type", JPEG)])));
+        }
+        zip.rewrite(to, None, &new)
+    };
+    put().map_err(Trouble::why)
+}
+
+/// Writes the book to `to` without what names the pictures that it hasn't got.
+pub(super) fn take_gaps(from: &Path, to: &Path, cover: bool) -> Result<(), String> {
+    let take = || {
+        let mut zip = Archive::open(from)?;
+        let package = find_package(&mut zip)?;
+        let source = package.source();
+        let gaps: Vec<_> = package.gaps(&mut zip)?.into_iter().filter(|(_, gap)| gap.kind.is_taken(cover)).collect();
+        let names: HashSet<_> = gaps.iter().map(|(_, gap)| gap.name.as_str()).collect();
+        let mut new = BTreeMap::new();
+        for (name, text) in texts(&mut zip)? {
+            if let Some(changed) = without(&name, &text, &names).map_err(Trouble::Broken)? {
+                new.extend(instead(&name, &text, &changed));
+            }
+        }
+        let ids: HashSet<_> = gaps.iter().filter_map(|(item, _)| item.attribute("id")).collect();
+        let about = |meta: &&Element| {
+            let refined = meta.attribute("refines").and_then(|id| id.strip_prefix('#'));
+            let cover = meta.attribute("content").filter(|_| meta.attribute("name") == Some("cover"));
+            [refined, cover].into_iter().flatten().any(|id| ids.contains(id))
+        };
+        let gone = gaps.iter().map(|(item, _)| *item).chain(package.metas().filter(about));
+        let changes = gone.map(|one| one.removed(source)).collect();
+        new.extend(instead(&package.name, &package.text, &changed(source, changes)));
+        zip.rewrite(to, None, &new)
+    };
+    take().map_err(Trouble::why)
+}
+
+/// The page or the style `name` without the pictures, or `None` when it has none
+/// of them. Fails when it names one and can't be changed.
+fn without(name: &str, text: &Text, pictures: &HashSet<&str>) -> Result<Option<String>, String> {
+    let source = text.text.as_str();
+    let is_one = |href: &str| resolve(name, href).is_some_and(|name| pictures.contains(name.as_str()));
+    if name.to_lowercase().ends_with(".css") {
+        let new = without_urls(source, &is_one);
+        return if new.is_some() && text.broken { Err(format!("{name} can’t be changed without losing some of its letters")) } else { Ok(new) };
+    }
+    let root = match text.parse(true) {
+        Ok(root) => root,
+        Err(e) if pictures.iter().any(|picture| names(&searchable(source), picture)) => return Err(format!("{name}, which names it, isn’t well-formed: {}", e.why)),
+        Err(_) => return Ok(None),
+    };
+    // What is in an object is shown in place of a picture that isn't there.
+    let is_filled = |one: &Element| one.is("object") && !(one.children.is_empty() && one.raw_text(source).trim().is_empty());
+    let shows = |one: &Element| SHOW.iter().any(|(tag, attribute)| one.is(tag) && one.attribute(attribute).is_some_and(is_one)) && !is_filled(one);
+    let mut changes = root.without(source, &shows, &HOLLOW);
+    let gone: Vec<_> = changes.iter().map(|(range, _)| range.clone()).collect();
+    for one in root.all().filter(|one| !gone.iter().any(|range| range.contains(&one.outer.start))) {
+        if let Some(style) = one.attribute("style").and_then(|style| without_urls(style, &is_one)) {
+            changes.push(one.with_attribute(source, "style", &style));
+        }
+        if one.is("style") && !one.inner.is_empty() {
+            changes.extend(without_urls(&source[one.inner.clone()], &is_one).map(|style| (one.inner.clone(), style)));
+        }
+    }
+    Ok((!changes.is_empty()).then(|| changed(source, changes)))
+}
+
+/// The style with `none` for each `url(…)` that is one of them.
+fn without_urls(style: &str, is_one: &dyn Fn(&str) -> bool) -> Option<String> {
+    let (mut new, mut at) = (String::new(), 0);
+    while let Some(start) = style[at..].find("url(").map(|start| at + start) {
+        let Some(end) = style[start..].find(')').map(|end| start + end + 1) else { break };
+        let href = style[start + 4..end - 1].trim().trim_matches(['"', '\'']);
+        new.push_str(&style[at..start]);
+        new.push_str(if is_one(href) { "none" } else { &style[start..end] });
+        at = end;
+    }
+    new.push_str(&style[at..]);
+    (new != style).then_some(new)
 }
 
 fn container(package: &str) -> String {

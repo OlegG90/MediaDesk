@@ -39,6 +39,8 @@ A new decision is added in the change that carries it out. One that no longer ho
 | 2026-12-19 | **A library of mixed kinds gets files only when it is the main one or the user asks** | What belongs there can't be told from the files |
 | 2027-01-01 | **A Calibre library is a catalog too, added by its folder.** Before, a catalog was never a folder | Calibre keeps books in a library with a database, as the services do with media; it only has no server |
 | 2027-01-01 | **Calibre libraries are only read**: no repairs, and no books put into them | What is wrong comes from syncing and backups, and is put right there or in Calibre. A file put in beside Calibre would be one that it doesn't know |
+| 2027-01-01 | **What a check of a Calibre library found can be put right in the app, in files only.** Before, the library was only read. `metadata.db` is still never written | Hundreds of findings can't be dealt with one by one in Explorer. The records are Calibre's own, and it may be running |
+| 2027-01-01 | **A picture that a book hasn't got is a warning**, not an error | The text is whole, and the book can be read |
 | 2027-01-01 | **A snapshot is saved by the user, outside the library** | Saved by itself, a broken library would become the measure; inside, the syncing would reach it |
 | 2026-12-17 | **Keys and passwords are in Windows Credential Manager** | They don't lie readable in the settings file |
 

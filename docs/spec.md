@@ -112,7 +112,7 @@ Kept in System > Actions: `{id, name, command, args, kinds?}`, where `args` is o
 
 ## Catalogs
 
-They are a panel of System. A catalog is what keeps media in libraries: a service on a server, **Jellyfin** (films, series, music) or **Navidrome** (music), or **Calibre** (books), which does it in a folder. What is said here is about the two on a server; Calibre, whose library is only read and checked, is in [calibre.md](calibre.md). A service is where the app learns which libraries there are, what each is for, where their folders are, and, through the agent, where a file belongs.
+They are a panel of System. A catalog is what keeps media in libraries: a service on a server, **Jellyfin** (films, series, music) or **Navidrome** (music), or **Calibre** (books), which does it in a folder. What is said here is about the two on a server; Calibre, whose library is checked and whose files can be put right, is in [calibre.md](calibre.md). A service is where the app learns which libraries there are, what each is for, where their folders are, and, through the agent, where a file belongs.
 
 - **Add catalog** takes the service's address and what it needs to tell where its folders are: an API key of Jellyfin, or the name and password of an administrator of Navidrome, 0.58 or newer. They are kept in Windows Credential Manager, go only to that address, also when it redirects, and neither the window nor the agent's model gets them back. Over plain http the dialog says that they go unencrypted.
 - **Each library** shows its name, kind, how much it has, and each of its folders twice: as the server has it, such as `/media/films`, and as this computer sees it, such as `\\nas\media\films`. Libraries of books, photos and the like are left out.

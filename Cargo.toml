@@ -11,6 +11,7 @@ rust-version = "1.89"
 
 [workspace.dependencies]
 media-core = { path = "crates/media-core" }
+base64 = "0.23"
 encoding_rs = "0.8"
 quick-xml = { version = "0.43", features = ["escape-html"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }

@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { brief, done, place, steps, summary, type Group, type Progress, type Report } from './library-report'
+import { brief, done, place, remains, steps, summary, type Group, type Progress, type Report } from './library-report'
 
 const group = (weight: Group['weight'], count: number): Group => ({
   kind: 'missing',
   label: '',
   what: '',
   weight,
-  findings: Array.from({ length: count }, () => ({ name: '', path: '', text: '' })),
+  parts: [{ what: '', fix: null, findings: Array.from({ length: count }, () => ({ name: '', path: '', text: '', ticked: false, changes: [] })) }],
 })
 const report: Report = { books: 1240, files: 1529, damage: null, changed: false, stopped: false, brokenOff: null, groups: [] }
 
 describe('summary', () => {
   it('says what was checked and how much was found', () => {
     expect(summary({ ...report, groups: [group('error', 3), group('error', 2), group('warning', 1)] })).toBe(
-      'Nothing was changed. 1,240 books and 1,529 files were checked; the database is whole. 5 errors and 1 warning.',
+      'The check changed nothing. 1,240 books and 1,529 files were checked; the database is whole. 5 errors and 1 warning.',
     )
     expect(summary(report)).toContain('Nothing wrong was found.')
   })
@@ -25,7 +25,7 @@ describe('summary', () => {
 })
 
 describe('brief', () => {
-  const outcome = { report, snapshots: [], since: null, changes: [], isAnother: false, canKeep: true, kept: null }
+  const outcome = { report, snapshots: [], since: null, changes: [], isAnother: false, canKeep: true, kept: null, ignored: [], canIgnore: true, fixes: [], hasBin: true, fixed: null }
 
   it('says all that matters of a check', () => {
     expect(brief(outcome)).toBe('nothing wrong')
@@ -33,6 +33,15 @@ describe('brief', () => {
     expect(brief({ ...outcome, report: { ...report, damage: 'x' }, changes: [group('error', 2), group(null, 1)] })).toBe(
       'the database isn’t whole; nothing wrong; 2 files gone since the snapshot',
     )
+  })
+})
+
+describe('remains', () => {
+  it('reminds of a snapshot after a change', () => {
+    const outcome = { report: { ...report, groups: [group('warning', 2)] }, snapshots: [], since: null, changes: [], isAnother: false, canKeep: true, kept: null, ignored: [], canIgnore: true, fixes: [], hasBin: true }
+    const fixed = { kind: 'traces', fix: 'delete' as const, done: 1, left: [], stopped: false }
+    expect(remains({ ...outcome, fixed })).toBe('Left: 2 warnings. Save a snapshot when you are done, or the next check calls these files changed.')
+    expect(remains({ ...outcome, report, fixed: { ...fixed, done: 0 } })).toBe('Nothing wrong is left.')
   })
 })
 

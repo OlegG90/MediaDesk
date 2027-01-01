@@ -117,7 +117,7 @@ export class CatalogsPage {
       el(
         'p',
         'note muted',
-        'Media Desk only reads a Calibre library. Keys and passwords of services are kept in Windows Credential Manager; the agent’s model doesn’t see them. Remove takes the catalog off this list and changes nothing in it.',
+        'Media Desk never writes the database of a Calibre library, and changes its files only when you tell it to after a check. Keys and passwords of services are kept in Windows Credential Manager; the agent’s model doesn’t see them. Remove takes the catalog off this list and changes nothing in it.',
       ),
       this.connect.element,
       this.place.element,
@@ -139,6 +139,7 @@ export class CatalogsPage {
     this.connect.hide()
     this.place.hide()
     this.snapshotsDialog.hide()
+    this.check.leave()
   }
 
   private read(): Promise<void> {
@@ -289,7 +290,7 @@ export class CatalogsPage {
     }
     if (check?.catalog === id) {
       const what = check.copyOf ? 'The copy' : 'The library'
-      if (check.running) lines.push(el('div', '', `${what} is being checked: ${Math.floor(done(check.progress) * 100)}%`))
+      if (check.running) lines.push(el('div', '', `${what} is being ${check.fixing ? 'fixed' : 'checked'}: ${Math.floor(done(check.progress, !!check.fixing) * 100)}%`))
       else {
         const brief = this.check.brief
         lines.push(el('div', '', brief ? `${what} was checked: ${brief}` : `${what} couldn’t be checked`))

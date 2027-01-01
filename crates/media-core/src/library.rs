@@ -59,26 +59,36 @@ pub fn is_network(path: &Path) -> bool {
     let Some(Component::Prefix(prefix)) = path.components().next() else { return false };
     match prefix.kind() {
         Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
-        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => is_mapped_drive(letter),
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => drive_type(letter) == DRIVE_REMOTE,
         _ => false,
     }
 }
 
+/// Whether Windows keeps a Recycle Bin for the path: only disks that stay in the
+/// computer have one.
+pub fn has_bin(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(prefix)) = path.components().next() else { return false };
+    matches!(prefix.kind(), Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) if drive_type(letter) == DRIVE_FIXED)
+}
+
+const DRIVE_FIXED: u32 = 3;
+const DRIVE_REMOTE: u32 = 4;
+
 #[cfg(windows)]
-fn is_mapped_drive(letter: u8) -> bool {
+fn drive_type(letter: u8) -> u32 {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetDriveTypeW(root: *const u16) -> u32;
     }
-    const DRIVE_REMOTE: u32 = 4;
     let root = [letter.into(), b':'.into(), b'\\'.into(), 0u16];
     // SAFETY: `root` is a NUL-terminated UTF-16 string that outlives the call.
-    unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
+    unsafe { GetDriveTypeW(root.as_ptr()) }
 }
 
 #[cfg(not(windows))]
-fn is_mapped_drive(_letter: u8) -> bool {
-    false
+fn drive_type(_letter: u8) -> u32 {
+    0
 }
 
 /// Whether a source's folder is reachable, and why not.

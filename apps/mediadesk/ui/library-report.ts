@@ -7,6 +7,31 @@ export interface Finding {
   /** Where it is or was, in the library and `/`-separated. */
   path: string
   text: string
+  /** Its fix is what the user most likely wants. */
+  ticked: boolean
+  /** What its fix writes into the book. */
+  changes: { what: string; old: string; new: string }[]
+}
+
+/** What can be done about a finding. */
+export type Fix = 'repair' | 'cover' | 'gaps' | 'delete' | 'tags'
+
+/** Findings of a group about which the same can be done. */
+export interface Part {
+  /** What they are, and what helps. */
+  what: string
+  fix: Fix | null
+  findings: Finding[]
+}
+
+/** What came of a fix. */
+export interface Fixed {
+  kind: string
+  fix: Fix
+  done: number
+  /** Those that were left as they were, with why. */
+  left: { name: string; path: string; why: string }[]
+  stopped: boolean
 }
 
 export interface Group {
@@ -15,7 +40,7 @@ export interface Group {
   what: string
   /** `null` for what is only said. */
   weight: 'error' | 'warning' | null
-  findings: Finding[]
+  parts: Part[]
 }
 
 export interface Report {
@@ -51,6 +76,15 @@ export interface Outcome {
   canKeep: boolean
   /** The snapshot that was made of this check. */
   kept: number | null
+  /** What is left out of the report. */
+  ignored: Group[]
+  canIgnore: boolean
+  /** The fixes that can be made. */
+  fixes: Fix[]
+  /** What they take away goes to the Recycle Bin. */
+  hasBin: boolean
+  /** What came of the last one. */
+  fixed: Fixed | null
 }
 
 /** How far a check is. */
@@ -78,9 +112,12 @@ export const moment = (taken: number): string =>
 /** A path in the library as people read it. */
 export const place = (path: string): string => path.split('/').join(' › ')
 
+/** How many findings a group has. */
+export const size = ({ parts }: Group): number => parts.reduce((all, { findings }) => all + findings.length, 0)
+
 /** How many findings of a weight the groups have. */
 export const sum = (groups: Group[], weight: Group['weight']): number =>
-  groups.filter((group) => group.weight === weight).reduce((all, { findings }) => all + findings.length, 0)
+  groups.filter((group) => group.weight === weight).reduce((all, group) => all + size(group), 0)
 
 /** `5 errors and 31 warnings`, or that there is nothing. */
 export function weighed(groups: Group[]): string {
@@ -95,7 +132,14 @@ export function summary({ books, files, damage, groups, stopped, brokenOff }: Re
   const database = damage === null ? 'the database is whole' : 'the database isn’t whole'
   const found = weighed(groups)
   const end = found === 'nothing wrong' ? (stopped || brokenOff ? 'Nothing wrong was found so far.' : 'Nothing wrong was found.') : `${found}.`
-  return `Nothing was changed. ${count(books, 'book')} and ${count(files, 'file')} ${were} checked; ${database}. ${end}`
+  return `The check changed nothing. ${count(books, 'book')} and ${count(files, 'file')} ${were} checked; ${database}. ${end}`
+}
+
+/** What the page says first after a fix. */
+export function remains({ report, canKeep, fixed }: Outcome): string {
+  const rest = weighed(report.groups)
+  const left = rest === 'nothing wrong' ? 'Nothing wrong is left.' : `Left: ${rest}.`
+  return canKeep && fixed?.done ? `${left} Save a snapshot when you are done, or the next check calls these files changed.` : left
 }
 
 /** What the card of a library says of its last check. */
@@ -140,5 +184,8 @@ export function steps({ records, disk, read, files, reading, comparing }: Progre
   ]
 }
 
-/** How much of the reading is done, from 0 to 1. */
-export const done = ({ bytes, allBytes, comparing }: Progress): number => (comparing ? 1 : allBytes ? Math.min(bytes / allBytes, 1) : 0)
+/** How much of the reading, or of a fix, is done, from 0 to 1. */
+export function done({ bytes, allBytes, comparing, read, files }: Progress, isFix = false): number {
+  if (isFix) return files ? read / files : 0
+  return comparing ? 1 : allBytes ? Math.min(bytes / allBytes, 1) : 0
+}
