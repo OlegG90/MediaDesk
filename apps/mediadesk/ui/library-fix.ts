@@ -56,7 +56,7 @@ export function fate(fix: Fix, hasBin: boolean): string {
 
 /** What is said after a fix. */
 export function outcome({ kind, fix, done, left, stopped }: Fixed, hasBin: boolean): string {
-  const old = hasBin ? (fix === 'delete' ? ', and can be had back from the Recycle Bin' : '; the old ones are in the Recycle Bin') : ''
+  const old = hasBin ? (fix === 'delete' ? ', and can be had back from the Recycle Bin' : `; the old ${done > 1 ? 'ones are' : 'one is'} in the Recycle Bin`) : ''
   const said = [done ? `${WORDS[fix].did(things(kind, done), done > 1)}${old}.` : 'Nothing was changed.']
   if (stopped) said.push('It was stopped before the rest.')
   if (left.length) said.push(`${left.length.toLocaleString('en')} ${left.length > 1 ? 'were' : 'was'} left alone:`)

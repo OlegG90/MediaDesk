@@ -389,8 +389,9 @@ export class LibraryCheckPage {
     await work
     if (failed) [this.error.textContent, this.error.hidden] = [failed, false]
     for (const path of paths) this.ticks.delete(`${kind} ${fix} ${path}`)
-    this.element.scrollIntoView({ block: 'start' })
     this.render()
+    // What came of it is said at the top.
+    this.element.scrollTop = 0
   }
 
   private async keep(): Promise<void> {

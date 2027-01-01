@@ -1263,7 +1263,7 @@ input[type="radio"] {
   line-height: 24px;
 }
 
-.page.library-check > :not(.scrim) {
+.page.library-check > * {
   max-width: 920px;
 }
 
@@ -1446,6 +1446,11 @@ input[type="radio"] {
   z-index: 5;
   inset: 0;
   background: rgb(0 0 0 / 30%);
+}
+
+/* It covers the page, whatever the width of what is on it. */
+.page > .scrim {
+  max-width: none;
 }
 
 .dialog.fix {

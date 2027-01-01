@@ -22,6 +22,7 @@ describe('outcome', () => {
 
   it('says what was done and what wasn’t', () => {
     expect(outcome(fixed, true)).toBe('2 files have Calibre’s title and authors now; the old ones are in the Recycle Bin.')
+    expect(outcome({ ...fixed, fix: 'repair', done: 1 }, true)).toBe('1 file was repaired; the old one is in the Recycle Bin.')
     expect(outcome({ ...fixed, kind: 'empty', fix: 'delete', done: 1 }, false)).toBe('1 folder was deleted.')
     const left = [{ name: 'a', path: 'a', why: 'no' }]
     expect(outcome({ ...fixed, done: 0, left, stopped: true }, true)).toBe('Nothing was changed. It was stopped before the rest. 1 was left alone:')
