@@ -16,8 +16,11 @@ maintainer's computer: say in the pull request that the running app wasn't check
 
    The folder is a new one in the scratchpad; the script refuses one with files it didn't make. It builds this
    checkout, puts a copy of the exe there with settings of its own, makes the files in `media`, and starts the
-   app with the catalogs and the web search turned off. A later start in the same folder keeps the settings and
-   the files; delete `media` to have them made again.
+   app with the services that need a key and the web search turned off. A later start in the same folder keeps
+   the settings and the files; delete `media` to have them made again.
+
+   Calibre stays on, since it is only a folder: in System > Catalogs add `Calibre library` from the data folder,
+   which has something wrong of each kind, and no other library.
 
    To check Edit tracks with MKVToolNix that isn't on `PATH`, add `--program mkvpropedit=<path to mkvpropedit.exe>`.
 
@@ -34,11 +37,11 @@ maintainer's computer: say in the pull request that the running app wasn't check
 
 The keys in Windows Credential Manager are common to every copy, and so is starting with Windows. In the copy never:
 
-- add, change or remove a key in System, or turn on a catalog or the web search in System > Modules;
+- add, change or remove a key in System, or turn on a service that needs one or the web search in System > Modules;
 - switch "Launch at startup" in System > General;
-- add a folder of the maintainer's, or a network folder;
+- add a folder or a Calibre library of the maintainer's, or a network folder;
 - send anything to the agent, which uses the maintainer's account at the model's provider, unless they asked for it.
 
-What needs a catalog, the network or the agent is the maintainer's to check; say so in the pull request.
+What needs a service, the network or the agent is the maintainer's to check; say so in the pull request.
 Nor does a build of an unmerged branch go into the folder of the maintainer's daily copy: there it takes
 their real settings.

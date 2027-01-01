@@ -157,6 +157,7 @@ mod tests {
                 .iter()
                 .map(|(id, kind)| Library { id: (*id).into(), name: (*id).into(), kind: *kind, count: None, folders: vec![] })
                 .collect(),
+            books: None,
         };
         let jellyfin = catalog("j", "jellyfin", &[("all", Kind::Mixed), ("series", Kind::Series), ("music", Kind::Music)]);
         let navidrome = catalog("n", "navidrome", &[("1", Kind::Music)]);

@@ -16,7 +16,7 @@ It is a module of the kind *services of catalogs*, `catalog:calibre`, with one s
 
 ## The check
 
-**Check library** on the card opens a page under Catalogs and begins at once. It can be stopped; what was found by then is shown, and the page says that it isn't all. It goes on while another page is open. One library is checked at a time.
+**Check library** on the card opens a page under Catalogs and begins at once. It can be stopped; what was found by then is shown, and the page says that it isn't all. It goes on while another page is open; the card says how far it is, and keeps the result until the next check or until the app is closed. One library is checked at a time.
 
 1. **The records.** `metadata.db` is copied to a temporary folder, with its journal if there is one, and the copy is opened: SQLite may write to a database that it opens, even only to read it. SQLite's own check says whether it is whole. If it isn't, the page says so first, and goes on with what can be read.
 2. **The files.** What the folder holds is compared with the paths in the records (`books.path`, `data.name` and the format). The number in a folder's name proves nothing: another book may have it.
@@ -25,7 +25,7 @@ It is a module of the kind *services of catalogs*, `catalog:calibre`, with one s
 
 Calibre or a syncing program may change the library meanwhile. Before something is said to be missing or unknown, it is looked for again, in the folder and in the records. If `metadata.db` has changed by the end, the page says so and offers to check again.
 
-Calibre's own files aren't findings: `metadata.db`, `metadata_db_prefs_backup.json`, `metadata_pre_restore.db`, `full-text-search.db`, the folders `.caltrash` and `.calnotes`, and in a book's folder `cover.jpg`, `metadata.opf` and the folder `data`.
+Calibre's own files aren't findings: `metadata.db`, `metadata_db_prefs_backup.json`, `metadata_pre_restore.db`, `full-text-search.db`, the folders `.caltrash` and `.calnotes`, and in a book's folder `cover.jpg`, `metadata.opf` and the folder `data`. Nor are what Windows leaves in folders (`Thumbs.db`, `desktop.ini`), and the folders that a NAS or a syncing program keeps for itself, such as `@eaDir`, `#recycle` and all that begin with a dot.
 
 ### What it finds
 
@@ -33,14 +33,16 @@ Calibre's own files aren't findings: `metadata.db`, `metadata_db_prefs_backup.js
 |---|---|---|
 | **Books without their file** | Error | A record whose file, or whole folder, isn't there. It says which formats are left |
 | **Damaged books** | Error | A file that is empty or can't be read, and the errors of [Check books](checks.md#check-books) in EPUB and FB2. Its warnings are left out: they aren't marks of a failed copy |
-| **Files that Calibre doesn't know** | Warning | A book's file that no record names, also one in the folder of a book that Calibre has. Each is one of three: **the same file** as a book in the records, **the same text** as one, or **the only copy here** |
+| **Files that Calibre doesn't know** | Warning | A book's file that no record names, also one in the folder of a book that Calibre has. Each is one of three: **the same file** as a book in the records, **the same text** as one, or **the only copy here**. Two such files that are the same say so of each other, and a damaged EPUB or FB2 is said to be damaged |
 | **Folders without a book** | Warning | No record names the folder, and no book is in it; at most a cover and `metadata.opf` |
 | **Traces of syncing** | Warning | Conflict copies (`*.sync-conflict-*` of Syncthing), files that didn't finish (`.syncthing.*.tmp`, `*.part`, `*.crdownload`), and empty files that no record names. The names that MEGA uses are added once they were seen on real files |
 | **The same file in several books** | Warning | Byte for byte the same under more than one record |
 | **Another title or author in the file** | Warning | EPUB and FB2 whose own title or authors aren't those of the record. Case, spaces, punctuation and the order of a name's parts don't count |
 
 - A file that no record names is in one group only: traces of syncing if it is one, otherwise files that Calibre doesn't know. An empty file that a record names is a damaged book.
-- **The same text** is looked for in EPUB and FB2, by the words without the markup. MOBI, AZW3, PDF and the rest are compared only as files: to read their text takes another program.
+- **A book's file** is one of a format that Calibre takes for a book. Other files that no record names are left out.
+- Of folders without a book that are in each other, only the outer one is listed.
+- **The same text** is looked for in EPUB and FB2, by the words without the markup, when there are at least a hundred letters. MOBI, AZW3, PDF and the rest are compared only as files: to read their text takes another program.
 - With *Check books* or *Edit book tags* turned off in System > Modules the groups stay: those switches are for what is done with single files.
 
 ### The page
@@ -61,9 +63,9 @@ A snapshot is what the library was at a check: its books, and the path, size and
 | Group | Weight | Meaning |
 |---|---|---|
 | **Gone** | Error | A file that the snapshot has isn't here, under any path |
-| **Back after it was removed** | Warning | An earlier snapshot has it, a later one hasn't, and it is here now. It takes two snapshots |
-| **Changed** | Warning | The same path, other contents. It says whether the record changed too: Calibre itself writes tags into files when it is asked to |
-| **New** | | Here, and in no snapshot |
+| **Back after it was removed** | Warning | An earlier snapshot has it, the one compared with hasn't, and it is here now. It takes two snapshots |
+| **Changed** | Warning | The same path, or the same format of the same book, with other contents. It says whether the record changed too: Calibre itself writes tags into files when it is asked to |
+| **New** | | Here, and neither in the snapshot nor in an earlier one |
 
 A file that is only under another path isn't a change: Calibre renames files when a title or an author changes.
 
@@ -76,7 +78,7 @@ A file that is only under another path isn't a change: Calibre renames files whe
 - The comparing is in `media_core::calibre`, without Tauri, so that it is tested on libraries made up for it: a whole one, and one with each of the findings. A test takes the hash of every file before and after a check, and nothing may differ.
 - The catalog is `catalogs/calibre.rs`. A catalog gets a second way to be connected, a folder in place of an address with a sign-in; what the services do on their servers isn't asked of it.
 - `rusqlite` with SQLite built in reads the database. It is a new dependency.
-- How long it takes depends on the disk: every book is read whole. It is measured on a large made-up library, and over the network, before it is done.
+- How long it takes depends on the disk: every book is read whole. A made-up library of 1,500 books and 2.8 GB took 8 seconds on a fast one. A book on the network is copied to a temporary folder as it is read, so that it isn't read from there a second time to look into it.
 
 ## Not in it
 

@@ -1,6 +1,7 @@
 //! Commands of the Catalogs page.
 
-use super::service::{service, About, Login, ALL};
+use super::calibre::LibraryCheck;
+use super::service::{about, abouts, service, About, Login};
 use super::{module, Match};
 use crate::{network_cmds, CmdResult};
 use media_core::catalogs::{Catalog, Kind, LibraryRef};
@@ -36,7 +37,7 @@ pub(crate) struct Catalogs {
 pub(crate) fn catalogs(desk: State<Desk>) -> CmdResult<Catalogs> {
     let kinds = [Kind::Films, Kind::Series, Kind::Music];
     Ok(desk.store.read(|s| Catalogs {
-        services: ALL.iter().map(|service| service.about()).map(|about| Offered { about, on: is_on(&module(about.id), &s.disabled_modules) }).collect(),
+        services: abouts().map(|about| Offered { about, on: is_on(&module(about.id), &s.disabled_modules) }).collect(),
         catalogs: s.catalogs.clone(),
         main: kinds.into_iter().filter_map(|kind| Some((kind, s.main_library(kind)?))).collect(),
     }))
@@ -65,8 +66,10 @@ pub(crate) async fn refresh_catalog(desk: State<'_, Desk>, id: String) -> CmdRes
 
 /// Removes the catalog from the list, with its key or password.
 #[tauri::command(async)]
-pub(crate) async fn remove_catalog(desk: State<'_, Desk>, id: String) -> CmdResult<()> {
-    super::remove(&desk, &id)
+pub(crate) async fn remove_catalog(desk: State<'_, Desk>, check: State<'_, LibraryCheck>, id: String) -> CmdResult<()> {
+    super::remove(&desk, &id)?;
+    check.forget(&id);
+    Ok(())
 }
 
 /// Looks for the catalog's folders as this computer sees them.
@@ -108,7 +111,7 @@ pub(crate) async fn place_folder(
     let session = super::open(super::login(&catalog)?).await?;
     let files = super::files(&session, &library, &server).await?;
     if super::compare(&here, &files).await? == Match::Other {
-        let name = service(&catalog.service)?.about().label;
+        let name = about(&catalog.service)?.label;
         return Err(format!("It isn't the same folder: {name}'s files in {server} aren't in {}.", here.display()));
     }
     super::change(&desk, &catalog, |catalog| {

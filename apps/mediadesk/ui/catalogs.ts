@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
+import { LibraryCheckPage, SnapshotsDialog } from './library-check'
+import { counted, day, done, weighed, type Snapshot } from './library-report'
 import { pickInto } from './media/sources'
 import { attempt, button, el, find, redraw, whenReleased } from './shared/dom'
 import { FormDialog } from './shared/form-dialog'
@@ -16,6 +18,8 @@ interface Service {
   /** What the secret is called: a key or a password. */
   secret: string
   help: string
+  /** It is a folder, and nobody signs in to it. */
+  isFolder: boolean
   /** It isn't turned off in System > Modules. */
   on: boolean
 }
@@ -45,6 +49,8 @@ interface Catalog {
   url: string
   user?: string
   libraries: Library[]
+  /** Of a Calibre library: `url` is its folder. */
+  books?: { library: string; count: number }
 }
 
 interface LibraryRef {
@@ -72,15 +78,15 @@ const PLACED = ['films', 'series', 'music'] as const
 const takes = (library: Library, kind: Kind): boolean =>
   library.kind === kind || (library.kind === 'mixed' && kind !== 'music')
 
-const counted = (count: number, one: string, many: string): string =>
-  `${count.toLocaleString('en')} ${count === 1 ? one : many}`
-
 /** What the page last heard of a catalog: an error, or what it waits for. */
 type News = { waiting: string } | { error: string }
 
-/** The page with the services that keep media in libraries, and where their folders are. */
+/** The page with what keeps media in libraries: services with their folders here, and Calibre libraries. */
 export class CatalogsPage {
-  readonly element = el('section', 'page wide')
+  private readonly page = el('section', 'page wide')
+  private readonly check = new LibraryCheckPage({ back: () => void this.load(), changed: () => void this.render() })
+  private readonly snapshotsDialog = new SnapshotsDialog(() => void this.readSnapshots().then(() => this.render()))
+  readonly element = el('div', 'pages', this.page, this.check.element)
   /** Why a change failed; it stays until the next one. */
   private readonly error = el('p', 'error')
   private readonly loadError = el('p', 'error')
@@ -88,17 +94,19 @@ export class CatalogsPage {
   private readonly empty = el('p', 'muted', 'No catalogs yet.')
   private readonly mains = el('section')
   private readonly folders = new NewFolders()
-  private readonly connect = new ConnectDialog((id) => void this.look(id, true))
+  private readonly connect = new ConnectDialog((id) => void (id ? this.look(id, true) : this.load()))
   private readonly place = new PlaceDialog(() => void this.read())
   private readonly add = button('primary', ['Add catalog…'], () => this.connect.show(this.shown.services.filter(({ on }) => on)))
   private shown: Catalogs = { services: [], catalogs: [], main: {} }
   private readonly news = new Map<string, News>()
+  /** The snapshots of each Calibre library, the oldest first. */
+  private readonly snapshots = new Map<string, Snapshot[]>()
 
   constructor() {
     this.error.hidden = this.loadError.hidden = this.empty.hidden = true
-    this.element.append(
+    this.page.append(
       el('div', 'page-head', el('h1', '', 'Catalogs'), this.add),
-      el('p', 'muted', 'Services that keep your media in libraries. The agent looks in them for the library and folder a file belongs in.'),
+      el('p', 'muted', 'What keeps your media in libraries: services on a server, and Calibre in a folder. The agent looks in the services for the library and folder a file belongs in.'),
       this.error,
       this.loadError,
       this.list,
@@ -108,17 +116,20 @@ export class CatalogsPage {
       el(
         'p',
         'note muted',
-        'Keys and passwords are kept in Windows Credential Manager; the agent’s model doesn’t see them. Remove takes the catalog off this list and changes nothing in it.',
+        'Media Desk only reads a Calibre library. Keys and passwords of services are kept in Windows Credential Manager; the agent’s model doesn’t see them. Remove takes the catalog off this list and changes nothing in it.',
       ),
       this.connect.element,
       this.place.element,
+      this.snapshotsDialog.element,
     )
   }
 
   async load(): Promise<void> {
     this.error.hidden = true
+    this.check.element.hidden = true
+    this.page.hidden = false
     void this.folders.load()
-    await this.read()
+    await Promise.all([this.read(), this.check.load().catch(console.error)])
     for (const catalog of this.shown.catalogs) if (this.serviceOf(catalog)?.on) void this.look(catalog.id)
   }
 
@@ -126,6 +137,7 @@ export class CatalogsPage {
   leave(): void {
     this.connect.hide()
     this.place.hide()
+    this.snapshotsDialog.hide()
   }
 
   private read(): Promise<void> {
@@ -133,7 +145,27 @@ export class CatalogsPage {
       this.shown = await invoke<Catalogs>('catalogs')
       // One may have been removed while it was read.
       for (const id of this.news.keys()) if (!this.shown.catalogs.some((one) => one.id === id)) this.news.delete(id)
+      await this.readSnapshots()
       await this.render()
+    })
+  }
+
+  private async readSnapshots(): Promise<void> {
+    const libraries = this.shown.catalogs.filter(({ books }) => books)
+    await Promise.all(libraries.map(async ({ id }) => this.snapshots.set(id, await invoke<Snapshot[]>('snapshots', { id }))))
+  }
+
+  /** Shows the check of a library in place of the catalogs; `show` has it begin, or opens the last one. */
+  private openCheck(show: () => Promise<void>): void {
+    this.leave()
+    this.page.hidden = true
+    void show().catch(console.error)
+  }
+
+  private async checkCopy({ id, url }: Catalog): Promise<void> {
+    await attempt(this.error, async () => {
+      const copy = await invoke<string | null>('pick_folder')
+      if (copy) this.openCheck(() => this.check.start(id, url, copy))
     })
   }
 
@@ -141,7 +173,7 @@ export class CatalogsPage {
   private async look(id: string, isNew = false): Promise<void> {
     if (!isNew && this.isWaiting(id)) return
     try {
-      if (!isNew) this.tell(id, { waiting: 'Connecting…' })
+      if (!isNew) this.tell(id, { waiting: this.shown.catalogs.some((one) => one.id === id && one.books) ? 'Reading it…' : 'Connecting…' })
       if (isNew || (await invoke<boolean>('refresh_catalog', { id }))) {
         this.tell(id, { waiting: 'Looking for its folders…' })
         await this.read()
@@ -176,14 +208,15 @@ export class CatalogsPage {
     const idOf = (element: HTMLElement): string | undefined => element.dataset.id
     redraw(this.list, catalogs.map((catalog) => this.card(catalog)), idOf)
     this.empty.hidden = catalogs.length > 0
-    this.folders.element.hidden = !catalogs.length
+    // Files are put only into the libraries of services.
+    this.folders.element.hidden = catalogs.every(({ books }) => books)
     const choices = PLACED.map((kind) => this.choice(kind)).filter((choice) => choice !== undefined)
     const note = el('p', 'muted', 'A film, a series or an artist that no library has yet goes here, unless another library is named for its country or genre.')
     redraw(this.mains, choices.length ? [el('h2', '', 'Main libraries'), note, el('div', 'cards', ...choices)] : [], idOf)
   }
 
   private card(catalog: Catalog): HTMLElement {
-    const { id, url, libraries } = catalog
+    const { id, url, libraries, books } = catalog
     const service = this.serviceOf(catalog)
     const name = service?.label ?? catalog.service
     const waiting = this.isWaiting(id)
@@ -195,7 +228,7 @@ export class CatalogsPage {
     const head = (state: string | HTMLElement, ...controls: HTMLElement[]): HTMLElement =>
       el(
         'div',
-        'catalog-head',
+        `catalog-head${books ? ' of-books' : ''}`,
         icon(service?.icon ?? 'network'),
         el('div', 'card-text', el('b', '', name), el('div', 'note muted', `${url} · `, state)),
         ...controls,
@@ -209,10 +242,14 @@ export class CatalogsPage {
     if (!service?.on) {
       return card(head(service ? 'Turned off in System, under Modules' : 'This version of Media Desk doesn’t know this service'))
     }
+    const news = this.news.get(id)
+    if (books) {
+      const state = news && 'error' in news ? el('span', 'warn', `${counted(books.count, 'book')} · ${news.error}`) : el('span', 'good', counted(books.count, 'book'))
+      return card(head(state, ...this.checkButtons(catalog, act)), this.libraryRow(catalog))
+    }
     const refresh = act('Refresh', () => void this.look(id))
     // Not `disabled`, which would take the keyboard's focus from it.
     refresh.setAttribute('aria-disabled', String(waiting))
-    const news = this.news.get(id)
     const state =
       news === undefined
         ? el('span', 'good', `Connected · ${counted(libraries.length, 'library', 'libraries')}`)
@@ -225,6 +262,45 @@ export class CatalogsPage {
     ]
     const rows = libraries.flatMap((library) => library.folders.map((folder) => this.folderRow(catalog, library, folder)))
     return card(head(state, ...controls), el('ul', '', ...rows))
+  }
+
+  /** What can be done with a Calibre library: one is checked at a time, and it may be this one. */
+  private checkButtons(catalog: Catalog, act: (label: string, run: () => void) => HTMLButtonElement): HTMLButtonElement[] {
+    const { id, url } = catalog
+    const { check } = this.check
+    if (check?.running) return check.catalog === id ? [act('Show the check', () => this.openCheck(() => this.check.show()))] : []
+    const begin = act('Check library', () => this.openCheck(() => this.check.start(id, url, null)))
+    begin.classList.add('primary')
+    return [begin, act('Check a copy…', () => void this.checkCopy(catalog))]
+  }
+
+  /** The last check of a Calibre library, and its last snapshot. */
+  private libraryRow({ id }: Catalog): HTMLElement {
+    const { check } = this.check
+    const kept = this.snapshots.get(id) ?? []
+    const last = kept.at(-1)
+    const lines: HTMLElement[] = []
+    const buttons: HTMLElement[] = []
+    const quiet = (label: string, run: () => void): void => {
+      const control = button('quiet', [label], run)
+      control.dataset.id = `${label} ${id}`
+      buttons.push(control)
+    }
+    if (check?.catalog === id) {
+      const what = check.copyOf ? 'The copy' : 'The library'
+      if (check.running) lines.push(el('div', '', `${what} is being checked: ${Math.floor(done(check.progress) * 100)}%`))
+      else {
+        const found = this.check.found
+        lines.push(el('div', '', found ? `${what} was checked: ${weighed(found)}` : `${what} couldn’t be checked`))
+        quiet('Show result', () => this.openCheck(() => this.check.show()))
+      }
+    }
+    if (last) {
+      const many = kept.length === 1 ? 'It is the only one kept.' : `${kept.length} snapshots are kept.`
+      lines.push(el('div', '', `Last snapshot: ${day(last.taken)}`), el('div', 'note muted', `${counted(last.books, 'book')}, ${counted(last.files, 'file')}. ${many}`))
+      quiet('Snapshots…', () => void this.snapshotsDialog.show(id))
+    } else lines.push(el('div', 'muted', 'No snapshot yet. One can be saved after a check.'))
+    return el('div', 'library-row', el('div', 'grow', ...lines), ...buttons)
   }
 
   private folderRow(catalog: Catalog, library: Library, folder: Folder): HTMLElement {
@@ -348,17 +424,20 @@ class NewFolders {
 
 const CONNECT_FIELDS = `
   <div class="services" role="radiogroup" aria-label="Service"></div>
-  <label class="field">Address <input class="url" type="text" spellcheck="false" /></label>
+  <label class="field folder-field">Folder
+    <span><input class="folder" type="text" spellcheck="false" /><button type="button" class="browse">Browse…</button></span>
+  </label>
+  <label class="field url-field">Address <input class="url" type="text" spellcheck="false" /></label>
   <p class="open note warn" hidden>Over http, what you enter below goes through the network unencrypted. At home that is usual; elsewhere use https.</p>
   <div class="field-pair">
     <label class="field user-field">User name <input class="user" type="text" spellcheck="false" /></label>
     <label class="field"><span class="secret-label"></span> <input class="secret" type="password" /></label>
   </div>
   <p class="about note muted"></p>
-  <p class="note muted">It is kept in Windows Credential Manager. The agent’s model doesn’t see it.</p>
+  <p class="kept note muted">It is kept in Windows Credential Manager. The agent’s model doesn’t see it.</p>
 `
 
-/** The dialog that connects a service, or gives one another key or password. */
+/** The dialog that connects a service, or gives one another key or password. It adds a Calibre library too. */
 class ConnectDialog {
   private readonly dialog = new FormDialog({
     title: 'Add catalog',
@@ -372,13 +451,16 @@ class ConnectDialog {
   private readonly url = this.dialog.input('.url')
   private readonly user = this.dialog.input('.user')
   private readonly secret = this.dialog.input('.secret')
-  private readonly onConnected: (id: string) => void
+  private readonly folder = this.dialog.input('.folder')
+  private readonly onConnected: (id: string | null) => void
   private service = ''
+  private isFolder = false
 
-  /** `onConnected` gets the catalog's id. */
-  constructor(onConnected: (id: string) => void) {
+  /** `onConnected` gets the catalog's id, or `null` for a folder: there is nothing to look for in it. */
+  constructor(onConnected: (id: string | null) => void) {
     this.onConnected = onConnected
     this.url.addEventListener('input', () => this.warn())
+    find(this.element, '.browse').addEventListener('click', () => void this.dialog.attempt(() => pickInto(this.folder)))
   }
 
   /** Opens it for a new catalog of one of the services, or for one that needs another key or password. */
@@ -391,9 +473,9 @@ class ConnectDialog {
     this.url.value = catalog?.url ?? ''
     this.url.readOnly = catalog !== undefined
     this.user.value = catalog?.user ?? ''
-    this.secret.value = ''
+    this.secret.value = this.folder.value = ''
     this.choose(services[0])
-    this.dialog.show(catalog ? this.secret : this.url)
+    this.dialog.show(catalog ? this.secret : this.isFolder ? this.folder : this.url)
   }
 
   hide(): void {
@@ -409,8 +491,12 @@ class ConnectDialog {
     return el('label', 'service', radio, el('span', '', el('b', '', service.label), el('span', 'note muted', service.what)))
   }
 
-  private choose({ id, port, hasUser, secret, help }: Service): void {
+  private choose({ id, port, hasUser, secret, help, isFolder }: Service): void {
     this.service = id
+    this.isFolder = isFolder
+    this.dialog.submitLabels = isFolder ? ['Add', 'Reading it…'] : ['Connect', 'Connecting…']
+    find(this.element, '.folder-field').hidden = !isFolder
+    for (const part of ['.url-field', '.field-pair', '.kept']) find(this.element, part).hidden = isFolder
     this.url.placeholder = `http://computer:${port}`
     find(this.element, '.user-field').hidden = !hasUser
     find(this.element, '.secret-label').textContent = secret
@@ -421,11 +507,16 @@ class ConnectDialog {
   private warn(): void {
     const url = this.url.value.trim().toLowerCase()
     const isSafe = !url || url.startsWith('https://') || /^(http:\/\/)?(localhost|127\.0\.0\.1)([:/]|$)/.test(url)
-    find(this.element, '.open').hidden = isSafe
+    find(this.element, '.open').hidden = isSafe || this.isFolder
   }
 
   private async run(): Promise<boolean> {
     const { service, url, user, secret } = this
+    if (this.isFolder) {
+      const added = await invoke<boolean>('add_calibre', { path: this.folder.value })
+      if (added) this.onConnected(null)
+      return added
+    }
     const id = await invoke<string>('connect_catalog', { service, url: url.value, user: user.value, secret: secret.value })
     this.onConnected(id)
     return true

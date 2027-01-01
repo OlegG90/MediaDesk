@@ -1,6 +1,7 @@
 //! Catalogs: the services that keep media in libraries, connected so that the
 //! app knows which library and folder a file belongs in.
 
+pub(crate) mod calibre;
 pub(crate) mod cmds;
 mod jellyfin;
 mod navidrome;
@@ -15,7 +16,7 @@ use media_core::library::State;
 use media_core::modules;
 use media_core::scanner;
 use media_core::store;
-use service::{service, About, Connection, Login};
+use service::{about, service, About, Connection, Login};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -49,7 +50,7 @@ fn find(desk: &Desk, id: &str) -> Result<Catalog, String> {
 /// The catalog `id`, unless its service is turned off.
 fn find_on(desk: &Desk, id: &str) -> Result<Catalog, String> {
     let catalog = find(desk, id)?;
-    check_on(desk, service(&catalog.service)?.about())?;
+    check_on(desk, about(&catalog.service)?)?;
     Ok(catalog)
 }
 
@@ -70,7 +71,7 @@ async fn connect(desk: &Desk, login: Login) -> Result<String, String> {
     desk.store.change(|s| {
         let place = s.catalogs.iter().position(|one| one.url == url).unwrap_or_else(|| {
             let id = store::next_id(s.catalogs.iter().map(|one| one.id.as_str()), "catalog");
-            s.catalogs.push(Catalog { id, service: service.into(), url, user: None, libraries: Vec::new() });
+            s.catalogs.push(Catalog { id, service: service.into(), url, user: None, libraries: Vec::new(), books: None });
             s.catalogs.len() - 1
         });
         let catalog = &mut s.catalogs[place];
@@ -84,6 +85,9 @@ async fn connect(desk: &Desk, login: Login) -> Result<String, String> {
 /// Reads the libraries again. Returns whether there are folders to look for.
 async fn refresh(desk: &Desk, id: &str) -> Result<bool, String> {
     let catalog = find_on(desk, id)?;
+    if catalog.books.is_some() {
+        return calibre::refresh(desk, &catalog).await.map(|()| false);
+    }
     let libraries = ask(&open(login(&catalog)?).await?, |session| session.libraries()).await?;
     let mut wanted = false;
     change(desk, &catalog, |catalog| {
@@ -106,7 +110,10 @@ fn change(desk: &Desk, before: &Catalog, f: impl FnOnce(&mut Catalog)) -> Result
 
 /// Removes the catalog with its key or password.
 fn remove(desk: &Desk, id: &str) -> Result<(), String> {
-    service::forget_secret(&find(desk, id)?.url)?;
+    let catalog = find(desk, id)?;
+    if catalog.books.is_none() {
+        service::forget_secret(&catalog.url)?;
+    }
     desk.store.change(|s| {
         s.catalogs.retain(|catalog| catalog.id != id);
         // The next catalog may get its id.
@@ -243,7 +250,7 @@ mod tests {
     fn a_late_answer_leaves_another_catalog_with_the_same_id_alone() {
         let dir = tempfile::tempdir().unwrap();
         let desk = Desk::load(&dir.path().join("mediadesk.json"));
-        let catalog = |url: &str| Catalog { id: "catalog-1".into(), service: "jellyfin".into(), url: url.into(), user: None, libraries: vec![] };
+        let catalog = |url: &str| Catalog { id: "catalog-1".into(), service: "jellyfin".into(), url: url.into(), user: None, libraries: vec![], books: None };
         desk.store.update(|s| s.catalogs.push(catalog("http://new")));
         let mut called = Vec::new();
         for url in ["http://old", "http://new"] {

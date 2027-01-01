@@ -106,7 +106,8 @@ struct ShownFolder {
 /// The libraries for the agent, with how their files are laid out.
 pub(super) async fn libraries(desk: &Desk) -> (Vec<Shelf>, Value) {
     let (shelves, templates, all_off) = desk.store.read(|s| {
-        let all_off = !s.catalogs.is_empty() && s.catalogs_on().next().is_none();
+        // A Calibre library is no place for files, and isn't told of.
+        let all_off = s.catalogs.iter().any(|one| one.books.is_none()) && s.catalogs_on().all(|one| one.books.is_some());
         (shelves::shelves(s), Settings::folder_templates(s), all_off)
     });
     let samples: Vec<_> = shelves.iter().cloned().map(|shelf| spawn(async move { shelf.samples().await })).collect();
@@ -351,7 +352,7 @@ mod tests {
             Library { id: name.into(), name: name.into(), kind, count: None, folders }
         };
         let libraries = vec![library("films", Kind::Films), library("music", Kind::Music)];
-        let catalog = Catalog { id: "c".into(), service: "jellyfin".into(), url: "http://nas".into(), user: None, libraries };
+        let catalog = Catalog { id: "c".into(), service: "jellyfin".into(), url: "http://nas".into(), user: None, libraries, books: None };
         shelves::shelves(&Settings { catalogs: vec![catalog], ..Settings::default() })
     }
 

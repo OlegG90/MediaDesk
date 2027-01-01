@@ -1228,6 +1228,242 @@ input[type="radio"] {
   margin-bottom: 12px;
 }
 
+/* The Catalogs page has the check of a library in its place. */
+.pages {
+  height: 100%;
+}
+
+.of-books > .icon {
+  color: var(--tint-book);
+}
+
+.library-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--stroke);
+}
+
+.crumbs,
+.head-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.crumbs {
+  flex: 1;
+  gap: 4px;
+  margin-left: -12px;
+}
+
+.crumbs .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--text2);
+}
+
+.crumbs button,
+.crumbs h1 {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.crumbs button {
+  color: var(--text2);
+}
+
+.crumbs h1 {
+  margin: 0 0 0 8px;
+}
+
+.crumbs .icon {
+  margin-left: -8px;
+}
+
+.page.library-check > * {
+  max-width: 920px;
+}
+
+.library-check > .mono {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.library-check > [role='status'] {
+  margin: 14px 0 10px;
+}
+
+.library-check progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--selected);
+  overflow: hidden;
+}
+
+.library-check progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.library-check progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+.check-steps {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--stroke);
+}
+
+.check-steps .now .grow {
+  font-weight: 600;
+}
+
+.check-steps .later {
+  color: var(--text2);
+}
+
+.check-steps .note {
+  min-width: 0;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-check .sign {
+  flex: none;
+  display: inline-flex;
+  width: 16px;
+}
+
+.library-check .sign.error .icon {
+  color: var(--error);
+}
+
+.library-check .notice {
+  padding: 8px 12px;
+}
+
+.library-check .notice.plain {
+  background: var(--selected);
+}
+
+.finding-groups {
+  border-top: 1px solid var(--stroke);
+}
+
+.finding-groups:empty {
+  display: none;
+}
+
+.finding-groups section {
+  border-bottom: 1px solid var(--stroke);
+}
+
+.finding-head {
+  display: flex;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px;
+  text-align: left;
+  white-space: normal;
+}
+
+.finding-head b {
+  font-weight: 600;
+}
+
+.finding-head > .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--text2);
+}
+
+.finding-groups ul {
+  margin: 0;
+  padding: 0 4px 10px 32px;
+  list-style: none;
+}
+
+.finding-groups li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+
+.finding-groups .path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.finding-groups li button {
+  min-height: 28px;
+  color: var(--accent);
+}
+
+.finding-groups .more {
+  margin: 0 0 10px 20px;
+  color: var(--accent);
+}
+
+.since {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.since.since h2 {
+  margin: 0;
+}
+
+.since select {
+  width: auto;
+}
+
+.comparison {
+  margin-top: 22px;
+}
+
+.snapshots ul {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.snapshots li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--stroke);
+}
+
+button.danger {
+  border-color: var(--error);
+  color: var(--error);
+}
+
 .field-pair {
   display: flex;
   gap: 12px;

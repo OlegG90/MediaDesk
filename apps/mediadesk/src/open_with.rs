@@ -8,8 +8,8 @@ use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, CoUninitialize, IBindCtx, IDataObject, COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::UI::Shell::{
-    BHID_DataObject, IAssocHandler, IShellItem, SHAssocEnumHandlers, SHCreateItemFromParsingName,
-    SHOpenWithDialog, ShellExecuteExW, ASSOC_FILTER_RECOMMENDED, OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OPENASINFO,
+    BHID_DataObject, IAssocHandler, IShellItem, ILCreateFromPathW, ILFree, SHAssocEnumHandlers, SHCreateItemFromParsingName,
+    SHOpenFolderAndSelectItems, SHOpenWithDialog, ShellExecuteExW, ASSOC_FILTER_RECOMMENDED, OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OPENASINFO,
     SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -36,6 +36,24 @@ pub(crate) fn open_default(path: &Path) -> Result<(), String> {
     // The shell would show an error of its own for a file that is gone.
     path.metadata().map_err(|e| e.to_string())?;
     shell_open(HSTRING::from(path.as_os_str()))
+}
+
+/// Opens the folder it is in, with the file or folder selected. Nothing is run
+/// by that, whatever it is. Blocks.
+pub(crate) fn show_in_explorer(path: &Path) -> Result<(), String> {
+    let name = HSTRING::from(path.as_os_str());
+    on_com_thread(move || {
+        // SAFETY: the name outlives the call, and the list is freed once.
+        unsafe {
+            let list = ILCreateFromPathW(&name);
+            if list.is_null() {
+                return Err(windows::core::Error::from_thread());
+            }
+            let shown = SHOpenFolderAndSelectItems(list, None, 0);
+            ILFree(Some(list));
+            shown
+        }
+    })
 }
 
 /// Opens a page of the web in the browser. The address may come from the agent,

@@ -11,6 +11,7 @@ apps/*/gen/schemas/
 mediadesk.json
 mediadesk.undo.json
 *-cache/
+*-snapshots/
 
 # Local to Claude Code
 .claude/worktrees/

@@ -140,8 +140,10 @@ impl Checked {
 
     /// What has changed since the snapshot taken at `since`, with those before it
     /// for what was here once. Nothing when the check didn't run to its end: what
-    /// it didn't read would look lost.
-    pub fn since(&self, snapshots: &[Snapshot], since: u64) -> Vec<Group> {
+    /// it didn't read would look lost. `zone` is how many minutes the user's clock
+    /// is ahead of UTC, for the days.
+    pub fn since(&self, snapshots: &[Snapshot], since: u64, zone: i64) -> Vec<Group> {
+        let day = |taken: u64| day(taken.saturating_add_signed(zone * 60));
         let Some(at) = snapshots.iter().position(|one| one.taken == since) else { return Vec::new() };
         if !self.report.is_whole() {
             return Vec::new();
@@ -167,7 +169,7 @@ impl Checked {
             let found_now = at_path.or_else(|| placed.get(old.book.as_ref()?).copied());
             if let Some(file) = found_now {
                 told.insert(file.path.as_str());
-                let text = self.change(old, file, &titles, once.get(file.hash.as_str()));
+                let text = self.change(old, file, &titles, once.get(file.hash.as_str()).map(|taken| day(*taken)));
                 found.push((Kind::Changed, Finding { name: name_of(&file.path).into(), path: file.path.clone(), text }));
             } else {
                 let size = size(old.size);
@@ -189,7 +191,7 @@ impl Checked {
     }
 
     /// How a file that has other contents now differs from what it was.
-    fn change(&self, old: &File, file: &ReadFile, then: &HashMap<&str, &Book>, once: Option<&u64>) -> String {
+    fn change(&self, old: &File, file: &ReadFile, then: &HashMap<&str, &Book>, once: Option<String>) -> String {
         let record = file.book.and_then(|book| {
             let book = &self.records.books[book];
             Some(then.get(book.uuid.as_str())?.changed != book.changed)
@@ -200,8 +202,8 @@ impl Checked {
             None => "The file",
         }
         .to_string();
-        if let Some(taken) = once {
-            text.push_str(&format!("; as it was on {}", day(*taken)));
+        if let Some(day) = once {
+            text.push_str(&format!("; as it was on {day}"));
         }
         if key(&old.path) != key(&file.path) {
             text.push_str(&format!("; it was at {}", old.path));
@@ -222,7 +224,7 @@ fn size(bytes: u64) -> String {
     if unit == "bytes" { format!("{bytes} bytes") } else { format!("{size:.1} {unit}") }
 }
 
-/// The day of a moment, as `20 September 2026`, by UTC.
+/// The day of a moment, as `20 September 2026`.
 fn day(taken: u64) -> String {
     const MONTHS: [&str; 12] =
         ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -262,7 +264,7 @@ mod tests {
 
         /// What has changed since the snapshot, each as `kind name: text`.
         fn since(&self, taken: u64) -> Vec<String> {
-            let groups = self.check().since(&self.1.of(Sample::ID), taken);
+            let groups = self.check().since(&self.1.of(Sample::ID), taken, 0);
             groups.iter().flat_map(|group| group.findings.iter().map(|one| format!("{:?} {}: {}", group.kind, one.name, one.text))).collect()
         }
     }
@@ -297,7 +299,7 @@ mod tests {
         job.stop();
         let checked = check(kept.0.root(), &job).unwrap();
         assert!(kept.1.save(&checked).is_err());
-        assert_eq!(checked.since(&kept.1.of(Sample::ID), DAY), []);
+        assert_eq!(checked.since(&kept.1.of(Sample::ID), DAY, 0), []);
     }
 
     #[test]

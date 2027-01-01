@@ -17,6 +17,7 @@ const ABOUT: About = About {
     has_user: false,
     secret: "API key",
     help: "Made in Jellyfin: Dashboard, API Keys. Such a key can read where the libraries’ folders are.",
+    is_folder: false,
     knows_titles: true,
 };
 

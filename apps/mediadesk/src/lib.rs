@@ -68,6 +68,7 @@ pub fn run() {
         .manage(media::cmds::InfoCache::default())
         .manage(LastPlan::default())
         .manage(tools::Runs::default())
+        .manage(catalogs::calibre::LibraryCheck::default())
         .on_window_event(on_window_event)
         .setup(|app| {
             window::open(app.handle())?;
@@ -91,6 +92,16 @@ pub fn run() {
             catalogs::cmds::set_main_library,
             catalogs::cmds::new_folders,
             catalogs::cmds::set_new_folders,
+            catalogs::calibre::add_calibre,
+            catalogs::calibre::snapshots,
+            catalogs::calibre::delete_snapshot,
+            catalogs::calibre::check_library,
+            catalogs::calibre::library_check,
+            catalogs::calibre::stop_library_check,
+            catalogs::calibre::library_report,
+            catalogs::calibre::save_snapshot,
+            catalogs::calibre::save_findings,
+            catalogs::calibre::show_in_library,
             asked::asked_file,
             actions_cmds::actions,
             actions_cmds::add_action,
