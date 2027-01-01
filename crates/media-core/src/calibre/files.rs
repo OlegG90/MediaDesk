@@ -8,7 +8,9 @@ use std::path::{Component, Path, PathBuf};
 /// What Calibre keeps at the top of a library for itself.
 const OWN: [&str; 3] = ["metadata_db_prefs_backup.json", "metadata_pre_restore.db", "full-text-search.db"];
 /// The files of a book that aren't the book.
-const COVER: [&str; 2] = ["cover.jpg", "metadata.opf"];
+const COVER: [&str; 2] = [COVER_FILE, "metadata.opf"];
+/// The cover, as Calibre keeps it beside the book.
+pub(super) const COVER_FILE: &str = "cover.jpg";
 /// What Calibre lets the user keep with a book.
 const DATA: &str = "data";
 /// What systems leave in any folder.
@@ -27,12 +29,20 @@ const BOOKS: &[&str] = &[
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Nature {
     Book,
-    /// A syncing program left it; what it is, in words.
-    Trace(&'static str),
+    /// A syncing program left it.
+    Trace(Trace),
     /// A cover and the like: a folder with nothing more has no book.
     Side,
     /// The user's or another program's.
     Other,
+}
+
+/// What syncing leaves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Trace {
+    Conflict,
+    Unfinished,
+    Empty,
 }
 
 #[derive(Debug, Clone)]
@@ -112,18 +122,50 @@ pub(super) fn nature(file: &OnDisk) -> Nature {
     let name = name_of(&file.path).to_lowercase();
     let extension = name.rsplit_once('.').map(|(_, extension)| extension).unwrap_or_default();
     if name.contains(".sync-conflict-") {
-        Nature::Trace("A conflict copy")
+        Nature::Trace(Trace::Conflict)
     } else if name.starts_with(".syncthing.") || name.starts_with("~syncthing~") || ["part", "crdownload"].contains(&extension) {
-        Nature::Trace("A file that didn’t finish")
+        Nature::Trace(Trace::Unfinished)
     } else if COVER.contains(&name.as_str()) {
         Nature::Side
     } else if file.size == 0 && !name.starts_with('.') {
-        Nature::Trace("An empty file")
+        Nature::Trace(Trace::Empty)
     } else if BOOKS.contains(&extension.strip_prefix("original_").unwrap_or(extension)) {
         Nature::Book
     } else {
         Nature::Other
     }
+}
+
+/// The path of the file that a trace of syncing stands beside.
+pub(super) fn original(path: &str) -> Option<String> {
+    const CONFLICT: &str = ".sync-conflict-";
+    let name = name_of(path);
+    let small = name.to_ascii_lowercase();
+    let original = if let Some(at) = small.find(CONFLICT) {
+        // `name.sync-conflict-<date>-<time>-<computer>.ext`.
+        let rest = &name[at + CONFLICT.len()..];
+        format!("{}{}", &name[..at], rest.find('.').map_or("", |end| &rest[end..]))
+    } else {
+        let start = [".syncthing.", "~syncthing~"].into_iter().find(|start| small.starts_with(start)).map_or(0, str::len);
+        let end = [".tmp", ".part", ".crdownload"].into_iter().find(|end| small.ends_with(end)).map_or(0, str::len);
+        name.get(start..name.len() - end)?.to_string()
+    };
+    let is_other = !original.is_empty() && original != name;
+    is_other.then(|| path[..path.len() - name.len()].to_string() + &original)
+}
+
+/// Whether nothing in the folder is a book or anything else of the user's: only
+/// what the check passes over, and folders with no more than that.
+pub(super) fn has_no_book(folder: &Path) -> bool {
+    let Ok(items) = std::fs::read_dir(folder) else { return false };
+    items.into_iter().all(|item| {
+        let Ok((item, meta)) = item.and_then(|item| item.metadata().map(|meta| (item, meta))) else { return false };
+        let name = item.file_name().to_string_lossy().to_lowercase();
+        if !meta.is_dir() {
+            return COVER.contains(&name.as_str()) || LITTER.contains(&name.as_str());
+        }
+        FOREIGN.contains(&name.as_str()) || (!name.starts_with('.') && name != DATA && !is_link_or_system(&meta) && has_no_book(&item.path()))
+    })
 }
 
 /// The last part of a path in the library.
@@ -192,15 +234,49 @@ mod tests {
     }
 
     #[test]
+    fn finds_what_a_trace_stands_beside() {
+        for (trace, file) in [
+            ("A/c.sync-conflict-20260101-101010-ABCDEFG.epub", Some("A/c.epub")),
+            ("A/c.fb2.sync-conflict-20260101-101010-ABCDEFG.zip", Some("A/c.fb2.zip")),
+            ("c.sync-conflict-20260101-101010-ABCDEFG", Some("c")),
+            ("A/.syncthing.c.epub.tmp", Some("A/c.epub")),
+            ("A/~syncthing~c.epub.tmp", Some("A/c.epub")),
+            ("A/Ї.epub.part", Some("A/Ї.epub")),
+            ("c.epub", None),
+            (".part", None),
+        ] {
+            assert_eq!(original(trace).as_deref(), file, "{trace}");
+        }
+    }
+
+    #[test]
+    fn a_folder_with_anything_of_the_user_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |path: &str| dir.path().join("A").join(path);
+        std::fs::create_dir_all(at("B/@eaDir/x")).unwrap();
+        for side in ["cover.jpg", "B/Metadata.opf", "B/Thumbs.db", "B/@eaDir/x/y.jpg"] {
+            std::fs::write(at(side), "x").unwrap();
+        }
+        assert!(has_no_book(&at("")) && !has_no_book(&at("none")));
+        for other in ["B/a.epub", "B/note", ".hidden"] {
+            std::fs::write(at(other), "x").unwrap();
+            assert!(!has_no_book(&at("")), "{other}");
+            std::fs::remove_file(at(other)).unwrap();
+        }
+        std::fs::create_dir(at("B/data")).unwrap();
+        assert!(!has_no_book(&at("")));
+    }
+
+    #[test]
     fn tells_what_a_file_is() {
         let nature = |path: &str, size| nature(&OnDisk { path: path.into(), size });
         assert_eq!(nature("A/B/c.EPUB", 1), Nature::Book);
         assert_eq!(nature("A/B/c.original_epub", 1), Nature::Book);
-        assert_eq!(nature("A/B/c.sync-conflict-20260101-101010-ABCDEFG.epub", 1), Nature::Trace("A conflict copy"));
+        assert_eq!(nature("A/B/c.sync-conflict-20260101-101010-ABCDEFG.epub", 1), Nature::Trace(Trace::Conflict));
         for name in [".syncthing.c.epub.tmp", "~syncthing~c.epub.tmp", "c.epub.part", "c.epub.crdownload"] {
-            assert_eq!(nature(name, 0), Nature::Trace("A file that didn’t finish"), "{name}");
+            assert_eq!(nature(name, 0), Nature::Trace(Trace::Unfinished), "{name}");
         }
-        assert_eq!(nature("A/c.epub", 0), Nature::Trace("An empty file"));
+        assert_eq!(nature("A/c.epub", 0), Nature::Trace(Trace::Empty));
         assert_eq!((nature("A/cover.jpg", 0), nature("A/.nomedia", 0), nature("A/notes.xlsx", 1)), (Nature::Side, Nature::Other, Nature::Other));
     }
 }

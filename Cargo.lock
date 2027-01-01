@@ -2000,6 +2000,7 @@ dependencies = [
 name = "media-core"
 version = "0.2.0"
 dependencies = [
+ "base64 0.23.1",
  "encoding_rs",
  "lofty",
  "quick-xml",

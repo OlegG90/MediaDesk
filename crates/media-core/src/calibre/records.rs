@@ -70,6 +70,14 @@ pub fn read(root: &Path) -> Result<Records, String> {
     with_copy(root, read_copy)
 }
 
+/// Reads a copy of a database that a syncing program left.
+pub(super) fn read_conflict(path: &Path) -> Result<Records, String> {
+    let folder = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let near = folder.path().join(DATABASE);
+    copy(path, &near).map_err(|e| e.to_string())?;
+    read_copy(&near)
+}
+
 fn with_copy<T>(root: &Path, read: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
     let folder = tempfile::tempdir().map_err(|e| format!("there is no place for a copy of {DATABASE}: {e}"))?;
     let copy = folder.path().join(DATABASE);

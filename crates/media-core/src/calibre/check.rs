@@ -1,11 +1,11 @@
 //! The check of a library: its records against its folder, and every book read.
 
-use super::files::{self, below, folder_of, key, name_of, nature, Disk, Nature, OnDisk};
-use super::records::{self, Records, DATABASE};
-use super::report::{grouped, Finding, Kind, Report};
-use crate::books::{self, BookTags, CheckBooks};
-use crate::checks::{Check, Weight};
-use crate::library::is_network;
+use super::files::{self, below, folder_of, key, name_of, nature, original, Disk, Nature, OnDisk, Trace};
+use super::records::{self, Book, Records, DATABASE};
+use super::report::{day, grouped, size, Case, Change, Finding, Kind, Report, Stamp};
+use crate::books::{self, BookTags, Gap, GapKind};
+use crate::checks::{self, Remedy, Weight};
+use crate::library::{is_network, modified};
 use crate::media::FileKind;
 use crate::tools::stamp;
 use serde::Serialize;
@@ -42,14 +42,25 @@ pub struct Progress {
     pub comparing: bool,
 }
 
-/// A check that runs: how far it is, and the way to stop it.
+/// A check or a fix that runs: how far it is, and the way to stop it.
 #[derive(Debug, Default)]
 pub struct Job {
     progress: Mutex<Progress>,
     stopped: AtomicBool,
+    /// How many minutes the user's clock is ahead of UTC, for the days.
+    zone: i64,
 }
 
 impl Job {
+    pub fn new(zone: i64) -> Self {
+        Job { zone, ..Job::default() }
+    }
+
+    /// One with the same clock that wasn't stopped.
+    pub(super) fn again(&self) -> Self {
+        Job::new(self.zone)
+    }
+
     pub fn progress(&self) -> Progress {
         self.progress.lock().unwrap().clone()
     }
@@ -58,11 +69,11 @@ impl Job {
         self.stopped.store(true, Ordering::Relaxed);
     }
 
-    fn is_stopped(&self) -> bool {
+    pub(super) fn is_stopped(&self) -> bool {
         self.stopped.load(Ordering::Relaxed)
     }
 
-    fn tell(&self, change: impl FnOnce(&mut Progress)) {
+    pub(super) fn tell(&self, change: impl FnOnce(&mut Progress)) {
         change(&mut self.progress.lock().unwrap());
     }
 }
@@ -72,6 +83,8 @@ impl Job {
 pub(super) struct ReadFile {
     pub path: String,
     pub size: u64,
+    /// When it last changed.
+    mtime: u64,
     /// SHA-256, in hexadecimal.
     pub hash: String,
     /// The places of its book in the records, and of its format there.
@@ -82,16 +95,23 @@ pub(super) struct ReadFile {
 #[derive(Debug)]
 pub struct Checked {
     pub report: Report,
-    pub(super) records: Records,
-    pub(super) files: Vec<ReadFile>,
-    /// The paths of the files that couldn't be read.
-    pub(super) closed: HashSet<String>,
+    pub(super) all: All,
 }
 
 impl Checked {
     /// The library's own id; empty when it has none.
     pub fn library(&self) -> &str {
-        &self.records.library
+        &self.all.records.library
+    }
+
+    /// The files that were read.
+    pub(super) fn files(&self) -> impl Iterator<Item = &ReadFile> {
+        self.all.read.iter().map(|(file, _)| file)
+    }
+
+    /// Whether the file is there and can't be read.
+    pub(super) fn is_closed(&self, path: &str) -> bool {
+        self.all.closed.iter().any(|(file, _)| key(&file.path) == key(path))
     }
 }
 
@@ -117,61 +137,63 @@ pub fn check(root: &Path, job: &Job) -> Result<Checked, String> {
         }
         look.read_all();
         job.tell(|now| now.comparing = true);
+        look.all.look_at_traces(job);
         look.look_again(before);
     }
     Ok(look.finish(before != stamp(&database).ok()))
 }
 
 /// A file to read.
-struct ToRead {
+#[derive(Debug)]
+pub(super) struct ToRead {
     path: String,
     size: u64,
     book: Option<(usize, usize)>,
 }
 
 /// What a file turned out to be.
-#[derive(Default)]
-struct Seen {
+#[derive(Debug, Default)]
+pub(super) struct Seen {
     /// What is wrong with it.
-    wrong: Vec<String>,
+    wrong: Vec<checks::Finding>,
+    /// The pictures it hasn't got.
+    gaps: Vec<Gap>,
     tags: Option<BookTags>,
     /// The hash of its text alone.
     text: Option<String>,
 }
 
-struct Look<'a> {
-    root: &'a Path,
-    records: Records,
-    job: &'a Job,
-    to_read: Vec<ToRead>,
+/// All that is known of a library.
+#[derive(Debug, Default)]
+pub(super) struct All {
+    pub root: PathBuf,
+    pub records: Records,
     /// The book and the format of each file that isn't there.
     missing: Vec<(usize, usize)>,
     found: Vec<(Kind, Finding)>,
+    /// What syncing left, with what there is to say of it.
+    traces: Vec<(Trace, Finding)>,
     /// Those that were read, with what came of it.
     read: Vec<(ReadFile, Seen)>,
     /// Files that couldn't be read.
     closed: Vec<(ToRead, String)>,
+}
+
+struct Look<'a> {
+    job: &'a Job,
+    to_read: Vec<ToRead>,
+    all: All,
     broken_off: Option<String>,
 }
 
 impl<'a> Look<'a> {
     fn new(root: &'a Path, records: Records, job: &'a Job) -> Self {
-        Look {
-            root,
-            records,
-            job,
-            to_read: Vec::new(),
-            missing: Vec::new(),
-            found: Vec::new(),
-            read: Vec::new(),
-            closed: Vec::new(),
-            broken_off: None,
-        }
+        Look { job, to_read: Vec::new(), all: All { root: root.into(), records, ..All::default() }, broken_off: None }
     }
 
     /// Whether the library still answers; if not, the check can't go on.
     fn is_in_reach(&mut self) -> bool {
-        let lost = File::open(self.root.join(DATABASE)).err();
+        let lost = File::open(self.all.root.join(DATABASE)).err();
         self.broken_off = lost.map(|e| format!("The library can’t be reached any more: {e}"));
         self.broken_off.is_none()
     }
@@ -180,7 +202,7 @@ impl<'a> Look<'a> {
     fn compare(&mut self, disk: &Disk) {
         let on_disk: HashMap<_, _> = disk.files.iter().map(|file| (key(&file.path), file)).collect();
         let mut unlisted = Vec::new();
-        for (book, record) in self.records.books.iter().enumerate() {
+        for (book, record) in self.all.records.books.iter().enumerate() {
             for (format, one) in record.formats.iter().enumerate() {
                 match on_disk.get(&key(&one.path)) {
                     Some(file) => self.to_read.push(ToRead { path: file.path.clone(), size: file.size, book: Some((book, format)) }),
@@ -192,9 +214,9 @@ impl<'a> Look<'a> {
             self.look_for(file);
         }
         for (folder, why) in &disk.closed {
-            self.found.push((Kind::Damaged, finding(name_of(folder), folder, format!("The folder can’t be read: {why}"))));
+            self.all.found.push((Kind::Damaged, Finding::new(name_of(folder), folder, format!("The folder can’t be read: {why}")).is(Case::Broken)));
         }
-        let named = named(&self.records);
+        let named = named(&self.all.records);
         // The folders above something that isn't only a cover.
         let mut used = HashSet::new();
         let mut covers: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -207,7 +229,7 @@ impl<'a> Look<'a> {
                 _ => used.extend(above(&file.path)),
             }
             match nature {
-                Nature::Trace(what) => self.found.push((Kind::Traces, finding(name, &file.path, what))),
+                Nature::Trace(trace) => self.all.traces.push((trace, Finding::new(name, &file.path, trace.words()))),
                 Nature::Book if !is_named => {
                     let OnDisk { path, size } = file.clone();
                     self.to_read.push(ToRead { path, size, book: None });
@@ -218,7 +240,7 @@ impl<'a> Look<'a> {
         // Nobody knows what is in these.
         let unseen = disk.skipped.iter().chain(disk.closed.iter().map(|(folder, _)| folder));
         used.extend(unseen.flat_map(|folder| above(folder)));
-        for book in self.records.books.iter().filter(|book| !book.folder.is_empty()) {
+        for book in self.all.records.books.iter().filter(|book| !book.folder.is_empty()) {
             let folder = key(&book.folder);
             used.extend(above(&folder));
             used.insert(folder);
@@ -229,7 +251,7 @@ impl<'a> Look<'a> {
             let inside = covers.iter().filter(|(one, _)| is_within(one, folder)).flat_map(|(_, names)| names.iter().copied());
             let inside: Vec<_> = inside.collect::<BTreeSet<_>>().into_iter().collect();
             let text = if inside.is_empty() { "Nothing is in it".into() } else { format!("Only {}", inside.join(", ")) };
-            self.found.push((Kind::Empty, finding(name_of(folder), folder, text)));
+            self.all.found.push((Kind::Empty, Finding::new(name_of(folder), folder, text).is(Case::NoBook)));
         }
         // Next to each other on the disk, and in the order the page names them.
         self.to_read.sort_by_key(|file| key(&file.path));
@@ -238,11 +260,11 @@ impl<'a> Look<'a> {
     /// Looks for a file of the records that isn't in the list: it may be in a
     /// folder that is a link, or have come only now.
     fn look_for(&mut self, (book, format): (usize, usize)) {
-        let path = self.records.books[book].formats[format].path.clone();
-        match below(self.root, &path).map(|path| path.metadata()) {
+        let path = self.all.records.books[book].formats[format].path.clone();
+        match below(&self.all.root, &path).map(|path| path.metadata()) {
             Some(Ok(meta)) if meta.is_file() => self.to_read.push(ToRead { path, size: meta.len(), book: Some((book, format)) }),
-            Some(Err(e)) if !is_absence(&e) => self.closed.push((ToRead { path, size: 0, book: Some((book, format)) }, e.to_string())),
-            _ => self.missing.push((book, format)),
+            Some(Err(e)) if !is_absence(&e) => self.all.closed.push((ToRead { path, size: 0, book: Some((book, format)) }, e.to_string())),
+            _ => self.all.missing.push((book, format)),
         }
     }
 
@@ -255,25 +277,24 @@ impl<'a> Look<'a> {
         });
         // The texts tell something only where a file is in no record.
         let texts = self.to_read.iter().any(|file| file.book.is_none() && is_text(&file.path));
-        let reader = Reader::new(self.root, self.job, texts);
+        let root = self.all.root.clone();
+        let reader = Reader::new(&root, self.job, texts);
         for file in std::mem::take(&mut self.to_read) {
             if self.job.is_stopped() {
                 break;
             }
             self.job.tell(|now| now.reading.clone_from(&file.path));
             match reader.read(&file) {
-                Ok((size, hash, seen)) => {
-                    self.read.push((ReadFile { path: file.path, size, hash, book: file.book }, seen));
-                }
+                Ok(read) => self.all.read.push(read),
                 Err(_) if self.job.is_stopped() => break,
                 Err(why) => {
                     if !self.is_in_reach() {
                         break;
                     }
                     match (why.kind(), file.book) {
-                        (io::ErrorKind::NotFound, Some(book)) => self.missing.push(book),
+                        (io::ErrorKind::NotFound, Some(book)) => self.all.missing.push(book),
                         (io::ErrorKind::NotFound, None) => {}
-                        _ => self.closed.push((file, why.to_string())),
+                        _ => self.all.closed.push((file, why.to_string())),
                     }
                 }
             }
@@ -287,55 +308,156 @@ impl<'a> Look<'a> {
         if self.broken_off.is_some() || self.job.is_stopped() {
             return;
         }
-        for file in std::mem::take(&mut self.missing) {
+        for file in std::mem::take(&mut self.all.missing) {
             self.look_for(file);
         }
         if !self.to_read.is_empty() {
             self.read_all();
         }
-        let root = self.root;
-        let unknown = self.read.iter().filter(|(file, _)| file.book.is_none()).map(|(file, _)| &file.path);
-        let paths = self.found.iter().map(|(_, one)| &one.path).chain(unknown);
-        let is_gone = |path: &&String| below(root, path).is_none_or(|path| path.symlink_metadata().is_err_and(|e| is_absence(&e)));
+        let root = self.all.root.clone();
+        let unknown = self.all.read.iter().filter(|(file, _)| file.book.is_none()).map(|(file, _)| &file.path);
+        let paths = self.all.found.iter().map(|(_, one)| &one.path).chain(self.all.traces.iter().map(|(_, one)| &one.path)).chain(unknown);
+        let is_gone = |path: &&String| below(&root, path).is_none_or(|path| path.symlink_metadata().is_err_and(|e| is_absence(&e)));
         let gone: HashSet<String> = paths.filter(is_gone).cloned().collect();
         // Out of reach everything looks gone.
         if self.broken_off.is_some() || !self.is_in_reach() {
             return;
         }
-        self.found.retain(|(_, one)| !gone.contains(&one.path));
-        self.read.retain(|(file, _)| file.book.is_some() || !gone.contains(&file.path));
+        self.all.found.retain(|(_, one)| !gone.contains(&one.path));
+        self.all.traces.retain(|(_, one)| !gone.contains(&one.path));
+        self.all.read.retain(|(file, _)| file.book.is_some() || !gone.contains(&file.path));
         if stamp(&root.join(DATABASE)).ok() == before {
             return;
         }
-        let Ok(now) = records::read(root) else { return };
+        let Ok(now) = records::read(&root) else { return };
         let named = named(&now);
         let folders: HashSet<_> = now.books.iter().map(|book| key(&book.folder)).collect();
-        self.missing.retain(|&(book, format)| named.contains(&key(&self.records.books[book].formats[format].path)));
-        self.read.retain(|(file, _)| file.book.is_some() || !named.contains(&key(&file.path)));
-        self.found.retain(|(kind, one)| !named.contains(&key(&one.path)) && !(*kind == Kind::Empty && folders.iter().any(|folder| is_within(folder, &key(&one.path)))));
+        self.all.missing.retain(|&(book, format)| named.contains(&key(&self.all.records.books[book].formats[format].path)));
+        self.all.read.retain(|(file, _)| file.book.is_some() || !named.contains(&key(&file.path)));
+        self.all.traces.retain(|(_, one)| !named.contains(&key(&one.path)));
+        self.all.found.retain(|(kind, one)| !named.contains(&key(&one.path)) && !(*kind == Kind::Empty && folders.iter().any(|folder| is_within(folder, &key(&one.path)))));
     }
 
-    fn finish(mut self, changed: bool) -> Checked {
+    fn finish(self, changed: bool) -> Checked {
         let stopped = self.job.is_stopped() && self.broken_off.is_none();
-        let is_whole = !stopped && self.broken_off.is_none();
-        let mut found = std::mem::take(&mut self.found);
+        let Look { all, broken_off, .. } = self;
+        let report = Report {
+            books: all.records.books.len(),
+            files: all.read.len(),
+            damage: all.records.damage.clone(),
+            changed,
+            stopped,
+            groups: grouped(all.findings(!stopped && broken_off.is_none())),
+            broken_off,
+        };
+        Checked { report, all }
+    }
+}
+
+impl All {
+    /// What there is to say of the library. Of one that wasn't looked at to the
+    /// end it isn't all.
+    pub fn findings(&self, is_whole: bool) -> Vec<(Kind, Finding)> {
+        let mut found = self.found.clone();
+        found.extend(self.traces.iter().map(|(_, finding)| (Kind::Traces, finding.clone())));
         found.extend(self.missing_books());
         found.extend(self.damaged());
+        found.extend(self.pictures());
         found.extend(self.unknown(is_whole));
         found.extend(self.same());
         found.extend(self.named_otherwise());
-        let closed = self.closed.iter().map(|(file, _)| key(&file.path)).collect();
-        let Look { records, read, broken_off, .. } = self;
-        let report = Report {
-            books: records.books.len(),
-            files: read.len(),
-            damage: records.damage.clone(),
-            changed,
-            stopped,
-            broken_off,
-            groups: grouped(found),
+        found
+    }
+
+    /// Takes out what was deleted.
+    pub fn forget(&mut self, path: &str) {
+        self.found.retain(|(_, one)| one.path != path);
+        self.traces.retain(|(_, one)| one.path != path);
+        self.read.retain(|(file, _)| file.path != path);
+    }
+
+    /// Reads a book again that was changed.
+    pub fn read_again(&mut self, path: &str) {
+        let Some(at) = self.read.iter().position(|(file, _)| file.path == path) else { return };
+        let (file, seen) = self.read.swap_remove(at);
+        let file = ToRead { path: file.path, size: file.size, book: file.book };
+        match Reader::new(&self.root, &Job::default(), seen.text.is_some()).read(&file) {
+            Ok(read) => self.read.push(read),
+            Err(why) => self.closed.push((file, why.to_string())),
+        }
+    }
+
+    /// Compares what syncing left with the files it stands beside.
+    pub fn look_at_traces(&mut self, job: &Job) {
+        for (trace, finding) in std::mem::take(&mut self.traces) {
+            let finding = if job.is_stopped() { finding } else { self.look_at_trace(trace, &finding.path, job) };
+            self.traces.push((trace, finding));
+        }
+    }
+
+    fn look_at_trace(&self, trace: Trace, path: &str, job: &Job) -> Finding {
+        let was = below(&self.root, path).and_then(|path| stamp(&path).ok());
+        let tell = |text: String, case: Case| Finding::new(name_of(path), path, text).is(case).at(was);
+        let what = trace.words();
+        if trace == Trace::Empty {
+            return tell(what.into(), Case::Leftover);
+        }
+        let other = original(path).and_then(|other| Some((below(&self.root, &other)?, other)));
+        let (Some(was), Some((place, other))) = (was, other) else { return tell(what.into(), Case::Differs) };
+        let name = name_of(&other);
+        let twin = stamp(&place).ok().filter(|_| place.is_file());
+        let copy = |finding: Finding, twin| Finding { twin: Some((other.clone(), twin)), ..finding };
+        match (trace, twin) {
+            (_, None) => tell(format!("{what}; {name} isn’t there"), Case::Differs),
+            (Trace::Conflict, Some(twin)) if twin.0 == was.0 && self.is_same(path, &place, job) => {
+                copy(tell(format!("{what}, the same as {name}"), Case::Leftover), twin)
+            }
+            (Trace::Conflict, Some(_)) if key(&other) == DATABASE => tell(self.look_at_database(path), Case::Differs),
+            (Trace::Conflict, Some(twin)) => {
+                let is = |(bytes, mtime): Stamp| format!("{} of {}", size(bytes), day(mtime.saturating_add_signed(job.zone * 60)));
+                tell(format!("{what} with other contents: {}; {name} is {}", is(was), is(twin)), Case::Differs)
+            }
+            (_, Some(twin)) if twin.0 == 0 || self.read.iter().any(|(file, seen)| key(&file.path) == key(&other) && !seen.wrong.is_empty()) => {
+                tell(format!("{what}; {name} isn’t whole either"), Case::Differs)
+            }
+            (_, Some(twin)) => copy(tell(format!("{what}; {name} is there"), Case::Leftover), twin),
+        }
+    }
+
+    /// Whether the two files have the same contents.
+    fn is_same(&self, path: &str, other: &Path, job: &Job) -> bool {
+        let same = || {
+            let mut one = File::open(below(&self.root, path)?).ok()?;
+            let mut two = File::open(other).ok()?;
+            let (mut a, mut b) = (Vec::new(), Vec::new());
+            while !job.is_stopped() {
+                let next = |file: &mut File, chunk: &mut Vec<u8>| {
+                    chunk.clear();
+                    file.take(CHUNK as u64).read_to_end(chunk).ok()
+                };
+                let count = next(&mut one, &mut a)?;
+                next(&mut two, &mut b)?;
+                if a != b || count == 0 {
+                    return Some(a == b);
+                }
+            }
+            None
         };
-        Checked { report, records, files: read.into_iter().map(|(file, _)| file).collect(), closed }
+        same().unwrap_or(false)
+    }
+
+    /// What a conflict copy of the database has that the library hasn't.
+    fn look_at_database(&self, path: &str) -> String {
+        let here: HashSet<_> = self.records.books.iter().map(|book| &book.uuid).collect();
+        let read = below(&self.root, path).ok_or_else(String::new).and_then(|path| records::read_conflict(&path));
+        let more = read.map(|records| records.books.iter().filter(|book| !here.contains(&book.uuid)).count());
+        let what = Trace::Conflict.words();
+        match more {
+            Err(_) => format!("{what} of the database, which can’t be read"),
+            Ok(0) => format!("{what} of the database, with no book that the library hasn’t"),
+            Ok(1) => format!("{what} of the database, with 1 book that the library hasn’t"),
+            Ok(more) => format!("{what} of the database, with {more} books that the library hasn’t"),
+        }
     }
 
     /// One finding for each book: it says which of its formats are left.
@@ -353,25 +475,51 @@ impl<'a> Look<'a> {
             };
             let is = |names: &[&str]| format!("{} {}", names.join(", "), if names.len() == 1 { "is" } else { "are" });
             let (gone, left) = (names(true), names(false));
-            let no_folder = below(self.root, &book.folder).is_none_or(|folder| !folder.exists());
+            let no_folder = below(&self.root, &book.folder).is_none_or(|folder| !folder.exists());
             let text = match left.as_slice() {
                 [] if no_folder => format!("The whole folder is missing, with {}", gone.join(", ")),
                 [] => format!("{} missing", is(&gone)),
                 left => format!("{} missing, {} there", is(&gone), is(left)),
             };
             let path = if no_folder { &book.folder } else { &book.formats[missing[0]].path };
-            (Kind::Missing, finding(&book.title, path, text))
+            (Kind::Missing, Finding::new(&book.title, path, text).is(Case::Lost))
         };
         books.into_iter().map(tell).collect()
     }
 
     fn damaged(&self) -> Vec<(Kind, Finding)> {
-        let in_books = self.read.iter().filter(|(file, _)| file.book.is_some());
-        let empty = |(file, _): &&(ReadFile, Seen)| file.size == 0;
-        let mut found: Vec<_> = in_books.clone().filter(empty).map(|(file, _)| (file.path.as_str(), "The file is empty".to_string())).collect();
-        found.extend(in_books.filter(|(file, seen)| file.size > 0 && !seen.wrong.is_empty()).map(|(file, seen)| (file.path.as_str(), seen.what())));
-        found.extend(self.closed.iter().map(|(file, why)| (file.path.as_str(), format!("It can’t be read: {why}"))));
-        found.into_iter().map(|(path, text)| (Kind::Damaged, finding(name_of(path), path, text))).collect()
+        let tell = |(file, seen): &(ReadFile, Seen)| {
+            let book = &self.records.books[file.book?.0];
+            let (text, case) = match () {
+                () if file.size == 0 => ("The file is empty".into(), Case::Broken),
+                () if seen.wrong.is_empty() => return None,
+                () => (seen.what(), seen.case(book)),
+            };
+            let changes = if case == Case::Untitled { changes(book, seen.tags.as_ref()?) } else { Vec::new() };
+            Some(Finding { changes, ..file.finding(text).is(case) })
+        };
+        let closed = self.closed.iter().map(|(file, why)| Finding::new(name_of(&file.path), &file.path, format!("It can’t be read: {why}")).is(Case::Broken));
+        self.read.iter().filter_map(tell).chain(closed).map(|finding| (Kind::Damaged, finding)).collect()
+    }
+
+    /// The books that name pictures they haven't got, by what helps.
+    fn pictures(&self) -> Vec<(Kind, Finding)> {
+        let mut found = Vec::new();
+        for (file, seen) in self.read.iter().filter(|(file, seen)| file.book.is_some() && !seen.gaps.is_empty()) {
+            let cover = || below(&self.root, folder_of(&file.path)).and_then(|folder| folder.join(files::COVER_FILE).metadata().ok());
+            let has_cover = seen.gaps.iter().any(|gap| gap.kind == GapKind::Cover) && cover().is_some_and(|meta| meta.is_file() && meta.len() > 0);
+            let mut cases = BTreeMap::<Case, Vec<&Gap>>::new();
+            for gap in &seen.gaps {
+                let case = match gap.kind {
+                    GapKind::Cover if has_cover => Case::NoCover,
+                    GapKind::Listed => Case::Listed,
+                    GapKind::Cover | GapKind::Shown => Case::Gap,
+                };
+                cases.entry(case).or_default().push(gap);
+            }
+            found.extend(cases.into_iter().map(|(case, gaps)| (Kind::Pictures, file.finding(missing_pictures(&gaps)).is(case))));
+        }
+        found
     }
 
     /// The files that no record names, with whether their books have them anyway.
@@ -391,10 +539,10 @@ impl<'a> Look<'a> {
         }
         let tell = |(file, seen): &(ReadFile, Seen)| {
             let other = || others[&file.hash].iter().find(|path| **path != &file.path);
-            let text = if let Some(same) = hashes.get(&file.hash) {
-                format!("The same file as {}", name_of(&same.path))
-            } else if let Some(same) = seen.text.as_ref().and_then(|text| texts.get(text)) {
-                format!("The same text as {}", name_of(&same.path))
+            let same_file = hashes.get(&file.hash).map(|same| (*same, Case::SameFile));
+            let same = same_file.or_else(|| Some((*texts.get(seen.text.as_ref()?)?, Case::SameText)));
+            let text = if let Some((same, case)) = same {
+                format!("The same {} as {}", if case == Case::SameFile { "file" } else { "text" }, name_of(&same.path))
             } else if !is_whole {
                 "Not compared with all the books".into()
             } else if let Some(other) = other() {
@@ -403,7 +551,9 @@ impl<'a> Look<'a> {
                 "The only copy here".into()
             };
             let text = if seen.wrong.is_empty() { text } else { format!("{text}. It is damaged: {}", seen.what()) };
-            (Kind::Unknown, finding(name_of(&file.path), &file.path, text))
+            let case = same.map_or(Case::OnlyCopy, |(_, case)| case);
+            let twin = same.map(|(same, _)| (same.path.clone(), same.stamp()));
+            (Kind::Unknown, Finding { twin, ..file.finding(text).is(case) })
         };
         unknown.iter().copied().map(tell).collect()
     }
@@ -420,7 +570,7 @@ impl<'a> Look<'a> {
             let title = |book: &usize| self.records.books[*book].title.as_str();
             let (first, file) = books.first_key_value()?;
             let others: Vec<_> = books.keys().skip(1).map(|book| format!("{} ({})", title(book), folder_of(&books[book].path))).collect();
-            (books.len() > 1).then(|| (Kind::Same, finding(title(first), &file.path, format!("Also in {}", others.join("; ")))))
+            (books.len() > 1).then(|| (Kind::Same, Finding::new(title(first), &file.path, format!("Also in {}", others.join("; "))).is(Case::Twice)))
         };
         books.into_values().filter_map(tell).collect()
     }
@@ -438,16 +588,69 @@ impl<'a> Look<'a> {
             .into_iter()
             .flatten()
             .collect();
-            (!said.is_empty()).then(|| (Kind::Named, finding(&book.title, &file.path, format!("In the file: {}", said.join(" and ")))))
+            let case = if !title && is_closer(&tags.authors, &book.authors) { Case::NamedCloser } else { Case::NamedOtherwise };
+            let finding = || Finding { changes: changes(book, tags), name: book.title.clone(), ..file.finding(format!("In the file: {}", said.join(" and "))).is(case) };
+            (!said.is_empty()).then(|| (Kind::Named, finding()))
         };
         self.read.iter().filter_map(tell).collect()
     }
 }
 
+impl ReadFile {
+    pub fn stamp(&self) -> Stamp {
+        (self.size, self.mtime)
+    }
+
+    fn finding(&self, text: impl Into<String>) -> Finding {
+        Finding::new(name_of(&self.path), &self.path, text).at(Some(self.stamp()))
+    }
+}
+
+impl Trace {
+    fn words(self) -> &'static str {
+        match self {
+            Trace::Conflict => "A conflict copy",
+            Trace::Unfinished => "A file that didn’t finish",
+            Trace::Empty => "An empty file",
+        }
+    }
+}
+
+/// `The picture of the cover isn’t in the file (#cover.jpg)`.
+fn missing_pictures(gaps: &[&Gap]) -> String {
+    let mut names = gaps.iter().take(NAMED).map(|gap| gap.name.as_str()).collect::<Vec<_>>().join(", ");
+    if gaps.len() > NAMED {
+        names.push_str(&format!(" and {} more", gaps.len() - NAMED));
+    }
+    match gaps {
+        [gap] if gap.kind == GapKind::Cover => format!("The picture of the cover isn’t in the file ({names})"),
+        [_] => format!("A picture isn’t in the file ({names})"),
+        _ => format!("{} pictures aren’t in the file ({names})", gaps.len()),
+    }
+}
+
+/// What the book's title and authors become when those of the record are written.
+fn changes(book: &Book, tags: &BookTags) -> Vec<Change> {
+    let authors = |names: &[String]| names.join(", ");
+    let all = [("Title", tags.title.clone(), book.title.clone()), ("Authors", authors(&tags.authors), authors(&book.authors))];
+    all.into_iter().filter(|(_, old, new)| !new.is_empty() && old != new).map(|(what, old, new)| Change { what, old, new }).collect()
+}
+
 impl Seen {
+    /// What can be done about all that is wrong, of a file of this book.
+    fn case(&self, book: &Book) -> Case {
+        let only = |some: &[Remedy]| self.wrong.iter().all(|one| some.contains(&one.remedy));
+        match () {
+            () if only(&[Remedy::Repair]) => Case::Repairable,
+            // The title is the only error of the tags.
+            () if only(&[Remedy::Repair, Remedy::Tags]) && self.tags.is_some() && !book.title.is_empty() => Case::Untitled,
+            () => Case::Broken,
+        }
+    }
+
     /// What is wrong, in words.
     fn what(&self) -> String {
-        let mut text = self.wrong.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join("; ");
+        let mut text = self.wrong.iter().take(NAMED).map(|one| format!("{} ({})", one.text, one.place)).collect::<Vec<_>>().join("; ");
         if self.wrong.len() > NAMED {
             text.push_str(&format!("; and {} more", self.wrong.len() - NAMED));
         }
@@ -472,14 +675,16 @@ impl<'a> Reader<'a> {
         Reader { root, job, texts, near }
     }
 
-    /// The size and the hash of the file, and what is in it if that can be told.
-    fn read(&self, file: &ToRead) -> io::Result<(u64, String, Seen)> {
+    /// Reads the file, and looks into it if that is a book that can be looked into.
+    fn read(&self, file: &ToRead) -> io::Result<(ReadFile, Seen)> {
         let path = below(self.root, &file.path).ok_or(io::ErrorKind::NotFound)?;
+        // Before the reading: what changes it meanwhile is seen later.
+        let mtime = modified(&path.metadata()?);
         let is_text = is_text(&file.path);
         let near = self.near.as_ref().filter(|_| is_text).map(|folder| folder.path().join("book"));
         let (size, hash, is_near) = self.hash(&path, near.as_deref())?;
         let seen = if is_text && size > 0 { self.look_into(near.filter(|_| is_near).unwrap_or(path), &file.path) } else { Seen::default() };
-        Ok((size, hash, seen))
+        Ok((ReadFile { path: file.path.clone(), size, mtime, hash, book: file.book }, seen))
     }
 
     /// Reads the whole file. A copy goes to `near`, and the answer says whether it
@@ -506,24 +711,17 @@ impl<'a> Reader<'a> {
 
     /// `name` tells the type of the book at `path`.
     fn look_into(&self, path: PathBuf, name: &str) -> Seen {
-        let wrong = match CheckBooks.check(&path, name) {
-            Ok(checked) => {
-                let errors = checked.findings.into_iter().filter(|one| one.weight == Weight::Error);
-                errors.map(|one| format!("{} ({})", one.text, one.place)).collect()
-            }
-            Err(why) => vec![format!("It can’t be read: {why}")],
+        let (wrong, gaps) = match books::look(&path, name) {
+            Ok(looked) => (looked.checked.findings.into_iter().filter(|one| one.weight == Weight::Error).collect(), looked.gaps),
+            Err(why) => (vec![checks::Finding::error("It can’t be read", why)], Vec::new()),
         };
         let text = self.texts.then(|| books::letters(&path, name)).flatten().map(|text| hex(&Sha256::digest(text.as_bytes())));
-        Seen { wrong, tags: books::read_as_named(&path, name).ok().map(|info| info.tags), text }
+        Seen { wrong, gaps, tags: books::read_as_named(&path, name).ok().map(|info| info.tags), text }
     }
 }
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn finding(name: &str, path: &str, text: impl Into<String>) -> Finding {
-    Finding { name: name.into(), path: path.into(), text: text.into() }
 }
 
 /// Whether it is a book that can be looked into.
@@ -566,6 +764,19 @@ fn people(names: &[String]) -> String {
     parts.concat()
 }
 
+/// Whether the two are the same people, each with the same parts of the name but
+/// for some that one side has more of.
+fn is_closer(names: &[String], others: &[String]) -> bool {
+    let parts = |name: &String| name.split(|one: char| !one.is_alphanumeric()).map(plain).filter(|part| !part.is_empty()).collect::<HashSet<_>>();
+    let mut left: Vec<_> = others.iter().map(parts).collect();
+    let is_one = |name: &String| {
+        let name = parts(name);
+        let at = left.iter().position(|other| !name.is_empty() && !other.is_empty() && (name.is_subset(other) || other.is_subset(&name)));
+        at.map(|at| left.swap_remove(at)).is_some()
+    };
+    names.len() == others.len() && names.iter().all(is_one)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::sample::Sample;
@@ -580,7 +791,7 @@ mod tests {
     /// The findings of a group, each as `name: text`.
     fn found(report: &Report, kind: Kind) -> Vec<String> {
         let groups = report.groups.iter().filter(|group| group.kind == kind);
-        groups.flat_map(|group| &group.findings).map(|one| format!("{}: {}", one.name, one.text)).collect()
+        groups.flat_map(|group| group.findings()).map(|one| format!("{}: {}", one.name, one.text)).collect()
     }
 
     /// The findings of the group, which has to be the only one.
@@ -708,11 +919,11 @@ mod tests {
         assert_eq!(
             only(&library, Kind::Unknown),
             [
+                "steppe.epub: The same text as Степова зоря - Олена Вигадана.fb2",
+                "copy.pdf: The same file as Old Maps - J. Doe.pdf",
                 "loose.txt: The only copy here",
                 "other.epub: In no book; the same file is at Nobody/Other (79)/other too.epub",
                 "other too.epub: In no book; the same file is at Nobody/Other (78)/other.epub",
-                "steppe.epub: The same text as Степова зоря - Олена Вигадана.fb2",
-                "copy.pdf: The same file as Old Maps - J. Doe.pdf",
             ]
         );
     }
@@ -803,7 +1014,7 @@ mod tests {
         let mut look = Look::new(library.root(), records, &job);
         look.compare(&files::walk(library.root(), &|| true).unwrap());
         look.read_all();
-        assert_eq!((look.missing.len(), look.read.iter().filter(|(file, _)| file.book.is_none()).count()), (1, 1));
+        assert_eq!((look.all.missing.len(), look.all.read.iter().filter(|(file, _)| file.book.is_none()).count()), (1, 1));
         library.rename("aside", &pdf);
         library.record(6, "New", &["J. Doe"], &["PDF"]);
         // No size that a database can have: times are in seconds, and the next one may have come.

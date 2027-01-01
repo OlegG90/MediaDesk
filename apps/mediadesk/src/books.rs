@@ -29,6 +29,16 @@ pub(crate) fn modules(off: &[String]) -> [Module; 2] {
     [edit, checks::module(&CheckBooks, off)]
 }
 
+/// Whether the fixes of a Calibre library that are theirs may be used: the
+/// repair of books, and the writing of their tags.
+pub(crate) fn can_repair(off: &[String]) -> bool {
+    modules::is_on(CheckBooks.id(), off)
+}
+
+pub(crate) fn can_edit_tags(off: &[String]) -> bool {
+    modules::is_on(EDIT_TAGS.0, off)
+}
+
 /// Refuses what one of the modules does when it is turned off.
 fn check_module(desk: &Desk, id: &str, label: &str) -> CmdResult<()> {
     desk.store.read(|s| modules::check(id, label, &s.disabled_modules))

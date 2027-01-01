@@ -60,7 +60,8 @@ Calibre's own files aren't findings: `metadata.db`, `metadata_db_prefs_backup.js
 | Group | Fix | Ticked at first |
 |---|---|---|
 | Books without their file | None here: put the file back from a backup, or remove the book in Calibre | |
-| Damaged books, what [Check books](checks.md#check-books) can repair, such as no identifier | **Repair**, as there | Yes |
+| Damaged books, when [Check books](checks.md#check-books) can repair all that is wrong, such as no identifier | **Repair**, as there | Yes |
+| Damaged books, when the file has no title | **Write Calibre's into the files**, as for another title or author | Yes |
 | Damaged books, the rest | None: only another copy of the book helps | |
 | Pictures: the cover, when `cover.jpg` is in the book's folder | **Put the cover in**: `cover.jpg` goes into the file under the name that the book has for it | Yes |
 | Pictures: an EPUB lists one that no page and no style names, and that isn't its cover | **Repair**: the line is taken out of the list. No reader shows anything there | Yes |
@@ -80,7 +81,7 @@ What was found against a snapshot has no fix.
 - **What is ticked, and no more.** The button says how many that is. A window then lists each file with what becomes of it, for titles and authors the old and the new ones, and nothing is done before the user says so there.
 - **Nothing is gone for good.** What is deleted, and every file that a fix changes, as it was, goes to the Recycle Bin. A network folder has none: there the window says that it is for good, and nothing is ticked at first.
 - **A book is changed as a whole or not at all.** The new file is made beside it under a name that the check passes over. It takes the book's name once it is whole, reads back with the change and has nothing wrong that the book hadn't.
-- **A file that changed since the check is left alone**, and so is one that the records name by now, when it was to be deleted. The page says which, and why.
+- **A file that changed since the check is left alone**. So is one that was to be deleted, when the records name it by now or the file that it is a copy of isn't as it was, and one whose record has another title or other authors by now. The page says which, and why.
 - **In the library only.** A path that leads out of it is refused, as in the check.
 - A fix can be stopped between two files. One library is checked or fixed at a time.
 - After a fix only its files are checked again, and the page shows what is left. To the next comparison with a snapshot they are changed files, so the page reminds of **Save snapshot**.
@@ -115,7 +116,7 @@ A file that is only under another path isn't a change: Calibre renames files whe
 
 ## How it is made
 
-- The comparing is in `media_core::calibre`, without Tauri, so that it is tested on libraries made up for it: a whole one, and one with each of the findings. A test takes the hash of every file before and after a check, and nothing may differ. After a fix only the chosen files may, and never `metadata.db`.
+- The comparing is in `media_core::calibre`, without Tauri, so that it is tested on libraries made up for it: a whole one, and one with each of the findings. A test takes the hash of every file before and after a check, and nothing may differ. After a fix only the chosen files may, and never `metadata.db`. Taking a file to the Recycle Bin is the app's, by way of Windows; the core is given it.
 - The catalog is `catalogs/calibre.rs`. A catalog gets a second way to be connected, a folder in place of an address with a sign-in; what the services do on their servers isn't asked of it.
 - `rusqlite` with SQLite built in reads the database. It is a new dependency.
 - How long it takes depends on the disk: every book is read whole. A made-up library of 1,500 books and 2.8 GB took 8 seconds on a fast one. A book on the network is copied to a temporary folder as it is read, so that it isn't read from there a second time to look into it.

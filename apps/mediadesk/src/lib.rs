@@ -99,6 +99,8 @@ pub fn run() {
             catalogs::calibre::library_check,
             catalogs::calibre::stop_library_check,
             catalogs::calibre::library_report,
+            catalogs::calibre::fix_library,
+            catalogs::calibre::ignore_finding,
             catalogs::calibre::save_snapshot,
             catalogs::calibre::save_findings,
             catalogs::calibre::show_in_library,

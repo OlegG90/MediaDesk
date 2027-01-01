@@ -75,6 +75,15 @@ pub(crate) fn is_stopped(error: &io::Error) -> bool {
 /// Changes a file through a copy beside it, which takes its place when `work`
 /// is done with it: the file is never there half written. Returns what `work` does.
 pub(crate) fn change<T>(path: &Path, work: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
+    change_after(path, work, None)
+}
+
+/// Takes a file away from its place, to where it can be had back from.
+pub type TakeAway<'a> = &'a dyn Fn(&Path) -> io::Result<()>;
+
+/// The same; when `take_away` is given, the old file goes that way first, and
+/// isn't just written over.
+pub(crate) fn change_after<T>(path: &Path, work: impl FnOnce(&Path) -> io::Result<T>, take_away: Option<TakeAway>) -> io::Result<T> {
     const ACCESS_DENIED: i32 = 5;
     let old = path.metadata()?;
     if old.permissions().readonly() {
@@ -88,10 +97,20 @@ pub(crate) fn change<T>(path: &Path, work: impl FnOnce(&Path) -> io::Result<T>) 
         file.sync_all()?;
         drop(file);
         match is_unchanged(path, old.len(), modified(&old))? {
-            true => std::fs::rename(&part, path).map(|()| done),
+            true => Ok(done),
             false => Err(io::Error::other("it has changed in the meantime")),
         }
     });
+    let changed = changed.and_then(|done| {
+        let Some(take_away) = take_away else { return std::fs::rename(&part, path).map(|()| done) };
+        take_away(path)?;
+        move_file(&part, path).map(|()| done)
+    });
+    if changed.is_err() && path.symlink_metadata().is_err() {
+        // The old one is gone, so this is the only one here.
+        let name = part.file_name().unwrap_or_default().to_string_lossy();
+        return changed.map_err(|e| io::Error::other(format!("the new file couldn't take its name and is there as {name}: {e}")));
+    }
     if changed.is_err() {
         let _ = std::fs::remove_file(&part);
     }
