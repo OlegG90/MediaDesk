@@ -115,6 +115,12 @@ pub(crate) fn cache_file(state: &Path) -> PathBuf {
     state.with_file_name(format!("{app}-cache")).join("library.json")
 }
 
+/// Where the snapshots of Calibre libraries are kept: `<app>-snapshots` beside the settings file.
+pub(crate) fn snapshots_folder(state: &Path) -> PathBuf {
+    let app = state.file_stem().unwrap_or_default().to_string_lossy();
+    state.with_file_name(format!("{app}-snapshots"))
+}
+
 /// Where the renames that can be undone are kept, beside the settings file.
 pub fn undo_file(state: &Path) -> PathBuf {
     state.with_extension("undo.json")

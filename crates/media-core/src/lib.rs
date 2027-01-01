@@ -5,6 +5,7 @@
 pub mod actions;
 pub mod busy;
 pub mod books;
+pub mod calibre;
 pub mod carry;
 pub mod catalogs;
 pub mod checks;

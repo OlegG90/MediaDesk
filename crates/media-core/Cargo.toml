@@ -11,11 +11,13 @@ rust-version.workspace = true
 encoding_rs.workspace = true
 lofty.workspace = true
 quick-xml.workspace = true
+rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 zip.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }

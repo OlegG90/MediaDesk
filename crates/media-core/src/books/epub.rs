@@ -84,6 +84,21 @@ pub(super) fn read(path: &Path) -> Result<BookInfo, String> {
     read().map_err(Trouble::why)
 }
 
+/// What is written on its pages, in the order they are read.
+pub(super) fn text(path: &Path) -> Option<String> {
+    let mut zip = Archive::open(path).ok()?;
+    let package = find_package(&mut zip).ok()?;
+    let items = package.root.child("manifest")?.children_named("item");
+    let names: HashMap<_, _> = items.filter_map(|item| Some((item.attribute("id")?, resolve(&package.name, item.attribute("href")?)?))).collect();
+    let mut all = String::new();
+    for chapter in package.root.child("spine")?.children_named("itemref") {
+        let bytes = zip.read(names.get(chapter.attribute("idref")?)?)?.ok()?;
+        let page = Text::decode(&bytes).ok()?;
+        all.extend(page.parse(true).ok()?.child("body").map(|body| body.raw_text(&page.text)));
+    }
+    Some(all)
+}
+
 /// Writes the book with the tags of `edit` to `to`; `tags` is all they say then.
 pub(super) fn write(from: &Path, to: &Path, tags: &BookTags, edit: &BookEdit) -> Result<(), String> {
     let write = || {
