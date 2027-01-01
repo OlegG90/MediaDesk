@@ -17,6 +17,7 @@ On 2026-12-19 the idea changed: MediaHub, an umbrella over media apps, became **
 11. Converting videos to smaller files, HDR aside. Done.
 12. EPUB and FB2: checking them, with what can be done about what was found ([checks.md](checks.md)), and editing their tags. Done.
 13. Calibre libraries as catalogs, and a check of them against their database and an earlier snapshot ([calibre.md](calibre.md)). Done.
+14. Fixes for what that check finds, in files only ([calibre.md](calibre.md#fixes)).
 
 ## What was built as MediaHub
 

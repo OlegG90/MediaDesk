@@ -33,6 +33,7 @@ One word has one meaning in the code, the docs and the window. A new term is add
 | **Action** | A command of the user's own that is run on a file: "custom action" | `actions::Action` | tool |
 | **Check** | A module that says what is wrong with a file and never changes it, such as Check books | `checks::Check` | tool, validation |
 | **Library check** | The comparing of a Calibre library with its database and a snapshot. It looks at the whole library, a check at one file | `calibre` | check alone |
+| **Fix** | What is done in a Calibre library about the findings that the user ticked: repair, delete, put a cover in, write the title and authors. One that a single book's check makes is a repair | `calibre` | repair for all of them |
 | **Finding** | One thing that a check found, with its weight, error or warning, and what can be done about it, its remedy | `checks::Finding` | issue |
 | **Repair** | Making a new file without the findings that the app can put right | `checks::Repair` | fix |
 | **Program** | A program that isn't a part of the app and that it runs: ffprobe, ffmpeg, mkvpropedit, Pi | `programs::Program` | tool |
