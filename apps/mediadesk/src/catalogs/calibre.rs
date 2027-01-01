@@ -11,6 +11,7 @@ use media_core::busy::Write;
 use media_core::calibre::{self, Checked, Fix, Fixed, Group, Ignored, Job, Kept, Kind, Progress, Report, Snapshots};
 use media_core::catalogs::{Books, Catalog};
 use media_core::desk::Desk;
+use media_core::library::has_bin;
 use media_core::store;
 use serde::Serialize;
 use std::io;
@@ -224,7 +225,7 @@ impl LibraryCheck {
         match run.outcome.take() {
             None => Err("the library is still being checked or fixed".into()),
             Some(Ok(checked)) if fixes(run, &checked, off).contains(&fix) => {
-                (run.job, run.fixing, run.fixed) = (Arc::default(), Some(fix), None);
+                (run.job, run.fixing, run.fixed) = (Arc::new(run.job.again()), Some(fix), None);
                 Ok((checked, run.job.clone(), run.folder.clone()))
             }
             outcome => {
@@ -328,10 +329,10 @@ pub(crate) fn library_report(
     check.ask(|run, checked| Ok(result(run, checked, &snapshots, &off, since, zone)))
 }
 
-/// What can be done about the findings: nothing in a copy, nor when not all was
-/// looked at, and what a module does only while it is on.
+/// What can be done about the findings: nothing in a copy, nor when not all is
+/// known of the library, and what a module does only while it is on.
 fn fixes(run: &Run, checked: &Checked, off: &[String]) -> Vec<Fix> {
-    if run.copy_of.is_some() || !checked.report.is_whole() {
+    if run.copy_of.is_some() || !checked.report.is_sure() {
         return Vec::new();
     }
     let is_on = |fix: &Fix| match fix {
@@ -355,7 +356,7 @@ fn result(run: &Run, checked: &Checked, snapshots: &Snapshots, off: &[String], s
         ignored,
         can_ignore: run.copy_of.is_none() && !checked.library().is_empty(),
         fixes: fixes(run, checked, off),
-        has_bin: calibre::has_bin(&run.folder),
+        has_bin: has_bin(&run.folder),
         fixed: run.fixed.clone(),
         snapshots: all.iter().map(calibre::Snapshot::kept).collect(),
         changes: since.map(|since| checked.since(&all, since, zone)).unwrap_or_default(),
@@ -389,7 +390,7 @@ pub(crate) async fn fix_library(
             Ok(false) => Err(io::Error::other("it wasn’t deleted")),
             Err(why) => Err(io::Error::other(why)),
         };
-        let fixed = checked.fix(kind, fix, &paths, &own, calibre::has_bin(&folder).then_some(&bin));
+        let fixed = checked.fix(kind, fix, &paths, &own, has_bin(&folder).then_some(&bin));
         (checked, fixed)
     };
     let (checked, fixed) = match spawn_blocking(work).await {

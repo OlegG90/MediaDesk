@@ -256,7 +256,7 @@ export class LibraryCheckPage {
   }
 
   /** How many findings are ignored; they unfold below, to take that back. */
-  private showIgnored({ ignored }: Outcome): void {
+  private showIgnored({ ignored, canIgnore }: Outcome): void {
     const many = ignored.reduce((all, group) => all + size(group), 0)
     const isOpen = this.open.has('ignored')
     const toggle = button('quiet', [`${many.toLocaleString('en')} ignored`, icon(isOpen ? 'up' : 'down')], () => {
@@ -272,7 +272,7 @@ export class LibraryCheckPage {
           back.dataset.id = `back ${kind} ${finding.path} ${finding.text}`
           back.setAttribute('aria-label', `Tell of ${finding.name} again`)
           const where = el('div', 'note muted path', `${label} · ${place(finding.path)}`)
-          return el('li', '', el('span'), el('div', 'what', el('div', '', finding.name), where), el('span', 'muted', finding.text), back)
+          return el('li', '', el('span'), el('div', 'what', el('div', '', finding.name), where), el('span', 'muted', finding.text), ...(canIgnore ? [back] : []))
         }),
       ),
     )
@@ -282,8 +282,15 @@ export class LibraryCheckPage {
 
   private async ignore(kind: string, { path, text }: Finding, on: boolean): Promise<void> {
     await attempt(this.error, () => invoke('ignore_finding', { finding: { kind, path, text }, on }))
-    await this.read()
+    await this.keepingError(() => this.read())
     this.options.changed()
+  }
+
+  /** Runs what reads the check again, without losing why the change before it failed. */
+  private async keepingError(run: () => Promise<void>): Promise<void> {
+    const failed = !this.error.hidden && this.error.textContent
+    await run()
+    if (failed) [this.error.textContent, this.error.hidden] = [failed, false]
   }
 
   /** The groups; with the outcome of the check, those of now, about which something can be done. */
@@ -383,9 +390,12 @@ export class LibraryCheckPage {
   /** Changes the files that the user ticked and has seen in the dialog. */
   private async fix(kind: string, fix: Fix, paths: string[]): Promise<void> {
     let over = false
-    const work = attempt(this.error, () => invoke('fix_library', { kind, fix, paths })).finally(() => (over = true))
+    let failed = ''
+    this.error.hidden = true
+    const work = invoke('fix_library', { kind, fix, paths }).catch((error: unknown) => (failed = String(error))).finally(() => (over = true))
     await this.watch(() => over)
     await work
+    if (failed) [this.error.textContent, this.error.hidden] = [failed, false]
     for (const path of paths) this.ticks.delete(`${kind} ${fix} ${path}`)
     this.element.scrollIntoView({ block: 'start' })
     this.render()

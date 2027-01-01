@@ -57,7 +57,7 @@ impl Job {
     }
 
     /// One with the same clock that wasn't stopped.
-    pub(super) fn again(&self) -> Self {
+    pub fn again(&self) -> Self {
         Job::new(self.zone)
     }
 
@@ -137,7 +137,7 @@ pub fn check(root: &Path, job: &Job) -> Result<Checked, String> {
         }
         look.read_all();
         job.tell(|now| now.comparing = true);
-        look.all.look_at_traces(job);
+        look.all.look_at_traces(job, None);
         look.look_again(before);
     }
     Ok(look.finish(before != stamp(&database).ok()))
@@ -387,10 +387,12 @@ impl All {
         }
     }
 
-    /// Compares what syncing left with the files it stands beside.
-    pub fn look_at_traces(&mut self, job: &Job) {
+    /// Compares what syncing left with the files it stands beside: with all of
+    /// them, or with those that changed.
+    pub fn look_at_traces(&mut self, job: &Job, changed: Option<&HashSet<String>>) {
         for (trace, finding) in std::mem::take(&mut self.traces) {
-            let finding = if job.is_stopped() { finding } else { self.look_at_trace(trace, &finding.path, job) };
+            let is_same = changed.is_some_and(|all| original(&finding.path).is_none_or(|path| !all.contains(&key(&path))));
+            let finding = if is_same || job.is_stopped() { finding } else { self.look_at_trace(trace, &finding.path, job) };
             self.traces.push((trace, finding));
         }
     }
@@ -502,12 +504,17 @@ impl All {
         self.read.iter().filter_map(tell).chain(closed).map(|finding| (Kind::Damaged, finding)).collect()
     }
 
+    /// Whether Calibre keeps a cover beside the book.
+    pub fn has_cover(&self, path: &str) -> bool {
+        let cover = below(&self.root, folder_of(path)).and_then(|folder| folder.join(files::COVER_FILE).metadata().ok());
+        cover.is_some_and(|meta| meta.is_file() && meta.len() > 0)
+    }
+
     /// The books that name pictures they haven't got, by what helps.
     fn pictures(&self) -> Vec<(Kind, Finding)> {
         let mut found = Vec::new();
         for (file, seen) in self.read.iter().filter(|(file, seen)| file.book.is_some() && !seen.gaps.is_empty()) {
-            let cover = || below(&self.root, folder_of(&file.path)).and_then(|folder| folder.join(files::COVER_FILE).metadata().ok());
-            let has_cover = seen.gaps.iter().any(|gap| gap.kind == GapKind::Cover) && cover().is_some_and(|meta| meta.is_file() && meta.len() > 0);
+            let has_cover = seen.gaps.iter().any(|gap| gap.kind == GapKind::Cover) && self.has_cover(&file.path);
             let mut cases = BTreeMap::<Case, Vec<&Gap>>::new();
             for gap in &seen.gaps {
                 let case = match gap.kind {

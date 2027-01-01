@@ -15,7 +15,7 @@ mod snapshots;
 
 pub use check::{check, Checked, Job, Progress};
 pub use files::{below, nearest};
-pub use fixes::{has_bin, Fixed, Left};
+pub use fixes::{Fixed, Left};
 pub use ignored::Ignored;
 pub use records::{read, summary, Book, Format, Records, DATABASE};
 pub use report::{csv, Finding, Fix, Group, Kind, Report};

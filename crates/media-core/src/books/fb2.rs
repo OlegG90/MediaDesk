@@ -139,10 +139,10 @@ pub(super) fn put_cover(from: &Path, to: &Path, picture: &[u8]) -> Result<(), St
 }
 
 /// Writes the book to `to` without what names the pictures that it hasn't got.
-pub(super) fn take_gaps(from: &Path, to: &Path) -> Result<(), String> {
+pub(super) fn take_gaps(from: &Path, to: &Path, cover: bool) -> Result<(), String> {
     rewrite(from, to, |source| {
         let root = whole(source)?;
-        let gone: HashSet<_> = gaps(source, &root).into_iter().map(|gap| gap.href.to_string()).collect();
+        let gone: HashSet<_> = gaps(source, &root).into_iter().filter(|gap| gap.kind.is_taken(cover)).map(|gap| gap.href.to_string()).collect();
         let shows = |one: &Element| one.is("image") && one.attribute("href").is_some_and(|href| gone.contains(href));
         Ok(changed(source, root.without(source, &shows, &HOLLOW)))
     })

@@ -8,7 +8,6 @@ use super::report::{grouped, Case, Finding, Fix, Kind, Stamp};
 use crate::books::{self, BookEdit, GapKind, Mend};
 use crate::carry::{change_after, TakeAway};
 use crate::checks::{self, Remedy};
-use crate::library::is_network;
 use crate::tools::stamp;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -34,11 +33,6 @@ pub struct Left {
     pub why: String,
 }
 
-/// Whether what is deleted in the library can be had back from the Recycle Bin.
-pub fn has_bin(root: &Path) -> bool {
-    !is_network(root)
-}
-
 /// The records as they are now, read again only when they have changed.
 struct Now {
     was: Option<Stamp>,
@@ -50,14 +44,16 @@ impl Checked {
     /// looks at their files again. What a fix takes away goes to `bin`; without
     /// one it is gone for good. Blocks for as long as that takes.
     pub fn fix(&mut self, kind: Kind, fix: Fix, paths: &[String], job: &Job, bin: Option<TakeAway>) -> Result<Fixed, String> {
-        if !self.report.is_whole() {
-            return Err("only what a check to the end has found can be fixed".into());
+        if !self.report.is_sure() {
+            return Err("only what a check to the end of a whole library has found can be fixed".into());
         }
         let paths: HashSet<_> = paths.iter().collect();
         let findings = self.report.groups.iter().filter(|group| group.kind == kind).flat_map(|group| group.findings());
         let chosen: Vec<Finding> = findings.filter(|one| one.case.fix() == Some(fix) && paths.contains(&one.path)).cloned().collect();
         let mut fixed = Fixed { kind, fix, done: 0, left: Vec::new(), stopped: false };
         job.tell(|now| now.files = chosen.len());
+        // The files that are no longer what they were.
+        let mut touched = HashSet::new();
         let mut now = Now { was: None, records: Records::default() };
         for finding in chosen {
             if job.is_stopped() {
@@ -67,6 +63,7 @@ impl Checked {
             job.tell(|now| now.reading.clone_from(&finding.path));
             match self.fix_one(&finding, fix, &mut now, bin) {
                 Ok(()) => {
+                    touched.insert(key(&finding.path));
                     fixed.done += 1;
                     match fix {
                         Fix::Delete => self.all.forget(&finding.path),
@@ -77,7 +74,7 @@ impl Checked {
             }
             job.tell(|now| now.read += 1);
         }
-        self.all.look_at_traces(&job.again());
+        self.all.look_at_traces(&job.again(), Some(&touched));
         self.report.files = self.files().count();
         self.report.groups = grouped(self.all.findings(true));
         Ok(fixed)
@@ -135,12 +132,14 @@ impl Checked {
 
     fn mend(&self, finding: &Finding, fix: Fix, path: &Path, bin: Option<TakeAway>) -> Result<(), String> {
         let like = &finding.path;
+        // One that Calibre has is put in, and not taken out.
+        let cover = !self.all.has_cover(like);
         let how = match fix {
             Fix::Cover => {
                 let cover = below(&self.all.root, folder_of(like)).ok_or("it isn’t in the library")?.join(COVER_FILE);
                 Mend::Cover(std::fs::read(cover).map_err(|e| format!("{COVER_FILE}: {e}"))?)
             }
-            Fix::Gaps => Mend::Gaps,
+            Fix::Gaps => Mend::Gaps { cover },
             _ => Mend::Repair,
         };
         let before = books::look(path, like)?;
@@ -152,7 +151,7 @@ impl Checked {
             let after = books::look(part, like)?;
             let is_left = match fix {
                 Fix::Cover => after.gaps.iter().any(|gap| gap.kind == GapKind::Cover),
-                Fix::Gaps => !after.gaps.is_empty(),
+                Fix::Gaps => after.gaps.iter().any(|gap| gap.kind.is_taken(cover)),
                 _ => after.checked.findings.iter().any(|one| one.remedy == Remedy::Repair),
             };
             if is_left {
@@ -466,6 +465,12 @@ mod tests {
         let before = state(&library);
         assert_eq!(whys(&all(&mut checked, Kind::Pictures, Fix::Cover, None)), ["cover.jpg isn’t a JPEG picture"]);
         assert_eq!(changed(&before, &library), Vec::<String>::new());
+        // The cover has a fix of its own, and stays when the others go.
+        let whole = std::fs::read(library.place(&fb2)).unwrap();
+        assert_eq!(all(&mut checked, Kind::Pictures, Fix::Gaps, None).done, 1);
+        assert_eq!(offered(&checked, Kind::Pictures, Fix::Cover), [(fb2.clone(), true)]);
+        std::fs::write(library.place(&fb2), whole).unwrap();
+        let mut checked = super::tests::checked(&library);
         std::fs::write(library.place(&format!("{}/cover.jpg", library.folder(2))), b"\xFF\xD8\xFF made up").unwrap();
         let before = state(&library);
         assert_eq!(all(&mut checked, Kind::Pictures, Fix::Cover, None).done, 1);

@@ -182,7 +182,7 @@ mod tests {
             files.push(("OPS/s.css", css));
             let (_dir, path) = epub(&files, &[]);
             assert_eq!(gaps(&path), [("OPS/p.png".into(), if cover { GapKind::Cover } else { GapKind::Shown })]);
-            let mut new = Archive::open(&mended(&path, Mend::Gaps)).unwrap();
+            let mut new = Archive::open(&mended(&path, Mend::Gaps { cover: true })).unwrap();
             let mut read = |name| String::from_utf8(new.read(name).unwrap().unwrap()).unwrap();
             assert_eq!(read("OPS/s.css"), "a { background: none; } b { background: url(q.png) }");
             assert_eq!(
@@ -193,6 +193,31 @@ mod tests {
             let opf = read("OPS/content.opf");
             assert!(!opf.contains("p.png") && opf.contains("name=\"cover\"") != cover, "{opf}");
         }
+    }
+
+    #[test]
+    fn taking_gaps_out_loses_no_words_and_no_cover() {
+        const CHAPTER: &str = "OPS/text/one more.xhtml";
+        let take = |page: &str, opf: &str, cover: bool| {
+            let mut files: Vec<_> = with(CHAPTER, page).into_iter().filter(|(name, _)| *name != "OPS/p.png").collect();
+            files.iter_mut().find(|(name, _)| name.ends_with(".opf")).unwrap().1 = opf;
+            let (dir, path) = epub(&files, &[]);
+            let new = dir.path().join("b.epub");
+            mend(&path, &new, "a.epub", Mend::Gaps { cover })?;
+            let mut zip = Archive::open(&new).unwrap();
+            let mut read = |name| String::from_utf8(zip.read(name).unwrap().unwrap()).unwrap();
+            Ok::<_, String>((read(CHAPTER), read("OPS/content.opf")))
+        };
+        // A reader shows what is in the object.
+        let page = "<html><body><object data=\"../p.png\"><p>The river</p></object><object data=\"../p.png\"/></body></html>";
+        assert_eq!(take(page, OPF, true).unwrap().0, "<html><body><object data=\"../p.png\"><p>The river</p></object></body></html>");
+        // A page that can't be changed would name it still.
+        assert!(take("<html><p><img src=\"../p.png\"></html>", OPF, true).unwrap_err().contains("isn’t well-formed"));
+        // The cover may be had from elsewhere.
+        let opf = OPF.replace("</metadata>", "<meta name=\"cover\" content=\"p1\"/></metadata>");
+        let page = "<html><body><img src=\"../p.png\"/></body></html>";
+        assert_eq!(take(page, &opf, false).unwrap(), (page.to_string(), opf.clone()));
+        assert!(!take(page, &opf, true).unwrap().1.contains("p.png"));
     }
 
     #[test]
@@ -235,11 +260,11 @@ mod tests {
         let more = "<p>Слова <image l:href=\"#x.png\"/>далі</p><image l:href=\"#\"/><p><image l:href=\"#x.png\"/></p><image l:href=\"#cover.png\"/></section></body>\n<body";
         std::fs::write(&path, FB2.replace("</section></body>\n<body", more)).unwrap();
         assert_eq!(gaps(&path), [("#x.png".into(), GapKind::Shown), ("#".into(), GapKind::Shown)]);
-        let new = std::fs::read_to_string(mended(&path, Mend::Gaps)).unwrap();
+        let new = std::fs::read_to_string(mended(&path, Mend::Gaps { cover: true })).unwrap();
         assert!(new.contains("<p>Слова далі</p><image l:href=\"#cover.png\"/></section>") && new.contains("coverpage"), "{new}");
         // With the cover gone its page goes too.
         std::fs::write(&path, FB2.replace("id=\"cover.png\"", "id=\"other.png\"")).unwrap();
-        let new = std::fs::read_to_string(mended(&path, Mend::Gaps)).unwrap();
+        let new = std::fs::read_to_string(mended(&path, Mend::Gaps { cover: true })).unwrap();
         assert!(!new.contains("coverpage") && new.contains("other.png"));
     }
 

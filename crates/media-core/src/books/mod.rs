@@ -114,6 +114,13 @@ pub(crate) enum GapKind {
     Shown,
 }
 
+impl GapKind {
+    /// Whether it is one of those that `Mend::Gaps` takes out.
+    pub fn is_taken(self, cover: bool) -> bool {
+        self == GapKind::Shown || (cover && self == GapKind::Cover)
+    }
+}
+
 /// What is wrong with a book.
 pub(crate) struct Looked {
     /// The worst first.
@@ -135,8 +142,8 @@ pub(crate) enum Mend {
     Repair,
     /// Puts this picture where the cover is missing.
     Cover(Vec<u8>),
-    /// Takes out what names the pictures it hasn't got.
-    Gaps,
+    /// Takes out what names the pictures it hasn't got; the cover too, or not.
+    Gaps { cover: bool },
 }
 
 /// Writes the book at `from` to `to` with the change. `like` is the name that tells its type.
@@ -149,10 +156,10 @@ pub(crate) fn mend(from: &Path, to: &Path, like: &str, mend: Mend) -> Result<(),
     match (is_epub(like), mend) {
         (true, Mend::Repair) => epub::repair(from, to),
         (true, Mend::Cover(picture)) => epub::put_cover(from, to, picture),
-        (true, Mend::Gaps) => epub::take_gaps(from, to),
+        (true, Mend::Gaps { cover }) => epub::take_gaps(from, to, cover),
         (false, Mend::Repair) => Err("an FB2 can't be repaired".into()),
         (false, Mend::Cover(picture)) => fb2::put_cover(from, to, &picture),
-        (false, Mend::Gaps) => fb2::take_gaps(from, to),
+        (false, Mend::Gaps { cover }) => fb2::take_gaps(from, to, cover),
     }
 }
 

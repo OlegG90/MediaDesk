@@ -388,11 +388,7 @@ impl Package {
         }
         let cover = self.cover().map(|item| item.outer.start);
         let texts = texts(zip)?;
-        // By the name alone, wherever it stands: one that may be shown isn't called useless.
-        let is_named = |name: &str| {
-            let name = name.rsplit('/').next().unwrap_or_default().to_lowercase();
-            texts.iter().any(|(_, text)| unquoted(text).replace("&amp;", "&").to_lowercase().contains(&name))
-        };
+        let is_named = |name: &str| texts.iter().any(|(_, text)| names(text, name));
         let gaps = missing.into_iter().map(|(item, name)| {
             let kind = match () {
                 () if cover == Some(item.outer.start) => GapKind::Cover,
@@ -410,6 +406,13 @@ impl Package {
         let names = |one: &Element| ["idref", "fallback", "content", "media-overlay"].iter().any(|name| one.attribute(name) == Some(id));
         self.root.all().filter(|one| one.outer != item.outer).any(names)
     }
+}
+
+/// Whether the text has the name of the picture, wherever it stands: one that may
+/// be shown isn't called useless.
+fn names(text: &str, picture: &str) -> bool {
+    let name = picture.rsplit('/').next().unwrap_or_default().to_lowercase();
+    unquoted(text).replace("&amp;", "&").to_lowercase().contains(&name)
 }
 
 /// The pages and the styles of the book that can be read, with their names.
@@ -635,17 +638,17 @@ pub(super) fn put_cover(from: &Path, to: &Path, picture: Vec<u8>) -> Result<(), 
 }
 
 /// Writes the book to `to` without what names the pictures that it hasn't got.
-pub(super) fn take_gaps(from: &Path, to: &Path) -> Result<(), String> {
+pub(super) fn take_gaps(from: &Path, to: &Path, cover: bool) -> Result<(), String> {
     let take = || {
         let mut zip = Archive::open(from)?;
         let package = find_package(&mut zip)?;
         let source = package.source();
-        let gaps = package.gaps(&mut zip)?;
+        let gaps: Vec<_> = package.gaps(&mut zip)?.into_iter().filter(|(_, gap)| gap.kind.is_taken(cover)).collect();
         let names: HashSet<_> = gaps.iter().map(|(_, gap)| gap.name.as_str()).collect();
         let mut new = BTreeMap::new();
         for (name, _) in texts(&mut zip)? {
             let Ok(text) = Text::decode(&zip.read(&name).expect("it was read")?) else { continue };
-            if let Some(changed) = without(&name, &text, &names).filter(|_| !text.broken) {
+            if let Some(changed) = without(&name, &text, &names).map_err(Trouble::Broken)? {
                 new.extend(instead(&name, &text, &changed));
             }
         }
@@ -663,15 +666,23 @@ pub(super) fn take_gaps(from: &Path, to: &Path) -> Result<(), String> {
     take().map_err(Trouble::why)
 }
 
-/// The page or the style `name` without the pictures, or `None` when it has none of them.
-fn without(name: &str, text: &Text, pictures: &HashSet<&str>) -> Option<String> {
+/// The page or the style `name` without the pictures, or `None` when it has none
+/// of them. Fails when it names one and can't be changed.
+fn without(name: &str, text: &Text, pictures: &HashSet<&str>) -> Result<Option<String>, String> {
     let source = text.text.as_str();
     let is_one = |href: &str| resolve(name, href).is_some_and(|name| pictures.contains(name.as_str()));
     if name.to_lowercase().ends_with(".css") {
-        return without_urls(source, &is_one);
+        let new = without_urls(source, &is_one);
+        return if new.is_some() && text.broken { Err(format!("{name} can’t be changed without losing some of its letters")) } else { Ok(new) };
     }
-    let root = text.parse(true).ok()?;
-    let shows = |one: &Element| SHOW.iter().any(|(tag, attribute)| one.is(tag) && one.attribute(attribute).is_some_and(is_one));
+    let root = match text.parse(true) {
+        Ok(root) => root,
+        Err(e) if pictures.iter().any(|picture| names(source, picture)) => return Err(format!("{name}, which names it, isn’t well-formed: {}", e.why)),
+        Err(_) => return Ok(None),
+    };
+    // What is in an object is shown in place of a picture that isn't there.
+    let is_filled = |one: &Element| one.is("object") && !(one.children.is_empty() && one.raw_text(source).trim().is_empty());
+    let shows = |one: &Element| SHOW.iter().any(|(tag, attribute)| one.is(tag) && one.attribute(attribute).is_some_and(is_one)) && !is_filled(one);
     let mut changes = root.without(source, &shows, &HOLLOW);
     let gone: Vec<_> = changes.iter().map(|(range, _)| range.clone()).collect();
     for one in root.all().filter(|one| !gone.iter().any(|range| range.contains(&one.outer.start))) {
@@ -682,7 +693,7 @@ fn without(name: &str, text: &Text, pictures: &HashSet<&str>) -> Option<String> 
             changes.extend(without_urls(&source[one.inner.clone()], &is_one).map(|style| (one.inner.clone(), style)));
         }
     }
-    (!changes.is_empty()).then(|| changed(source, changes))
+    Ok((!changes.is_empty()).then(|| changed(source, changes)))
 }
 
 /// The style with `none` for each `url(…)` that is one of them.

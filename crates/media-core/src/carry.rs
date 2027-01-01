@@ -101,16 +101,18 @@ pub(crate) fn change_after<T>(path: &Path, work: impl FnOnce(&Path) -> io::Resul
             false => Err(io::Error::other("it has changed in the meantime")),
         }
     });
-    let changed = changed.and_then(|done| {
-        let Some(take_away) = take_away else { return std::fs::rename(&part, path).map(|()| done) };
-        take_away(path)?;
-        move_file(&part, path).map(|()| done)
-    });
-    if changed.is_err() && path.symlink_metadata().is_err() {
-        // The old one is gone, so this is the only one here.
-        let name = part.file_name().unwrap_or_default().to_string_lossy();
-        return changed.map_err(|e| io::Error::other(format!("the new file couldn't take its name and is there as {name}: {e}")));
-    }
+    let changed = match take_away {
+        None => changed.and_then(|done| std::fs::rename(&part, path).map(|()| done)),
+        Some(take_away) => match changed.and_then(|done| take_away(path).map(|()| done)) {
+            Ok(done) => {
+                // The old one is gone, so the new one stays whatever comes.
+                let name = part.file_name().unwrap_or_default().to_string_lossy();
+                let failed = |e| io::Error::other(format!("the new file couldn't take its name and is there as {name}: {e}"));
+                return move_file(&part, path).map(|()| done).map_err(failed);
+            }
+            failed => failed,
+        },
+    };
     if changed.is_err() {
         let _ = std::fs::remove_file(&part);
     }

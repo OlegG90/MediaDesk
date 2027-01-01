@@ -247,6 +247,12 @@ impl Report {
     pub fn is_whole(&self) -> bool {
         !self.stopped && self.broken_off.is_none()
     }
+
+    /// Whether what it says may be acted on: a broken database may have more
+    /// books than could be read of it, and their files look like nobody's.
+    pub fn is_sure(&self) -> bool {
+        self.is_whole() && self.damage.is_none()
+    }
 }
 
 /// `1.2 MB`.

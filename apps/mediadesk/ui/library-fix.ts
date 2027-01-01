@@ -51,7 +51,7 @@ export function fate(fix: Fix, hasBin: boolean): string {
   const files = fix === 'delete' ? 'They' : 'The files as they are now'
   return hasBin
     ? `${files} go to the Recycle Bin. A syncing program carries the change to your other devices.`
-    : `This folder is on the network, where there is no Recycle Bin: ${files.toLowerCase()} ${fix === 'delete' ? 'are' : 'will be'} gone for good.`
+    : `There is no Recycle Bin where this library is: ${files.toLowerCase()} ${fix === 'delete' ? 'are' : 'will be'} gone for good.`
 }
 
 /** What is said after a fix. */

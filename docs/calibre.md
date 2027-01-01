@@ -79,13 +79,13 @@ Calibre's own files aren't findings: `metadata.db`, `metadata_db_prefs_backup.js
 What was found against a snapshot has no fix.
 
 - **What is ticked, and no more.** The button says how many that is. A window then lists each file with what becomes of it, for titles and authors the old and the new ones, and nothing is done before the user says so there.
-- **Nothing is gone for good.** What is deleted, and every file that a fix changes, as it was, goes to the Recycle Bin. A network folder has none: there the window says that it is for good, and nothing is ticked at first.
+- **Nothing is gone for good.** What is deleted, and every file that a fix changes, as it was, goes to the Recycle Bin. Folders on the network and on removable drives have none: there the window says that it is for good, and nothing is ticked at first.
 - **A book is changed as a whole or not at all.** The new file is made beside it under a name that the check passes over. It takes the book's name once it is whole, reads back with the change and has nothing wrong that the book hadn't.
 - **A file that changed since the check is left alone**. So is one that was to be deleted, when the records name it by now or the file that it is a copy of isn't as it was, and one whose record has another title or other authors by now. The page says which, and why.
 - **In the library only.** A path that leads out of it is refused, as in the check.
 - A fix can be stopped between two files. One library is checked or fixed at a time.
 - After a fix only its files are checked again, and the page shows what is left. To the next comparison with a snapshot they are changed files, so the page reminds of **Save snapshot**.
-- A check that was stopped or broke off offers no fixes: not everything in it is sure. Of a [copy](#a-copy) none are offered either.
+- A check that was stopped or broke off offers no fixes, and neither does one of a library whose database isn't whole: not everything in it is sure. Of a [copy](#a-copy) none are offered either.
 - With *Check books* or *Edit book tags* turned off in System > Modules, the fixes that are theirs aren't offered.
 - Calibre keeps the size of each file in its records, and may show the old one for a changed book.
 

@@ -40,15 +40,16 @@ impl Snapshots {
         Some(self.folder(library)?.join("ignored.list"))
     }
 
+    /// Those of a library; none when the list can't be read.
     pub fn ignored(&self, library: &str) -> Vec<Ignored> {
-        let read = self.ignored_file(library).and_then(|path| std::fs::read(path).ok());
-        read.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+        self.ignored_file(library).and_then(|path| store::read_json(&path).ok()?).unwrap_or_default()
     }
 
     /// Ignores the finding from now on, or no longer.
     pub fn ignore(&self, library: &str, finding: Ignored, on: bool) -> Result<(), String> {
         let path = self.ignored_file(library).ok_or("the library has no id to remember that by")?;
-        let mut all = self.ignored(library);
+        // A list that can't be read isn't written over.
+        let mut all: Vec<Ignored> = store::read_json(&path)?.unwrap_or_default();
         // One thing is said of a file in a group, but for its pictures.
         all.retain(|one| *one != finding);
         if on {
@@ -96,6 +97,12 @@ mod tests {
         report(2, 0);
         kept.ignore(Sample::ID, finding.clone(), false).unwrap();
         assert_eq!(kept.ignored(Sample::ID), []);
-        assert!(kept.ignore("../x", finding, true).is_err());
+        assert!(kept.ignore("../x", finding.clone(), true).is_err());
+        // One of a newer version, or a broken one, isn't lost.
+        kept.ignore(Sample::ID, finding.clone(), true).unwrap();
+        let path = kept.ignored_file(Sample::ID).unwrap();
+        std::fs::write(&path, "[{\"kind\": \"later\"}]").unwrap();
+        assert!(kept.ignored(Sample::ID).is_empty() && kept.ignore(Sample::ID, finding, true).is_err());
+        assert!(std::fs::read_to_string(path).unwrap().contains("later"));
     }
 }
