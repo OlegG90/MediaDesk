@@ -1,5 +1,7 @@
 # Checks — what is wrong with a file, and what to do about it
 
+This is about single files. The check of a whole Calibre library is in [calibre.md](calibre.md).
+
 A check reads a file and says what is wrong with it. It never changes the file. For each thing it found it also says what can be done, and the user decides. The first one is **Check books**, for EPUB and FB2.
 
 ## What a check is

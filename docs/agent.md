@@ -76,7 +76,7 @@ A small Pi extension that ships with Media Desk. Its tools don't do the work: ea
 | `mediadesk_lookup` | A search in one of the databases from the settings: `{database, query, artist?, year?, kind?, season?, language?}` → up to five candidates, and the episodes of the season; `{database, id}` → the plot and the cast of one, or the tracks of an album |
 | `mediadesk_web` | `{query}` → up to five pages of the web: title, address and a part of the text (see The web search) |
 | `mediadesk_propose` | Hands Media Desk a plan (below). Media Desk checks it and opens the preview; the tool's answer says what passed |
-| `mediadesk_catalogs` | The libraries of the connected catalogs, but those of services turned off in System, under Modules: a number, the name, the kind, what each is the main library for, and a few of its files as they are laid out; the templates for new folders |
+| `mediadesk_catalogs` | The libraries of the connected catalogs, but those of Calibre and of services turned off in System, under Modules: a number, the name, the kind, what each is the main library for, and a few of its files as they are laid out; the templates for new folders |
 | `mediadesk_find` | `{query, kind?}` → folders and files in the libraries whose names have all the words, and what a service that knows titles, such as Jellyfin, has by that one; `{library, folder}` → what is in one folder |
 | `mediadesk_place` | Hands over places in the libraries (see Places in catalogs) |
 
