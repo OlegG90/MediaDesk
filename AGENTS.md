@@ -4,7 +4,7 @@ Instructions for coding agents (and people) changing this repository. The rules 
 
 ## The project
 
-Media Desk (`mediadesk.exe`) is a portable Windows 11 app for work on media files: video, audio, subtitles and books, in local and network folders. It isn't a player, and it doesn't replace Jellyfin or Navidrome. What it does is specified in [docs/spec.md](docs/spec.md); the order of work is in [docs/roadmap.md](docs/roadmap.md), the agent in [docs/agent.md](docs/agent.md), the tools on files in [docs/tools.md](docs/tools.md), the checks in [docs/checks.md](docs/checks.md), the reasons in [docs/decisions.md](docs/decisions.md), the words in [CONTEXT.md](CONTEXT.md).
+Media Desk (`mediadesk.exe`) is a portable Windows 11 app for work on media files: video, audio, subtitles and books, in local and network folders. It isn't a player, and it doesn't replace Jellyfin or Navidrome. What it does is specified in [docs/spec.md](docs/spec.md); the order of work is in [docs/roadmap.md](docs/roadmap.md), the agent in [docs/agent.md](docs/agent.md), the tools on files in [docs/tools.md](docs/tools.md), the checks in [docs/checks.md](docs/checks.md), Calibre libraries in [docs/calibre.md](docs/calibre.md), the reasons in [docs/decisions.md](docs/decisions.md), the words in [CONTEXT.md](CONTEXT.md).
 
 | Path | What |
 |---|---|

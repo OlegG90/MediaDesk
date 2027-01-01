@@ -17,6 +17,7 @@ const ABOUT: About = About {
     has_user: true,
     secret: "Password",
     help: "It has to be an administrator: Navidrome tells nobody else where its folders are.",
+    is_folder: false,
     knows_titles: false,
 };
 

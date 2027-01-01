@@ -31,7 +31,7 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
   - **File identity** — each file gets an opaque `key` (`sourceId:relativePath`); the backend resolves keys back to paths, which never leave the core. Content identity (a fingerprint that survives rename/move) arrives with sync.
   - **Codecs and tags** — a background task reads each file's codec, and the words of a sound file's tags for the search, once and keeps them in the index cache until the file's size or time changes. Files in an unavailable source wait until it is back.
   - **Copies** — a file with the same name and size in another source is marked as being there too. The link is only shown: sources are never synced or merged.
-- **State** — everything is in `mediadesk.json`: the folders, custom actions, name templates, the apps last used, the theme, the tray, the programs' paths, the agent's settings and the catalogs. The index cache is beside it in `mediadesk-cache`, and the log for undoing the agent's renames and moves in `mediadesk.undo.json`. They are next to the exe when that folder is writable, otherwise in `%APPDATA%\mediadesk`. An exe in the `target` of a checkout keeps them in `.dev-data` at the checkout's root, each build in a folder of its own (`.dev-data/debug`), so that `npm run clean` leaves them.
+- **State** — everything is in `mediadesk.json`: the folders, custom actions, name templates, the apps last used, the theme, the tray, the programs' paths, the agent's settings and the catalogs. The index cache is beside it in `mediadesk-cache`, the snapshots of Calibre libraries in `mediadesk-snapshots`, and the log for undoing the agent's renames and moves in `mediadesk.undo.json`. They are next to the exe when that folder is writable, otherwise in `%APPDATA%\mediadesk`. An exe in the `target` of a checkout keeps them in `.dev-data` at the checkout's root, each build in a folder of its own (`.dev-data/debug`), so that `npm run clean` leaves them.
   - The first start takes over what MediaHub, VDesk and MDesk kept (`mediahub.json`, `vdesk.json`, `mdesk.json`), when their files are where its own would be or in their folders in `%APPDATA%`. Those files stay as they are, so the old apps can still be used; only a `mediahub.json` from the time before VDesk and MDesk is split first, with a copy kept as `mediahub.before-split.json`. If that fails, the app says why and doesn't start, and the next start tries again.
 - *(planned)* A network policy.
 
@@ -45,7 +45,7 @@ It was MediaHub, a window over separate video, music and book apps, until 2026-1
 - **Tools** (`tool:…`), operations on a file such as Edit tracks; how they plug in is in [tools.md](tools.md).
 - **Checks** (`check:…`), which say what is wrong with a file and what to do about it, such as Check books; see [checks.md](checks.md).
 - **Web search** (`web-search`), what the agent falls back on when the databases have no answer. While it is off, the agent has only the databases.
-- **Services of catalogs** (`catalog:…`), Jellyfin and Navidrome; see [Catalogs](#catalogs). While one is off, it can't be added, nothing asks it, and the agent doesn't see its libraries. Its catalogs stay on the list with their addresses, folders and keys for when it is on again.
+- **Services of catalogs** (`catalog:…`), Jellyfin, Navidrome and Calibre; see [Catalogs](#catalogs). While one is off, it can't be added, nothing asks it, and the agent doesn't see its libraries. Its catalogs stay on the list with their addresses, folders and keys for when it is on again.
 
 ## The window
 
@@ -53,7 +53,7 @@ The look is WinUI 3. The window has three parts: the navigation on the left, the
 
 The right panel has two views, one at a time, with their tabs in the bar: **Details** of the file chosen in Media, and **Agent**. A click on a file changes what Details shows and neither opens the panel nor switches its tab; "Details", "Edit tags", "Ask the agent…" and "Put into a catalog…" in the menus do, and so does a file opened from Explorer. The app starts with Details, so that Pi runs only once the agent is opened. The layout is part of the core: it is the frame of the whole app. A new view is one more entry in `main.ts`.
 
-The navigation has two items: **Media**, which unfolds into the added folders, and **System**, which unfolds into the panels of settings: General (theme, tray, startup), File names, Catalogs (the services that keep media in libraries), Actions, Programs, Agent (the databases and the web search), and Modules.
+The navigation has two items: **Media**, which unfolds into the added folders, and **System**, which unfolds into the panels of settings: General (theme, tray, startup), File names, Catalogs (what keeps media in libraries), Actions, Programs, Agent (the databases and the web search), and Modules.
 
 **The look.** The bar at the top is one colour across the window; under it the navigation has a colour of its own, a shade darker than the bar. Each kind of file has its colour wherever its icon is: video blue, audio pink, subtitles teal, books brown, network folders purple; the items of the navigation with those icons, Media and Catalogs, take them too. Folders in the list have Windows' own folder icon. The theme follows Windows until Light or Dark is chosen in System > General; the choice changes the title bar too. All of this is core: it is the look of the whole app.
 
@@ -112,7 +112,7 @@ Kept in System > Actions: `{id, name, command, args, kinds?}`, where `args` is o
 
 ## Catalogs
 
-They are a panel of System. A catalog is a service that keeps media in libraries: **Jellyfin** (films, series, music) or **Navidrome** (music). It is where the app learns which libraries there are, what each is for, where their folders are, and, through the agent, where a file belongs.
+They are a panel of System. A catalog is what keeps media in libraries: a service on a server, **Jellyfin** (films, series, music) or **Navidrome** (music), or **Calibre** (books), which does it in a folder. What is said here is about the two on a server; Calibre, whose library is only read and checked, is in [calibre.md](calibre.md). A service is where the app learns which libraries there are, what each is for, where their folders are, and, through the agent, where a file belongs.
 
 - **Add catalog** takes the service's address and what it needs to tell where its folders are: an API key of Jellyfin, or the name and password of an administrator of Navidrome, 0.58 or newer. They are kept in Windows Credential Manager, go only to that address, also when it redirects, and neither the window nor the agent's model gets them back. Over plain http the dialog says that they go unencrypted.
 - **Each library** shows its name, kind, how much it has, and each of its folders twice: as the server has it, such as `/media/films`, and as this computer sees it, such as `\\nas\media\films`. Libraries of books, photos and the like are left out.

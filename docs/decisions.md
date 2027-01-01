@@ -37,6 +37,9 @@ A new decision is added in the change that carries it out. One that no longer ho
 | 2026-12-19 | **Files are moved into a catalog**; a copy stays if the user wants it | |
 | 2026-12-19 | **The library is chosen by its name, the country and the genre, and the country comes before the genre.** The main library takes the rest | A service may have several libraries of films, so one main library isn't enough |
 | 2026-12-19 | **A library of mixed kinds gets files only when it is the main one or the user asks** | What belongs there can't be told from the files |
+| 2027-01-01 | **A Calibre library is a catalog too, added by its folder.** Before, a catalog was never a folder | Calibre keeps books in a library with a database, as the services do with media; it only has no server |
+| 2027-01-01 | **Calibre libraries are only read**: no repairs, and no books put into them | What is wrong comes from syncing and backups, and is put right there or in Calibre. A file put in beside Calibre would be one that it doesn't know |
+| 2027-01-01 | **A snapshot is saved by the user, outside the library** | Saved by itself, a broken library would become the measure; inside, the syncing would reach it |
 | 2026-12-17 | **Keys and passwords are in Windows Credential Manager** | They don't lie readable in the settings file |
 
 ## The agent

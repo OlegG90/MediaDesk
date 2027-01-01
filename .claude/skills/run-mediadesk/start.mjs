@@ -36,9 +36,10 @@ const file = join(dir, 'mediadesk.json')
 const mark = join(dir, 'test-copy')
 if (existsSync(dir) && readdirSync(dir).length && !existsSync(mark)) fail(`${dir} has files that this script didn't make: use another folder`)
 
-// Read from the source, so that a service added later starts turned off too.
+// Read from the source, so that a service added later starts turned off too. One that
+// is only a folder has no key to share, and can be tried on a made-up library.
 const services = join(root, 'apps/mediadesk/src/catalogs')
-const catalogs = readdirSync(services).flatMap((name) => [...readFileSync(join(services, name), 'utf8').matchAll(/About \{\s*id: "([\w-]+)"/g)].map((match) => `catalog:${match[1]}`))
+const catalogs = readdirSync(services).flatMap((name) => [...readFileSync(join(services, name), 'utf8').matchAll(/About \{\s*id: "([\w-]+)"[^}]*\}/g)].filter(([about]) => !about.includes('is_folder: true')).map((match) => `catalog:${match[1]}`))
 if (!catalogs.length) fail("Can't read the services in src/catalogs: have they changed?")
 
 // Always built: `cargo test` leaves an exe without the page at the same place.
@@ -64,9 +65,17 @@ if (!existsSync(media)) {
   makeMedia(making)
   renameSync(making, media)
 }
+// Beside the media: it is added in Catalogs, and not as a folder.
+const library = join(dir, 'Calibre library')
+if (!existsSync(library)) {
+  const making = join(dir, 'library-unfinished')
+  rmSync(making, { recursive: true, force: true })
+  await makeLibrary(making)
+  renameSync(making, library)
+}
 
 const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { sources: [{ id: 's-1', path: media }] }
-if (state.catalogs?.length) fail(`${file} has catalogs in it: use another folder`)
+if (state.catalogs?.some(({ books }) => !books)) fail(`${file} has catalogs in it: use another folder`)
 state.disabledModules = [...new Set([...(state.disabledModules ?? []), ...OFF, ...catalogs])]
 state.programs = { ...state.programs, ...programs }
 writeFileSync(file, JSON.stringify(state, null, 2))
@@ -113,6 +122,50 @@ function makeMedia(to) {
   ffmpeg('Music/02.mp3', ...tone(294, 10), ...tags({ ...album, title: 'Second Tone', track: 2 }))
   ffmpeg('Music/Made-up Band - No Tags.mp3', ...tone(330, 10))
   makeBooks(join(to, 'Books'))
+}
+
+/** Makes a Calibre library with one finding of each kind, as far as the check goes. */
+async function makeLibrary(to) {
+  const { DatabaseSync } = await import('node:sqlite')
+  const write = (path, text) => {
+    mkdirSync(dirname(join(to, path)), { recursive: true })
+    writeFileSync(join(to, path), text)
+  }
+  const words = Array.from({ length: 60 }, (_, at) => `word ${at}`).join(' ')
+  const fb2 = (title, author) =>
+    `<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><author><nickname>${author}</nickname></author><book-title>${title}</book-title><lang>en</lang></title-info></description><body><section><p>${title} ${words}</p></section></body></FictionBook>`
+  mkdirSync(to, { recursive: true })
+  const db = new DatabaseSync(join(to, 'metadata.db'))
+  db.exec(`CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, path TEXT, uuid TEXT, last_modified TEXT);
+    CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT UNIQUE);
+    CREATE TABLE books_authors_link (id INTEGER PRIMARY KEY, book INTEGER, author INTEGER);
+    CREATE TABLE data (id INTEGER PRIMARY KEY, book INTEGER, format TEXT, name TEXT);
+    CREATE TABLE library_id (id INTEGER PRIMARY KEY, uuid TEXT);
+    INSERT INTO library_id (uuid) VALUES ('00000000-aaaa-4bbb-8ccc-00000000cafe')`)
+  const book = (id, title, author, formats) => {
+    const [folder, name] = [`${author}/${title} (${id})`, `${title} - ${author}`]
+    db.prepare('INSERT INTO books VALUES (?, ?, ?, ?, ?)').run(id, title, folder, `book-${id}`, '2026-01-01 00:00:00+00:00')
+    db.prepare('INSERT OR IGNORE INTO authors (name) VALUES (?)').run(author)
+    db.prepare('INSERT INTO books_authors_link (book, author) SELECT ?, id FROM authors WHERE name = ?').run(id, author)
+    for (const [format, text] of Object.entries(formats)) {
+      db.prepare('INSERT INTO data (book, format, name) VALUES (?, ?, ?)').run(id, format, name)
+      if (text !== null) write(`${folder}/${name}.${format.toLowerCase()}`, text)
+    }
+    write(`${folder}/cover.jpg`, 'a cover')
+    return folder
+  }
+  book(1, 'Fine', 'Marko Made-Up', { FB2: fb2('Fine', 'Marko Made-Up'), PDF: 'a made-up PDF' })
+  book(2, 'One format gone', 'Marko Made-Up', { FB2: fb2('One format gone', 'Marko Made-Up'), EPUB: null })
+  book(3, 'Broken', 'Iryna Sample', { EPUB: 'not a zip', PDF: '' })
+  book(4, 'Another name', 'Iryna Sample', { FB2: fb2('Some name', 'Unknown') })
+  book(5, 'The same PDF', 'Iryna Sample', { PDF: 'a made-up PDF' })
+  const folder = book(6, 'Степова зоря', 'Олена Вигадана', { FB2: fb2('Степова зоря', 'Олена Вигадана') })
+  write(`${folder}/copy.fb2`, fb2('Степова зоря', 'Олена Вигадана'))
+  write(`${folder}/reworked.fb2`, `${fb2('Степова зоря', 'Олена Вигадана')}\n`)
+  write(`${folder}/only here.txt`, 'a made-up text')
+  write(`${folder}/Степова зоря.sync-conflict-20260101-101010-ABCDEFG.fb2`, 'a conflict copy')
+  write('Nobody/Left behind (77)/cover.jpg', 'a cover')
+  db.close()
 }
 
 /** Makes books with something wrong in most of them, for Check books. */

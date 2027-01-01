@@ -61,7 +61,7 @@ fn is_in(path: &Path, folder: &Path) -> bool {
 }
 
 /// The names in a path in small letters, the same for one path however it is written.
-fn names(path: &Path) -> Vec<String> {
+pub(crate) fn names(path: &Path) -> Vec<String> {
     path.components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect()
 }
 

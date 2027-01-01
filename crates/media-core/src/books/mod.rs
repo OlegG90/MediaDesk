@@ -6,7 +6,7 @@ mod check;
 mod epub;
 mod fb2;
 #[cfg(test)]
-mod sample;
+pub(crate) mod sample;
 mod xml;
 
 pub use check::CheckBooks;
@@ -113,6 +113,11 @@ pub fn read(path: &Path) -> Result<BookInfo, String> {
     read_as(path, is_epub(&path.to_string_lossy()))
 }
 
+/// The same, for a file whose type another name tells.
+pub(crate) fn read_as_named(path: &Path, like: &str) -> Result<BookInfo, String> {
+    read_as(path, is_epub(like))
+}
+
 fn read_as(path: &Path, is_epub: bool) -> Result<BookInfo, String> {
     if is_epub {
         epub::read(path)
@@ -120,6 +125,19 @@ fn read_as(path: &Path, is_epub: bool) -> Result<BookInfo, String> {
         let (_, text) = fb2::open(path).map_err(Trouble::why)?;
         Ok(BookInfo { tags: fb2::tags(&text.text)?, format: "FB2".into(), protected: false })
     }
+}
+
+/// Fewer letters than this don't tell one book from another.
+const ENOUGH: usize = 100;
+
+/// The letters and figures of a book's text, without its markup, spaces and
+/// punctuation: the same text in another format has the same. `None` when it
+/// can't be read, or is too short to tell books by. `like` is the name that
+/// tells its type.
+pub(crate) fn letters(path: &Path, like: &str) -> Option<String> {
+    let text = if is_epub(like) { epub::text(path) } else { fb2::text(path) }?;
+    let letters: String = text.chars().filter(|one| one.is_alphanumeric()).collect();
+    (letters.chars().nth(ENOUGH - 1).is_some()).then_some(letters)
 }
 
 /// Writes the tags to the book. All else in it stays; the file is never there

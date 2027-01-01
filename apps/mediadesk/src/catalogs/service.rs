@@ -3,6 +3,7 @@
 //! `ALL`; nothing outside it knows which service it asks. The key or the
 //! password stays here: neither the window nor the model gets it back.
 
+use super::calibre;
 use super::jellyfin::Jellyfin;
 use super::navidrome::Navidrome;
 use media_core::catalogs::{address, module, Library};
@@ -23,7 +24,7 @@ pub(super) const FILES: usize = 100;
 /// The service the keys are kept under in Windows Credential Manager.
 const KEYS: &str = "Media Desk catalog";
 
-/// Every service, in the order "Add catalog" has them.
+/// Every service with a server to sign in to, in the order "Add catalog" has them.
 pub(super) const ALL: &[&dyn Service] = &[&Jellyfin, &Navidrome];
 
 /// What a service says of itself.
@@ -48,6 +49,8 @@ pub(crate) struct About {
     pub(super) secret: &'static str,
     /// Where that comes from, or whose it has to be.
     pub(super) help: &'static str,
+    /// It is a folder, with no server and nobody to sign in: see `calibre`.
+    pub(super) is_folder: bool,
     /// Whether it can be asked for titles.
     #[serde(skip)]
     pub(super) knows_titles: bool,
@@ -77,16 +80,29 @@ pub(super) trait Connection: Send + Sync {
     fn look_again(&self, paths: BTreeSet<String>) -> Result<(), String>;
 }
 
-/// The service with this id.
+/// What everything that can be a catalog says of itself, in the order "Add catalog" has them.
+pub(super) fn abouts() -> impl Iterator<Item = &'static About> {
+    ALL.iter().map(|service| service.about()).chain([&calibre::ABOUT])
+}
+
+/// What the service with this id says of itself, also one without a server.
+pub(super) fn about(id: &str) -> Result<&'static About, String> {
+    abouts().find(|about| about.id == id).ok_or_else(|| unknown(id))
+}
+
+fn unknown(id: &str) -> String {
+    format!("this Media Desk doesn't know the service {id}")
+}
+
+/// The service with this id, to sign in to.
 pub(super) fn service(id: &str) -> Result<&'static dyn Service, String> {
     let found = ALL.iter().find(|service| service.about().id == id);
-    found.copied().ok_or_else(|| format!("this Media Desk doesn't know the service {id}"))
+    found.copied().ok_or_else(|| unknown(id))
 }
 
 /// Every service as a module, for the settings.
 pub(crate) fn modules(off: &[String]) -> Vec<Module> {
-    let listed = ALL.iter().map(|service| {
-        let About { id, label, what, .. } = service.about();
+    let listed = abouts().map(|About { id, label, what, .. }| {
         let id = module(id);
         Module { on: is_on(&id, off), id, label, what, takes: &[], problem: None }
     });
@@ -267,12 +283,14 @@ mod tests {
 
     #[test]
     fn the_services_are_modules_with_ids_of_their_own() {
-        let ids: BTreeSet<_> = ALL.iter().map(|service| service.about().id).collect();
-        assert_eq!(ids.len(), ALL.len());
+        let ids: BTreeSet<_> = abouts().map(|about| about.id).collect();
+        assert_eq!(ids.len(), abouts().count());
         let listed = modules(&["catalog:jellyfin".into()]);
         let on: Vec<_> = listed.iter().map(|one| (one.id.as_str(), one.on)).collect();
-        assert_eq!(on, [("catalog:jellyfin", false), ("catalog:navidrome", true)]);
+        assert_eq!(on, [("catalog:jellyfin", false), ("catalog:navidrome", true), ("catalog:calibre", true)]);
         assert!(service("jellyfin").is_ok() && service("other").is_err());
+        // Nobody signs in to a folder.
+        assert!(about("calibre").is_ok() && service("calibre").is_err());
     }
 
     #[test]

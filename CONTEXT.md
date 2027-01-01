@@ -16,11 +16,12 @@ One word has one meaning in the code, the docs and the window. A new term is add
 
 | Term | Meaning | In the code | Not to be called |
 |---|---|---|---|
-| **Service** | What keeps media in libraries on a server: Jellyfin, Navidrome. Each is a module | `catalogs::service` | server: that is the computer it runs on |
-| **Catalog** | A service that is connected, with its address and its libraries. Never a folder | `catalogs::Catalog` | source, database |
+| **Service** | What keeps media in libraries: Jellyfin and Navidrome on a server, Calibre in a folder. Each is a module | `catalogs::service` | server: that is the computer it runs on |
+| **Catalog** | A service that is connected: with its address and its libraries, or, for Calibre, the folder of one library. A folder that only holds files is a source | `catalogs::Catalog` | source, database |
 | **Library** | One of a catalog's libraries, such as Films. It has folders | `catalogs::Library` | catalog |
 | **Main library** | The library for what is new of a kind, when several would do | `settings::Settings` | default library |
 | **Shelf** | One folder of a library that this computer can reach; only in the code | `catalogs::shelves` | |
+| **Snapshot** | The books and files of a Calibre library as a check found them, kept to compare later checks with | `calibre::Snapshot` | backup: it has no books in it |
 | **Place** | The library and the folder in it where a file belongs | `media_core::placing` | |
 
 ## Work on files
@@ -31,6 +32,7 @@ One word has one meaning in the code, the docs and the window. A new term is add
 | **Tool** | A module that does one operation on a file, such as Edit tracks. What Pi may call is always **the agent's tool** | `tools::Tool`; `agent/mediadesk.js` | action |
 | **Action** | A command of the user's own that is run on a file: "custom action" | `actions::Action` | tool |
 | **Check** | A module that says what is wrong with a file and never changes it, such as Check books | `checks::Check` | tool, validation |
+| **Library check** | The comparing of a Calibre library with its database and a snapshot. It looks at the whole library, a check at one file | `calibre` | check alone |
 | **Finding** | One thing that a check found, with its weight, error or warning, and what can be done about it, its remedy | `checks::Finding` | issue |
 | **Repair** | Making a new file without the findings that the app can put right | `checks::Repair` | fix |
 | **Program** | A program that isn't a part of the app and that it runs: ffprobe, ffmpeg, mkvpropedit, Pi | `programs::Program` | tool |

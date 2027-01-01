@@ -67,8 +67,8 @@ export function formatCodec(name: string): string {
   return CODECS[name] ?? name.toUpperCase()
 }
 
-/** `1 book`, `2 books`. */
-export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
+/** `1 book`, `1,500 books`. */
+export const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
 
 /** `1 file`, `2 files`. */
 export const files = (n: number): string => count(n, 'file')

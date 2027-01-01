@@ -80,6 +80,13 @@ fn paragraphs(source: &str, annotation: &Element) -> String {
     if all.is_empty() { annotation.text(source) } else { lines(all.iter().map(String::as_str)) }
 }
 
+/// What is written in the book, with its notes.
+pub(super) fn text(path: &Path) -> Option<String> {
+    let (_, text) = open(path).ok()?;
+    let root = text.parse(false).ok()?;
+    Some(root.children_named("body").map(|body| body.raw_text(&text.text)).collect())
+}
+
 /// Writes the book with the tags of `edit` to `to`; `tags` is all they say then.
 pub(super) fn write(from: &Path, to: &Path, tags: &BookTags, edit: &BookEdit) -> Result<(), String> {
     let (name, text) = open(from).map_err(Trouble::why)?;

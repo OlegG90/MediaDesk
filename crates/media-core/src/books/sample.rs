@@ -70,3 +70,19 @@ pub const FB2: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
 GgoAAA==</binary>
 </FictionBook>
 "##;
+
+/// An EPUB with nothing wrong, with a title, an author and a text of its own.
+pub fn epub(path: &Path, title: &str, author: &str, text: &str) {
+    let opf = format!(
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:made-up</dc:identifier><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>"#
+    );
+    let page = format!("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>{title}</title></head><body><p>{text}</p></body></html>");
+    zip(path, &[TYPE, ("META-INF/container.xml", CONTAINER), ("OPS/content.opf", &opf), ("OPS/a.xhtml", &page)], &[]);
+}
+
+/// The same for an FB2.
+pub fn fb2(title: &str, author: &str, text: &str) -> String {
+    format!(
+        r#"<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><author><nickname>{author}</nickname></author><book-title>{title}</book-title><lang>uk</lang></title-info></description><body><section><p>{text}</p></section></body></FictionBook>"#
+    )
+}

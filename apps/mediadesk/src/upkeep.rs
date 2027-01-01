@@ -3,6 +3,7 @@
 use crate::agent::Agent;
 use crate::arrange::Arranging;
 use crate::{dialogs, media, APP, QUIT};
+use media_core::calibre::Snapshots;
 use media_core::desk::Desk;
 use media_core::join::{self, Old};
 use media_core::{codecs, scanner, split, store};
@@ -32,6 +33,7 @@ pub(crate) fn init() -> TauriPlugin<Wry> {
                 std::process::exit(1);
             }
             app.manage(Desk::load(&state));
+            app.manage(Snapshots::beside(&state));
             app.manage(Agent::new(store::undo_file(&state)));
             app.manage(Arranging::new(state.with_extension("arrange.json")));
             spawn(notify(app.clone()));

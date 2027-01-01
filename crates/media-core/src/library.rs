@@ -339,6 +339,12 @@ fn is_system(meta: &std::fs::Metadata) -> bool {
     has_attributes(meta, HIDDEN | SYSTEM)
 }
 
+/// Whether it is a link, which could lead back to where it is, or a folder like
+/// the recycle bin, which isn't the user's.
+pub(crate) fn is_link_or_system(meta: &std::fs::Metadata) -> bool {
+    meta.is_symlink() || is_system(meta)
+}
+
 /// `path` relative to `root`, with `/` separators; falls back to the whole path
 /// when it isn't under `root`.
 fn rel_path(path: &Path, root: &Path) -> String {

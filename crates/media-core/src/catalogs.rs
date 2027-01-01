@@ -23,6 +23,18 @@ pub struct Catalog {
     pub user: Option<String>,
     /// As the service last listed them.
     pub libraries: Vec<Library>,
+    /// Of a Calibre library, which is a folder: `url` has its path, and there
+    /// is neither a server nor libraries in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub books: Option<Books>,
+}
+
+/// What was last read of a Calibre library.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Books {
+    /// The library's own id, which stays when it is moved.
+    pub library: String,
+    pub count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -83,6 +95,11 @@ pub struct LibraryRef {
 }
 
 impl Catalog {
+    /// Whether it is a service, with libraries to put files in, and not a folder of Calibre's.
+    pub fn is_service(&self) -> bool {
+        self.books.is_none()
+    }
+
     /// The id of its service's module.
     pub fn module(&self) -> String {
         module(&self.service)
@@ -232,7 +249,7 @@ mod tests {
     }
 
     fn catalog(url: &str, libraries: Vec<Library>) -> Catalog {
-        Catalog { id: "catalog-1".into(), service: "jellyfin".into(), url: url.into(), user: None, libraries }
+        Catalog { id: "catalog-1".into(), service: "jellyfin".into(), url: url.into(), user: None, libraries, books: None }
     }
 
     #[test]
