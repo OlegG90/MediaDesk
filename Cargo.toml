@@ -3,7 +3,7 @@ resolver = "2"
 members = ["apps/*", "crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 authors = ["OlegG90"]
 license = "MIT"
 edition = "2021"
