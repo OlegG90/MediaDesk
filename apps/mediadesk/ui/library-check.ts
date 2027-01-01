@@ -1,9 +1,10 @@
 import { invoke } from '@tauri-apps/api/core'
 import {
-  brief, counted, day, done, moment, place, steps, summary,
+  brief, day, done, moment, place, steps, summary,
   type Finding, type Group, type Outcome, type Progress, type Snapshot,
 } from './library-report'
 import { attempt, button, el, redraw, whenReleased } from './shared/dom'
+import { count } from './shared/format'
 import { icon, type IconName } from './shared/icons'
 
 /** How often a check that runs is asked how far it is. */
@@ -56,7 +57,7 @@ export class LibraryCheckPage {
     this.options = options
     this.element.hidden = this.error.hidden = true
     this.status.setAttribute('role', 'status')
-    const crumbs = el('div', 'crumbs', button('quiet', ['Catalogs'], () => options.back()), icon('right'), el('h1', '', 'Check library'))
+    const crumbs = el('div', 'crumbs', button('crumb', ['Catalogs'], () => options.back()), icon('right'), el('h1', '', 'Check library'))
     this.element.append(el('div', 'page-head', crumbs, this.buttons), this.path, this.error, this.status, this.content)
   }
 
@@ -181,21 +182,20 @@ export class LibraryCheckPage {
 
   /** What is to be known before the findings are read. */
   private notices({ copyOf }: Check, { report, isAnother, kept }: Outcome): HTMLElement[] {
-    const plain: (Node | string)[][] = []
-    const notices: (Node | string)[][] = []
-    if (kept !== null) plain.push(['The snapshot is saved. The next checks are compared with it.'])
+    const notices: HTMLElement[] = []
+    const tell = (kind: string, ...content: (Node | string)[]) => notices.push(el('p', kind, el('span', '', ...content)))
+    if (kept !== null) tell('notice plain', 'The snapshot is saved. The next checks are compared with it.')
     if (copyOf) {
       const end = isAnother
         ? '. It is another library, or its own id can’t be read, so it isn’t compared with the snapshots.'
         : '. It isn’t added to Catalogs and is compared with the snapshots of that library.'
-      plain.push([isAnother ? 'This was checked as a copy of ' : 'This is a copy of the library in ', el('span', 'mono', copyOf), end])
+      tell('notice plain', isAnother ? 'This was checked as a copy of ' : 'This is a copy of the library in ', el('span', 'mono', copyOf), end)
     }
-    if (report.stopped) notices.push(['The check was stopped, so this isn’t all.'])
-    if (report.brokenOff) notices.push([`${report.brokenOff}. What was found by then is below; it isn’t all.`])
-    if (report.damage !== null) notices.push([`metadata.db isn’t whole: ${report.damage}. Below is what could be read of it, so books may be missing from the list and their files look unknown.`])
-    if (report.changed) notices.push(['metadata.db changed while the library was checked. Check again for the library as it is now.'])
-    const show = (kind: string) => (content: (Node | string)[]) => el('p', kind, el('span', '', ...content))
-    return [...plain.map(show('notice plain')), ...notices.map(show('notice'))]
+    if (report.stopped) tell('notice', 'The check was stopped, so this isn’t all.')
+    if (report.brokenOff) tell('notice', `${report.brokenOff}. What was found by then is below; it isn’t all.`)
+    if (report.damage !== null) tell('notice', `metadata.db isn’t whole: ${report.damage}. Below is what could be read of it, so books may be missing from the list and their files look unknown.`)
+    if (report.changed) tell('notice', 'metadata.db changed while the library was checked. Check again for the library as it is now.')
+    return notices
   }
 
   /** What has changed since a snapshot, with the choice of it. */
@@ -241,11 +241,11 @@ export class LibraryCheckPage {
     head.setAttribute('aria-expanded', String(isOpen))
     const group = el('section', '', head)
     if (!isOpen) return group
-    const count = this.shown.get(kind) ?? PART
-    group.append(el('ul', '', ...findings.slice(0, count).map((finding) => this.finding(kind, finding))))
-    if (findings.length > count) {
-      const more = button('quiet more', [`Show ${Math.min(PART, findings.length - count)} more of ${findings.length.toLocaleString('en')}`], () => {
-        this.shown.set(kind, count + PART)
+    const shown = this.shown.get(kind) ?? PART
+    group.append(el('ul', '', ...findings.slice(0, shown).map((finding) => this.finding(kind, finding))))
+    if (findings.length > shown) {
+      const more = button('quiet more', [`Show ${Math.min(PART, findings.length - shown)} more of ${findings.length.toLocaleString('en')}`], () => {
+        this.shown.set(kind, shown + PART)
         this.render()
       })
       more.dataset.id = `more ${kind}`
@@ -331,7 +331,7 @@ export class SnapshotsDialog {
       })
       remove.dataset.id = String(taken)
       remove.setAttribute('aria-label', `${isAsked ? 'Delete for good' : 'Delete'} the snapshot of ${moment(taken)}`)
-      return el('li', '', el('div', 'grow', el('div', '', moment(taken)), el('div', 'note muted', `${counted(books, 'book')}, ${counted(files, 'file')}`)), remove)
+      return el('li', '', el('div', 'grow', el('div', '', moment(taken)), el('div', 'note muted', `${count(books, 'book')}, ${count(files, 'file')}`)), remove)
     })
     redraw(this.list, rows.length ? rows : [el('li', 'muted', 'No snapshot is kept.')], (element) => element.dataset.id)
   }

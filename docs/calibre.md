@@ -18,7 +18,7 @@ It is a module of the kind *services of catalogs*, `catalog:calibre`, with one s
 
 **Check library** on the card opens a page under Catalogs and begins at once. It can be stopped; what was found by then is shown, and the page says that it isn't all. It goes on while another page is open; the card says how far it is, and keeps the result until the next check or until the app is closed. One library is checked at a time.
 
-1. **The records.** `metadata.db` is copied to a temporary folder, with its journal if there is one, and the copy is opened: SQLite may write to a database that it opens, even only to read it. SQLite's own check says whether it is whole. If it isn't, the page says so first, and goes on with what can be read.
+1. **The records.** `metadata.db` is copied to a temporary folder, with its journal if there is one, and the copy is opened: SQLite may write to a database that it opens, even only to read it. A journal can name another file by any path, which SQLite would look for; the copy of the journal has no such name. SQLite's own check says whether it is whole. If it isn't, the page says so first, and goes on with what can be read.
 2. **The files.** What the folder holds is compared with the paths in the records (`books.path`, `data.name` and the format). The number in a folder's name proves nothing: another book may have it.
 3. **The books.** Every file is read to its end, for its hash (SHA-256) and, if it is an EPUB or an FB2, for what is wrong with it and its title and authors.
 4. **The snapshot**, when there is one.

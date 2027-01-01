@@ -1246,41 +1246,21 @@ input[type="radio"] {
   border-top: 1px solid var(--stroke);
 }
 
-.crumbs,
 .head-buttons {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.crumbs {
+.library-check .crumbs {
   flex: 1;
-  gap: 4px;
-  margin-left: -12px;
 }
 
-.crumbs .icon {
-  width: 14px;
-  height: 14px;
-  color: var(--text2);
-}
-
-.crumbs button,
 .crumbs h1 {
+  margin: 0;
+  padding: 0 6px;
   font-size: 18px;
   line-height: 24px;
-}
-
-.crumbs button {
-  color: var(--text2);
-}
-
-.crumbs h1 {
-  margin: 0 0 0 8px;
-}
-
-.crumbs .icon {
-  margin-left: -8px;
 }
 
 .page.library-check > * {
@@ -1433,7 +1413,7 @@ input[type="radio"] {
   margin-bottom: 8px;
 }
 
-.since.since h2 {
+.since h2 {
   margin: 0;
 }
 

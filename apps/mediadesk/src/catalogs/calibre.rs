@@ -4,6 +4,7 @@
 
 use super::service::About;
 use super::{change, check_on, find, find_on};
+use crate::file_ops_cmds::names;
 use crate::{dialogs, network_cmds, open_with, CmdResult};
 use media_core::calibre::{self, Checked, Group, Job, Kept, Progress, Report, Snapshots};
 use media_core::catalogs::{Books, Catalog};
@@ -31,9 +32,9 @@ pub(super) const ABOUT: About = About {
 
 /// What the library at the path says of itself. Fails when it isn't Calibre's.
 async fn books(path: PathBuf) -> Result<Books, String> {
-    let read = spawn_blocking(move || calibre::read(&path));
-    let records = read.await.map_err(|e| e.to_string())??;
-    Ok(Books { library: records.library, count: records.books.len() })
+    let read = spawn_blocking(move || calibre::summary(&path));
+    let (library, count) = read.await.map_err(|e| e.to_string())??;
+    Ok(Books { library, count })
 }
 
 /// Reads again how many books there are. What was read last stays when it can't be.
@@ -71,7 +72,7 @@ pub(crate) async fn add_calibre(app: AppHandle, desk: State<'_, Desk>, path: Str
 fn add(desk: &Desk, path: &Path, books: Books) -> Result<(), String> {
     let url = path.to_string_lossy().into_owned();
     desk.store.update(|s| {
-        if s.catalogs.iter().any(|one| one.books.is_some() && one.url.to_lowercase() == url.to_lowercase()) {
+        if s.catalogs.iter().any(|one| !one.is_service() && one.url.to_lowercase() == url.to_lowercase()) {
             return Err("This library is in the list already.".to_string());
         }
         let id = store::next_id(s.catalogs.iter().map(|one| one.id.as_str()), "catalog");
@@ -83,13 +84,17 @@ fn add(desk: &Desk, path: &Path, books: Books) -> Result<(), String> {
 
 /// The library's own id, by the id of its catalog.
 fn library_of(desk: &Desk, id: &str) -> CmdResult<String> {
-    find(desk, id)?.books.map(|books| books.library).ok_or_else(|| "it isn't a Calibre library".into())
+    library_in(find(desk, id)?)
+}
+
+fn library_in(catalog: Catalog) -> CmdResult<String> {
+    catalog.books.map(|books| books.library).ok_or_else(|| "it isn't a Calibre library".into())
 }
 
 /// The snapshots of the library, the oldest first.
 #[tauri::command(async)]
 pub(crate) fn snapshots(desk: State<Desk>, snapshots: State<Snapshots>, id: String) -> CmdResult<Vec<Kept>> {
-    Ok(snapshots.of(&library_of(&desk, &id)?).iter().map(calibre::Snapshot::kept).collect())
+    Ok(snapshots.kept(&library_of(&desk, &id)?))
 }
 
 /// Deletes the snapshot of the library that was made at that time.
@@ -214,7 +219,7 @@ pub(crate) async fn check_library(
     copy: Option<String>,
 ) -> CmdResult<bool> {
     let catalog = find_on(&desk, &id)?;
-    let library = library_of(&desk, &id)?;
+    let library = library_in(catalog.clone())?;
     let Some(folder) = folder(&app, copy.as_deref().unwrap_or(&catalog.url)).await? else { return Ok(false) };
     let job = Arc::new(Job::default());
     let copy_of = copy.map(|_| catalog.url.clone());
@@ -234,7 +239,7 @@ pub(crate) async fn check_library(
 }
 
 /// How far the check is; nothing when there was none.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn library_check(check: State<LibraryCheck>) -> Option<Status> {
     let run = check.0.lock().unwrap();
     run.as_ref().map(|run| Status {
@@ -247,7 +252,7 @@ pub(crate) fn library_check(check: State<LibraryCheck>) -> Option<Status> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn stop_library_check(check: State<LibraryCheck>) {
     if let Some(run) = check.0.lock().unwrap().as_ref() {
         run.job.stop();
@@ -312,7 +317,7 @@ pub(crate) async fn save_findings(
     })?;
     let file = dialogs::ask(&app, |dialog| dialog.add_filter("CSV", &["csv"]).set_file_name("Calibre library.csv").blocking_save_file()).await?;
     let Some(file) = file else { return Ok(false) };
-    if is_in(&file, &folder) {
+    if is_under(&file, &folder) {
         return Err("The list can’t be saved in the library: nothing is written there. Choose another folder.".into());
     }
     std::fs::write(&file, table).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -320,10 +325,9 @@ pub(crate) async fn save_findings(
 }
 
 /// Whether the file would be in the folder, however the two are written.
-fn is_in(file: &Path, folder: &Path) -> bool {
+fn is_under(file: &Path, folder: &Path) -> bool {
     let whole = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.into());
-    let parts = |path: PathBuf| path.components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>();
-    parts(whole(file.parent().unwrap_or(file))).starts_with(&parts(whole(folder)))
+    names(&whole(file.parent().unwrap_or(file))).starts_with(&names(&whole(folder)))
 }
 
 /// Opens Explorer at a file of the library that was checked, or at the nearest folder that is there.
@@ -402,8 +406,8 @@ mod tests {
         let dir = tempdir().unwrap();
         let library = dir.path().join("Library");
         std::fs::create_dir_all(library.join("A")).unwrap();
-        assert!(is_in(&library.join("list.csv"), &library) && is_in(&library.join("A").join("list.csv"), &library));
-        assert!(is_in(&library.join("A").join("..").join("list.csv"), &library));
-        assert!(!is_in(&dir.path().join("list.csv"), &library) && !is_in(&dir.path().join("Library 2").join("list.csv"), &library));
+        assert!(is_under(&library.join("list.csv"), &library) && is_under(&library.join("A").join("list.csv"), &library));
+        assert!(is_under(&library.join("A").join("..").join("list.csv"), &library));
+        assert!(!is_under(&dir.path().join("list.csv"), &library) && !is_under(&dir.path().join("Library 2").join("list.csv"), &library));
     }
 }

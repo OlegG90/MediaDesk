@@ -5,7 +5,7 @@
 
 use super::files::{Selection, Unnamed};
 use crate::catalogs::shelves::{self, Item, Shelf};
-use media_core::catalogs::{plain_path, Kind};
+use media_core::catalogs::{plain_path, Catalog, Kind};
 use media_core::desk::Desk;
 use media_core::library::Entry;
 use media_core::placing::{self, Checked, Placed};
@@ -107,7 +107,7 @@ struct ShownFolder {
 pub(super) async fn libraries(desk: &Desk) -> (Vec<Shelf>, Value) {
     let (shelves, templates, all_off) = desk.store.read(|s| {
         // A Calibre library is no place for files, and isn't told of.
-        let all_off = s.catalogs.iter().any(|one| one.books.is_none()) && s.catalogs_on().all(|one| one.books.is_some());
+        let all_off = s.catalogs.iter().any(Catalog::is_service) && !s.catalogs_on().any(Catalog::is_service);
         (shelves::shelves(s), Settings::folder_templates(s), all_off)
     });
     let samples: Vec<_> = shelves.iter().cloned().map(|shelf| spawn(async move { shelf.samples().await })).collect();

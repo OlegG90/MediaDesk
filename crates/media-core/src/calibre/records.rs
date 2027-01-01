@@ -4,7 +4,7 @@ use crate::tools::stamp;
 use rusqlite::{Connection, OpenFlags, Row};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
 
 /// The database, in the library's folder.
@@ -12,6 +12,8 @@ pub const DATABASE: &str = "metadata.db";
 /// What SQLite keeps beside a database while it writes: without them the copy
 /// may be half of a change.
 const BESIDE: [&str; 2] = ["-journal", "-wal"];
+/// How a journal ends that names another file, by any path, for SQLite to look for.
+const NAMES_ANOTHER: [u8; 8] = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
 /// How often the database is copied anew when it changes meanwhile.
 const TRIES: usize = 5;
 
@@ -48,16 +50,34 @@ pub struct Records {
     pub damage: Option<String>,
 }
 
+/// The library's own id and how many books it has, without reading them all.
+pub fn summary(root: &Path) -> Result<(String, usize), String> {
+    with_copy(root, |path| {
+        let db = open(path)?;
+        let ask = |sql| db.query_row(sql, [], |row| text(row, 0));
+        let count = ask("SELECT count(*) FROM books").ok().and_then(|count| count.parse().ok());
+        match (ask("SELECT uuid FROM library_id"), count) {
+            (Ok(library), Some(count)) => Ok((library, count)),
+            // Of a broken one it is what can be read.
+            _ => read_copy(path).map(|records| (records.library, records.books.len())),
+        }
+    })
+}
+
 /// Reads the database of the library at `root`, from a copy: SQLite may write
 /// to a database that it opens, even only to read it. Fails when it isn't Calibre's.
 pub fn read(root: &Path) -> Result<Records, String> {
+    with_copy(root, read_copy)
+}
+
+fn with_copy<T>(root: &Path, read: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
     let folder = tempfile::tempdir().map_err(|e| format!("there is no place for a copy of {DATABASE}: {e}"))?;
     let copy = folder.path().join(DATABASE);
     copy_whole(&root.join(DATABASE), &copy).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => format!("there is no {DATABASE} in {}, so it isn’t a Calibre library", root.display()),
         _ => format!("{DATABASE} can’t be read: {e}"),
     })?;
-    read_copy(&copy)
+    read(&copy)
 }
 
 /// Copies the database with what is beside it, all of one moment.
@@ -79,6 +99,20 @@ fn copy_whole(from: &Path, to: &Path) -> io::Result<()> {
             break;
         }
     }
+    forget_another(&beside(to, BESIDE[0]))
+}
+
+/// Takes from the copied journal its word of another file. The library may be
+/// anyone's, and a path such as `\\computer\folder` would have Windows sign in there.
+fn forget_another(journal: &Path) -> io::Result<()> {
+    let bytes = match std::fs::read(journal) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        read => read?,
+    };
+    if bytes.ends_with(&NAMES_ANOTHER) {
+        // SQLite looks for it only at the very end, and passes over what it doesn't know there.
+        File::options().append(true).open(journal)?.write_all(&[0; 8])?;
+    }
     Ok(())
 }
 
@@ -87,11 +121,17 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
     io::copy(&mut File::open(from)?, &mut File::create(to)?).map(drop)
 }
 
-fn read_copy(path: &Path) -> Result<Records, String> {
+/// Opens the copy. Fails when it isn't Calibre's.
+fn open(path: &Path) -> Result<Connection, String> {
     let foreign = |e: rusqlite::Error| format!("{DATABASE} can’t be read as Calibre’s: {e}");
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(foreign)?;
     db.prepare("SELECT id, uuid, title, path, last_modified FROM books").map_err(foreign)?;
     db.prepare("SELECT book, format, name FROM data").map_err(foreign)?;
+    Ok(db)
+}
+
+fn read_copy(path: &Path) -> Result<Records, String> {
+    let db = open(path)?;
 
     let mut damage = damage_of(&db);
     let mut all = |sql: &str, take: &mut dyn FnMut(&Row) -> rusqlite::Result<()>| {
@@ -170,6 +210,7 @@ mod tests {
         let library = Sample::whole();
         let records = read(library.root()).unwrap();
         assert_eq!((records.library.as_str(), &records.damage), (Sample::ID, &None));
+        assert_eq!(summary(library.root()).unwrap(), (Sample::ID.to_string(), records.books.len()));
         let book = &records.books[0];
         assert_eq!((book.title.as_str(), book.folder.as_str()), ("River Stones", "Marko Made-Up/River Stones (1)"));
         // The bar in a name stands for a comma.
@@ -186,6 +227,7 @@ mod tests {
         for bytes in [&b""[..], b"not a database, but long enough to look at"] {
             std::fs::write(dir.path().join(DATABASE), bytes).unwrap();
             assert!(read(dir.path()).unwrap_err().contains("Calibre’s"), "{bytes:?}");
+            assert!(summary(dir.path()).unwrap_err().contains("Calibre’s"), "{bytes:?}");
         }
     }
 
@@ -214,5 +256,19 @@ mod tests {
         db.execute("UPDATE books SET title = 'Changed' WHERE id = 1", []).unwrap();
         assert!(library.root().join("metadata.db-wal").exists());
         assert_eq!(read(library.root()).unwrap().books[0].title, "Changed");
+    }
+
+    #[test]
+    fn a_journal_sends_to_no_other_file() {
+        let library = Sample::whole();
+        let journal = library.root().join("metadata.db-journal");
+        let (copies, whole) = (tempfile::tempdir().unwrap(), [b"a journal that names another".as_slice(), &NAMES_ANOTHER].concat());
+        std::fs::write(&journal, &whole).unwrap();
+        copy_whole(&library.root().join(DATABASE), &copies.path().join(DATABASE)).unwrap();
+        let copied = std::fs::read(copies.path().join("metadata.db-journal")).unwrap();
+        assert!(copied.starts_with(&whole) && !copied.ends_with(&NAMES_ANOTHER));
+        // The library's own isn't touched.
+        assert_eq!(std::fs::read(&journal).unwrap(), whole);
+        assert_eq!(read(library.root()).unwrap().books.len(), 3);
     }
 }

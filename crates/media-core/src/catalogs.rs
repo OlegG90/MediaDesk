@@ -95,6 +95,11 @@ pub struct LibraryRef {
 }
 
 impl Catalog {
+    /// Whether it is a service, with libraries to put files in, and not a folder of Calibre's.
+    pub fn is_service(&self) -> bool {
+        self.books.is_none()
+    }
+
     /// The id of its service's module.
     pub fn module(&self) -> String {
         module(&self.service)

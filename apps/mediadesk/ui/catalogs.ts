@@ -1,9 +1,10 @@
 import { invoke } from '@tauri-apps/api/core'
 import { LibraryCheckPage, SnapshotsDialog } from './library-check'
-import { counted, day, done, type Snapshot } from './library-report'
+import { day, done, type Snapshot } from './library-report'
 import { pickInto } from './media/sources'
 import { attempt, button, el, find, redraw, whenReleased } from './shared/dom'
 import { FormDialog } from './shared/form-dialog'
+import { count } from './shared/format'
 import { icon, type IconName } from './shared/icons'
 
 /** A service that a catalog can be of, as it describes itself. */
@@ -94,7 +95,7 @@ export class CatalogsPage {
   private readonly empty = el('p', 'muted', 'No catalogs yet.')
   private readonly mains = el('section')
   private readonly folders = new NewFolders()
-  private readonly connect = new ConnectDialog((id) => void (id ? this.look(id, true) : this.load()))
+  private readonly connect = new ConnectDialog((id) => void (id ? this.look(id, true) : this.read()))
   private readonly place = new PlaceDialog(() => void this.read())
   private readonly add = button('primary', ['Add catalog…'], () => this.connect.show(this.shown.services.filter(({ on }) => on)))
   private shown: Catalogs = { services: [], catalogs: [], main: {} }
@@ -244,7 +245,7 @@ export class CatalogsPage {
     }
     const news = this.news.get(id)
     if (books) {
-      const state = news && 'error' in news ? el('span', 'warn', `${counted(books.count, 'book')} · ${news.error}`) : el('span', 'good', counted(books.count, 'book'))
+      const state = news && 'error' in news ? el('span', 'warn', `${count(books.count, 'book')} · ${news.error}`) : el('span', 'good', count(books.count, 'book'))
       return card(head(state, ...this.checkButtons(catalog, act)), this.libraryRow(catalog))
     }
     const refresh = act('Refresh', () => void this.look(id))
@@ -252,7 +253,7 @@ export class CatalogsPage {
     refresh.setAttribute('aria-disabled', String(waiting))
     const state =
       news === undefined
-        ? el('span', 'good', `Connected · ${counted(libraries.length, 'library', 'libraries')}`)
+        ? el('span', 'good', `Connected · ${count(libraries.length, 'library', 'libraries')}`)
         : 'error' in news
           ? el('span', 'warn', news.error)
           : news.waiting
@@ -297,7 +298,7 @@ export class CatalogsPage {
     }
     if (last) {
       const many = kept.length === 1 ? 'It is the only one kept.' : `${kept.length} snapshots are kept.`
-      lines.push(el('div', '', `Last snapshot: ${day(last.taken)}`), el('div', 'note muted', `${counted(last.books, 'book')}, ${counted(last.files, 'file')}. ${many}`))
+      lines.push(el('div', '', `Last snapshot: ${day(last.taken)}`), el('div', 'note muted', `${count(last.books, 'book')}, ${count(last.files, 'file')}. ${many}`))
       quiet('Snapshots…', () => void this.snapshotsDialog.show(id))
     } else lines.push(el('div', 'muted', 'No snapshot yet. One can be saved after a check.'))
     return el('div', 'library-row', el('div', 'grow', ...lines), ...buttons)
@@ -317,7 +318,7 @@ export class CatalogsPage {
       '',
       el('div', '', el('b', '', library.name), ...title, el('div', 'note muted', `${server} on the server`)),
       here
-        ? el('div', '', el('span', 'mono', here), el('div', 'note muted', library.count === undefined ? '' : counted(library.count, one, many)))
+        ? el('div', '', el('span', 'mono', here), el('div', 'note muted', library.count === undefined ? '' : count(library.count, one, many)))
         : el('div', '', el('span', 'warn', 'Where is it on the network?'), el('div', 'note muted', 'Nothing can be put here until it is known.')),
       change,
     )

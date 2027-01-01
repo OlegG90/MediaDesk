@@ -1,3 +1,5 @@
+import { count } from './shared/format'
+
 /** One thing that is wrong in a library, or has changed in it. */
 export interface Finding {
   /** The book's title, or the name of the file or folder. */
@@ -65,9 +67,6 @@ export interface Progress {
   comparing: boolean
 }
 
-/** `1 book`, `1,240 books`. */
-export const counted = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
-
 /** The day of a snapshot, e.g. `12 December 2026`. */
 export const day = (taken: number): string =>
   new Date(taken * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -86,7 +85,7 @@ export const sum = (groups: Group[], weight: Group['weight']): number =>
 /** `5 errors and 31 warnings`, or that there is nothing. */
 export function weighed(groups: Group[]): string {
   const [errors, warnings] = [sum(groups, 'error'), sum(groups, 'warning')]
-  const parts = [errors && counted(errors, 'error'), warnings && counted(warnings, 'warning')].filter(Boolean)
+  const parts = [errors && count(errors, 'error'), warnings && count(warnings, 'warning')].filter(Boolean)
   return parts.join(' and ') || 'nothing wrong'
 }
 
@@ -96,7 +95,7 @@ export function summary({ books, files, damage, groups, stopped, brokenOff }: Re
   const database = damage === null ? 'the database is whole' : 'the database isn’t whole'
   const found = weighed(groups)
   const end = found === 'nothing wrong' ? (stopped || brokenOff ? 'Nothing wrong was found so far.' : 'Nothing wrong was found.') : `${found}.`
-  return `Nothing was changed. ${counted(books, 'book')} and ${counted(files, 'file')} ${were} checked; ${database}. ${end}`
+  return `Nothing was changed. ${count(books, 'book')} and ${count(files, 'file')} ${were} checked; ${database}. ${end}`
 }
 
 /** What the card of a library says of its last check. */
@@ -107,7 +106,7 @@ export function brief({ report, changes }: Outcome): string {
     stopped ? 'the check was stopped' : brokenOff ? 'the check broke off' : '',
     damage === null ? '' : 'the database isn’t whole',
     weighed(groups) + (stopped || brokenOff ? ' so far' : ''),
-    gone ? `${counted(gone, 'file')} gone since the snapshot` : '',
+    gone ? `${count(gone, 'file')} gone since the snapshot` : '',
   ]
   return parts.filter(Boolean).join('; ')
 }
@@ -124,12 +123,12 @@ export function steps({ records, disk, read, files, reading, comparing }: Progre
   return [
     {
       label: 'Records in metadata.db',
-      note: records ? `${counted(records[0], 'book')}, ${counted(records[1], 'file')}` : '',
+      note: records ? `${count(records[0], 'book')}, ${count(records[1], 'file')}` : '',
       state: state(!!records, true),
     },
     {
       label: 'Files in the folder',
-      note: disk ? `${counted(disk[0], 'file')}, ${counted(disk[1], 'folder')}` : '',
+      note: disk ? `${count(disk[0], 'file')}, ${count(disk[1], 'folder')}` : '',
       state: state(!!disk, !!records),
     },
     {

@@ -5,6 +5,7 @@ use super::check::{Checked, ReadFile};
 use super::files::{key, name_of};
 use super::report::{grouped, Finding, Group, Kind};
 use crate::store;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -41,6 +42,15 @@ struct File {
     /// The uuid of its book and its format there; a file in no record has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     book: Option<(String, String)>,
+}
+
+/// A snapshot of which the books and the files are only counted.
+#[derive(Deserialize)]
+struct Head {
+    version: u32,
+    taken: u64,
+    books: Vec<IgnoredAny>,
+    files: Vec<IgnoredAny>,
 }
 
 /// A snapshot as the lists show it.
@@ -94,12 +104,24 @@ impl Snapshots {
 
     /// Those of a library, the oldest first. One that can't be read is left out.
     pub fn of(&self, library: &str) -> Vec<Snapshot> {
-        let Some(items) = self.folder(library).and_then(|folder| std::fs::read_dir(folder).ok()) else { return Vec::new() };
-        let read = |path: PathBuf| serde_json::from_slice::<Snapshot>(&std::fs::read(path).ok()?).ok();
-        let paths = items.filter_map(|item| Some(item.ok()?.path())).filter(|path| path.extension().is_some_and(|end| end == "json"));
-        let mut all: Vec<_> = paths.filter_map(read).filter(|one| one.version == VERSION).collect();
+        let mut all: Vec<Snapshot> = self.read(library);
+        all.retain(|one| one.version == VERSION);
         all.sort_by_key(|one| one.taken);
         all
+    }
+
+    /// The same as the lists show them, without all that is in them.
+    pub fn kept(&self, library: &str) -> Vec<Kept> {
+        let all = self.read::<Head>(library).into_iter().filter(|one| one.version == VERSION);
+        let mut all: Vec<_> = all.map(|one| Kept { taken: one.taken, books: one.books.len(), files: one.files.len() }).collect();
+        all.sort_by_key(|one| one.taken);
+        all
+    }
+
+    fn read<T: DeserializeOwned>(&self, library: &str) -> Vec<T> {
+        let Some(items) = self.folder(library).and_then(|folder| std::fs::read_dir(folder).ok()) else { return Vec::new() };
+        let paths = items.filter_map(|item| Some(item.ok()?.path())).filter(|path| path.extension().is_some_and(|end| end == "json"));
+        paths.filter_map(|path| serde_json::from_slice(&std::fs::read(path).ok()?).ok()).collect()
     }
 
     /// Keeps what the library is now. Only a check that ran to its end knows that.
@@ -135,7 +157,9 @@ impl Snapshots {
 impl Checked {
     /// The uuid of the file's book, and its format there.
     fn place(&self, file: &ReadFile) -> Option<(String, String)> {
-        Some((self.records.books[file.book?].uuid.clone(), file.format.clone()?))
+        let (book, format) = file.book?;
+        let book = &self.records.books[book];
+        Some((book.uuid.clone(), book.formats[format].name.clone()))
     }
 
     /// What has changed since the snapshot taken at `since`, with those before it
@@ -168,7 +192,7 @@ impl Checked {
             if here.contains(old.hash.as_str()) && !is_new {
                 continue;
             }
-            if at_path.is_none() && self.here.contains(&key(&old.path)) {
+            if at_path.is_none() && self.closed.contains(&key(&old.path)) {
                 // It is there and can't be read: that is said already.
                 continue;
             }
@@ -198,7 +222,7 @@ impl Checked {
 
     /// How a file that has other contents now differs from what it was.
     fn change(&self, old: &File, file: &ReadFile, then: &HashMap<&str, &Book>, once: Option<String>) -> String {
-        let record = file.book.and_then(|book| {
+        let record = file.book.and_then(|(book, _)| {
             let book = &self.records.books[book];
             Some(then.get(book.uuid.as_str())?.changed != book.changed)
         });
@@ -287,6 +311,7 @@ mod tests {
         let all = kept.1.of(Sample::ID);
         assert_eq!(all.iter().map(|one| one.taken).collect::<Vec<_>>(), [100, 200, 201]);
         assert_eq!(all[0].kept(), super::Kept { taken: 100, books: 3, files: 4 });
+        assert_eq!(kept.1.kept(Sample::ID), all.iter().map(Snapshot::kept).collect::<Vec<_>>());
         assert!(kept.2.path().join("mediadesk-snapshots").join(Sample::ID).join("100.json").exists());
         for taken in [100, 200, 201] {
             kept.1.delete(Sample::ID, taken).unwrap();

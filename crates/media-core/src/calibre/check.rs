@@ -1,7 +1,7 @@
 //! The check of a library: its records against its folder, and every book read.
 
 use super::files::{self, below, folder_of, key, name_of, nature, Disk, Nature, OnDisk};
-use super::records::{self, Book, Records, DATABASE};
+use super::records::{self, Records, DATABASE};
 use super::report::{grouped, Finding, Kind, Report};
 use crate::books::{self, BookTags, CheckBooks};
 use crate::checks::{Check, Weight};
@@ -10,7 +10,7 @@ use crate::media::FileKind;
 use crate::tools::stamp;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -74,10 +74,8 @@ pub(super) struct ReadFile {
     pub size: u64,
     /// SHA-256, in hexadecimal.
     pub hash: String,
-    /// The place of its book in the records.
-    pub book: Option<usize>,
-    /// Its format, as the records name it.
-    pub format: Option<String>,
+    /// The places of its book in the records, and of its format there.
+    pub book: Option<(usize, usize)>,
 }
 
 /// A library as a check found it.
@@ -86,8 +84,8 @@ pub struct Checked {
     pub report: Report,
     pub(super) records: Records,
     pub(super) files: Vec<ReadFile>,
-    /// Every path that had a file, also one that couldn't be read.
-    pub(super) here: HashSet<String>,
+    /// The paths of the files that couldn't be read.
+    pub(super) closed: HashSet<String>,
 }
 
 impl Checked {
@@ -229,9 +227,7 @@ impl<'a> Look<'a> {
         // Of folders in each other only the outer one is told of.
         for folder in disk.folders.iter().filter(|one| is_empty(one) && (folder_of(one).is_empty() || !is_empty(folder_of(one)))) {
             let inside = covers.iter().filter(|(one, _)| is_within(one, folder)).flat_map(|(_, names)| names.iter().copied());
-            let inside: HashSet<_> = inside.collect();
-            let mut inside: Vec<_> = inside.into_iter().collect();
-            inside.sort_unstable();
+            let inside: Vec<_> = inside.collect::<BTreeSet<_>>().into_iter().collect();
             let text = if inside.is_empty() { "Nothing is in it".into() } else { format!("Only {}", inside.join(", ")) };
             self.found.push((Kind::Empty, finding(name_of(folder), folder, text)));
         }
@@ -267,8 +263,7 @@ impl<'a> Look<'a> {
             self.job.tell(|now| now.reading.clone_from(&file.path));
             match reader.read(&file) {
                 Ok((size, hash, seen)) => {
-                    let format = file.book.map(|(book, format)| self.records.books[book].formats[format].name.clone());
-                    self.read.push((ReadFile { path: file.path, size, hash, book: file.book.map(|(book, _)| book), format }, seen));
+                    self.read.push((ReadFile { path: file.path, size, hash, book: file.book }, seen));
                 }
                 Err(_) if self.job.is_stopped() => break,
                 Err(why) => {
@@ -329,7 +324,7 @@ impl<'a> Look<'a> {
         found.extend(self.unknown(is_whole));
         found.extend(self.same());
         found.extend(self.named_otherwise());
-        let here = self.read.iter().map(|(file, _)| key(&file.path)).chain(self.closed.iter().map(|(file, _)| key(&file.path))).collect();
+        let closed = self.closed.iter().map(|(file, _)| key(&file.path)).collect();
         let Look { records, read, broken_off, .. } = self;
         let report = Report {
             books: records.books.len(),
@@ -340,7 +335,7 @@ impl<'a> Look<'a> {
             broken_off,
             groups: grouped(found),
         };
-        Checked { report, records, files: read.into_iter().map(|(file, _)| file).collect(), here }
+        Checked { report, records, files: read.into_iter().map(|(file, _)| file).collect(), closed }
     }
 
     /// One finding for each book: it says which of its formats are left.
@@ -349,10 +344,11 @@ impl<'a> Look<'a> {
         for &(book, format) in &self.missing {
             books.entry(book).or_default().push(format);
         }
-        let tell = |(at, gone): (usize, Vec<usize>)| {
+        let tell = |(at, mut missing): (usize, Vec<usize>)| {
+            missing.sort_unstable();
             let book = &self.records.books[at];
             let names = |is_gone: bool| {
-                let formats = book.formats.iter().enumerate().filter(|(format, _)| gone.contains(format) == is_gone);
+                let formats = book.formats.iter().enumerate().filter(|(format, _)| missing.contains(format) == is_gone);
                 formats.map(|(_, format)| format.name.as_str()).collect::<Vec<_>>()
             };
             let is = |names: &[&str]| format!("{} {}", names.join(", "), if names.len() == 1 { "is" } else { "are" });
@@ -363,7 +359,7 @@ impl<'a> Look<'a> {
                 [] => format!("{} missing", is(&gone)),
                 left => format!("{} missing, {} there", is(&gone), is(left)),
             };
-            let path = if no_folder { &book.folder } else { &book.formats[first_of(book, &gone)].path };
+            let path = if no_folder { &book.folder } else { &book.formats[missing[0]].path };
             (Kind::Missing, finding(&book.title, path, text))
         };
         books.into_iter().map(tell).collect()
@@ -416,7 +412,7 @@ impl<'a> Look<'a> {
     fn same(&self) -> Vec<(Kind, Finding)> {
         let mut books = BTreeMap::<&str, BTreeMap<usize, &ReadFile>>::new();
         for (file, _) in self.read.iter().filter(|(file, _)| file.size > 0) {
-            if let Some(book) = file.book {
+            if let Some((book, _)) = file.book {
                 books.entry(&file.hash).or_default().entry(book).or_insert(file);
             }
         }
@@ -431,7 +427,7 @@ impl<'a> Look<'a> {
 
     fn named_otherwise(&self) -> Vec<(Kind, Finding)> {
         let tell = |(file, seen): &(ReadFile, Seen)| {
-            let (book, tags) = (&self.records.books[file.book?], seen.tags.as_ref()?);
+            let (book, tags) = (&self.records.books[file.book?.0], seen.tags.as_ref()?);
             // A file that says nothing doesn't say otherwise.
             let title = !tags.title.is_empty() && plain(&tags.title) != plain(&book.title);
             let authors = !tags.authors.is_empty() && people(&tags.authors) != people(&book.authors);
@@ -538,11 +534,6 @@ fn is_text(path: &str) -> bool {
 /// The paths of the files that the records name.
 fn named(records: &Records) -> HashSet<String> {
     records.books.iter().flat_map(|book| &book.formats).map(|format| key(&format.path)).collect()
-}
-
-/// The place of the first of the formats with these names.
-fn first_of(book: &Book, names: &[&str]) -> usize {
-    book.formats.iter().position(|format| names.contains(&format.name.as_str())).unwrap_or_default()
 }
 
 /// Whether the error says that nothing is there, and not that it can't be had.

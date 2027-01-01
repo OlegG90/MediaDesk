@@ -85,7 +85,7 @@ async fn connect(desk: &Desk, login: Login) -> Result<String, String> {
 /// Reads the libraries again. Returns whether there are folders to look for.
 async fn refresh(desk: &Desk, id: &str) -> Result<bool, String> {
     let catalog = find_on(desk, id)?;
-    if catalog.books.is_some() {
+    if !catalog.is_service() {
         return calibre::refresh(desk, &catalog).await.map(|()| false);
     }
     let libraries = ask(&open(login(&catalog)?).await?, |session| session.libraries()).await?;
@@ -111,7 +111,7 @@ fn change(desk: &Desk, before: &Catalog, f: impl FnOnce(&mut Catalog)) -> Result
 /// Removes the catalog with its key or password.
 fn remove(desk: &Desk, id: &str) -> Result<(), String> {
     let catalog = find(desk, id)?;
-    if catalog.books.is_none() {
+    if catalog.is_service() {
         service::forget_secret(&catalog.url)?;
     }
     desk.store.change(|s| {

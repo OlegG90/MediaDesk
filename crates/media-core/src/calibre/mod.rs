@@ -12,6 +12,6 @@ mod snapshots;
 
 pub use check::{check, Checked, Job, Progress};
 pub use files::{below, nearest};
-pub use records::{read, Book, Format, Records, DATABASE};
+pub use records::{read, summary, Book, Format, Records, DATABASE};
 pub use report::{csv, Finding, Group, Kind, Report};
 pub use snapshots::{Kept, Snapshot, Snapshots};
