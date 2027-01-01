@@ -113,6 +113,10 @@ pub fn check(root: &Path, job: &Job) -> Result<Checked, String> {
     // A list that was cut short would make everything after it look lost.
     if !job.is_stopped() {
         look.compare(&disk);
+        if !look.is_in_reach() {
+            // Nothing of it can be told from what is missing.
+            return Err(look.broken_off.unwrap_or_default());
+        }
         look.read_all();
         job.tell(|now| now.comparing = true);
         look.look_again(before);
@@ -167,16 +171,30 @@ impl<'a> Look<'a> {
         }
     }
 
+    /// Whether the library still answers; if not, the check can't go on.
+    fn is_in_reach(&mut self) -> bool {
+        let lost = File::open(self.root.join(DATABASE)).err();
+        self.broken_off = lost.map(|e| format!("The library can’t be reached any more: {e}"));
+        self.broken_off.is_none()
+    }
+
     /// What is wrong without a look into the files.
     fn compare(&mut self, disk: &Disk) {
         let on_disk: HashMap<_, _> = disk.files.iter().map(|file| (key(&file.path), file)).collect();
+        let mut unlisted = Vec::new();
         for (book, record) in self.records.books.iter().enumerate() {
             for (format, one) in record.formats.iter().enumerate() {
                 match on_disk.get(&key(&one.path)) {
                     Some(file) => self.to_read.push(ToRead { path: file.path.clone(), size: file.size, book: Some((book, format)) }),
-                    None => self.missing.push((book, format)),
+                    None => unlisted.push((book, format)),
                 }
             }
+        }
+        for file in unlisted {
+            self.look_for(file);
+        }
+        for (folder, why) in &disk.closed {
+            self.found.push((Kind::Damaged, finding(name_of(folder), folder, format!("The folder can’t be read: {why}"))));
         }
         let named = named(&self.records);
         // The folders above something that isn't only a cover.
@@ -199,7 +217,9 @@ impl<'a> Look<'a> {
                 _ => {}
             }
         }
-        used.extend(disk.data.iter().flat_map(|folder| above(folder)));
+        // Nobody knows what is in these.
+        let unseen = disk.skipped.iter().chain(disk.closed.iter().map(|(folder, _)| folder));
+        used.extend(unseen.flat_map(|folder| above(folder)));
         for book in self.records.books.iter().filter(|book| !book.folder.is_empty()) {
             let folder = key(&book.folder);
             used.extend(above(&folder));
@@ -219,10 +239,24 @@ impl<'a> Look<'a> {
         self.to_read.sort_by_key(|file| key(&file.path));
     }
 
+    /// Looks for a file of the records that isn't in the list: it may be in a
+    /// folder that is a link, or have come only now.
+    fn look_for(&mut self, (book, format): (usize, usize)) {
+        let path = self.records.books[book].formats[format].path.clone();
+        match below(self.root, &path).map(|path| path.metadata()) {
+            Some(Ok(meta)) if meta.is_file() => self.to_read.push(ToRead { path, size: meta.len(), book: Some((book, format)) }),
+            Some(Err(e)) if !is_absence(&e) => self.closed.push((ToRead { path, size: 0, book: Some((book, format)) }, e.to_string())),
+            _ => self.missing.push((book, format)),
+        }
+    }
+
     /// Reads every file, until the check is stopped or the library is gone.
     fn read_all(&mut self) {
-        let all_bytes = self.to_read.iter().map(|file| file.size).sum();
-        self.job.tell(|now| (now.files, now.all_bytes) = (self.to_read.len(), all_bytes));
+        let all_bytes: u64 = self.to_read.iter().map(|file| file.size).sum();
+        self.job.tell(|now| {
+            now.files += self.to_read.len();
+            now.all_bytes += all_bytes;
+        });
         // The texts tell something only where a file is in no record.
         let texts = self.to_read.iter().any(|file| file.book.is_none() && is_text(&file.path));
         let reader = Reader::new(self.root, self.job, texts);
@@ -238,8 +272,7 @@ impl<'a> Look<'a> {
                 }
                 Err(_) if self.job.is_stopped() => break,
                 Err(why) => {
-                    if let Err(e) = File::open(self.root.join(DATABASE)) {
-                        self.broken_off = Some(format!("The library can’t be reached any more: {e}"));
+                    if !self.is_in_reach() {
                         break;
                     }
                     match (why.kind(), file.book) {
@@ -256,27 +289,26 @@ impl<'a> Look<'a> {
     /// Leaves out what is no longer so: Calibre or a syncing program may have
     /// been at work meanwhile.
     fn look_again(&mut self, before: Option<(u64, u64)>) {
-        if self.broken_off.is_some() {
+        if self.broken_off.is_some() || self.job.is_stopped() {
             return;
         }
+        for file in std::mem::take(&mut self.missing) {
+            self.look_for(file);
+        }
+        if !self.to_read.is_empty() {
+            self.read_all();
+        }
         let root = self.root;
-        let meta = |path: &str| below(root, path).map(|path| path.metadata());
-        let mut closed = Vec::new();
-        self.missing.retain(|&(book, format)| {
-            let path = &self.records.books[book].formats[format].path;
-            match meta(path) {
-                Some(Ok(_)) => false,
-                Some(Err(e)) if e.kind() != io::ErrorKind::NotFound && !is_no_folder(&e) => {
-                    closed.push((ToRead { path: path.clone(), size: 0, book: Some((book, format)) }, e.to_string()));
-                    false
-                }
-                _ => true,
-            }
-        });
-        self.closed.extend(closed);
-        let is_there = |path: &str| matches!(meta(path), Some(Ok(_)));
-        self.found.retain(|(_, one)| is_there(&one.path));
-        self.read.retain(|(file, _)| file.book.is_some() || is_there(&file.path));
+        let unknown = self.read.iter().filter(|(file, _)| file.book.is_none()).map(|(file, _)| &file.path);
+        let paths = self.found.iter().map(|(_, one)| &one.path).chain(unknown);
+        let is_gone = |path: &&String| below(root, path).is_none_or(|path| path.symlink_metadata().is_err_and(|e| is_absence(&e)));
+        let gone: HashSet<String> = paths.filter(is_gone).cloned().collect();
+        // Out of reach everything looks gone.
+        if self.broken_off.is_some() || !self.is_in_reach() {
+            return;
+        }
+        self.found.retain(|(_, one)| !gone.contains(&one.path));
+        self.read.retain(|(file, _)| file.book.is_some() || !gone.contains(&file.path));
         if stamp(&root.join(DATABASE)).ok() == before {
             return;
         }
@@ -449,15 +481,16 @@ impl<'a> Reader<'a> {
         let path = below(self.root, &file.path).ok_or(io::ErrorKind::NotFound)?;
         let is_text = is_text(&file.path);
         let near = self.near.as_ref().filter(|_| is_text).map(|folder| folder.path().join("book"));
-        let (size, hash) = self.hash(&path, near.as_deref())?;
-        let seen = if is_text && size > 0 { self.look_into(near.unwrap_or(path), &file.path) } else { Seen::default() };
+        let (size, hash, is_near) = self.hash(&path, near.as_deref())?;
+        let seen = if is_text && size > 0 { self.look_into(near.filter(|_| is_near).unwrap_or(path), &file.path) } else { Seen::default() };
         Ok((size, hash, seen))
     }
 
-    /// Reads the whole file; a copy goes to `near`.
-    fn hash(&self, path: &Path, near: Option<&Path>) -> io::Result<(u64, String)> {
+    /// Reads the whole file. A copy goes to `near`, and the answer says whether it
+    /// is there: without room for it the book is looked into where it is.
+    fn hash(&self, path: &Path, near: Option<&Path>) -> io::Result<(u64, String, bool)> {
         let mut file = File::open(path)?;
-        let mut copy = near.map(File::create).transpose()?;
+        let mut copy = near.and_then(|path| File::create(path).ok());
         let (mut hash, mut size, mut chunk) = (Sha256::new(), 0, vec![0; CHUNK]);
         loop {
             if self.job.is_stopped() {
@@ -468,13 +501,11 @@ impl<'a> Reader<'a> {
                 break;
             }
             hash.update(&chunk[..count]);
-            if let Some(copy) = &mut copy {
-                copy.write_all(&chunk[..count])?;
-            }
+            copy = copy.filter(|mut copy| copy.write_all(&chunk[..count]).is_ok());
             size += count as u64;
             self.job.tell(|now| now.bytes += count as u64);
         }
-        Ok((size, hex(&hash.finalize())))
+        Ok((size, hex(&hash.finalize()), copy.is_some()))
     }
 
     /// `name` tells the type of the book at `path`.
@@ -514,9 +545,9 @@ fn first_of(book: &Book, names: &[&str]) -> usize {
     book.formats.iter().position(|format| names.contains(&format.name.as_str())).unwrap_or_default()
 }
 
-/// A path that goes through a file as if it were a folder.
-fn is_no_folder(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::NotADirectory
+/// Whether the error says that nothing is there, and not that it can't be had.
+fn is_absence(error: &io::Error) -> bool {
+    matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
 }
 
 /// The folders the path is in, the library's own left out, all in small letters.
@@ -787,6 +818,41 @@ mod tests {
         let other = before.map(|(size, time)| (size, time + 1));
         look.look_again(other);
         assert_eq!(look.finish(true).report.groups, []);
+    }
+
+    #[test]
+    fn reads_a_file_that_came_only_while_it_was_checked() {
+        let library = Sample::whole();
+        let pdf = library.file(3, "pdf");
+        library.rename(&pdf, "aside");
+        let job = Job::default();
+        let mut look = Look::new(library.root(), records::read(library.root()).unwrap(), &job);
+        look.compare(&files::walk(library.root(), &|| true).unwrap());
+        look.read_all();
+        library.rename("aside", &pdf);
+        look.look_again(stamp(&library.place(DATABASE)).ok());
+        let checked = look.finish(false);
+        assert_eq!((checked.report.files, checked.report.groups), (4, vec![]));
+    }
+
+    #[test]
+    fn says_which_folder_was_not_looked_into() {
+        let library = Sample::whole();
+        let mut disk = files::walk(library.root(), &|| true).unwrap();
+        // As if one couldn't be listed, with a book that no record names.
+        disk.closed.push(("Nobody/Closed (9)".into(), "no".into()));
+        disk.folders.push("Nobody".into());
+        disk.files.retain(|file| !file.path.starts_with("J. Doe/"));
+        std::fs::create_dir_all(library.place("Nobody/Closed (9)")).unwrap();
+        let job = Job::default();
+        let mut look = Look::new(library.root(), records::read(library.root()).unwrap(), &job);
+        look.compare(&disk);
+        look.read_all();
+        look.look_again(stamp(&library.place(DATABASE)).ok());
+        let report = look.finish(false).report;
+        assert_eq!(found(&report, Kind::Damaged), ["Closed (9): The folder can’t be read: no"]);
+        // A book of the records is found by its name all the same.
+        assert_eq!((report.files, report.groups.len()), (4, 1));
     }
 
     #[test]

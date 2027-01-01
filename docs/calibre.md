@@ -32,7 +32,7 @@ Calibre's own files aren't findings: `metadata.db`, `metadata_db_prefs_backup.js
 | Group | Weight | What is in it |
 |---|---|---|
 | **Books without their file** | Error | A record whose file, or whole folder, isn't there. It says which formats are left |
-| **Damaged books** | Error | A file that is empty or can't be read, and the errors of [Check books](checks.md#check-books) in EPUB and FB2. Its warnings are left out: they aren't marks of a failed copy |
+| **Damaged books** | Error | A file that is empty or can't be read, a folder that can't be listed, and the errors of [Check books](checks.md#check-books) in EPUB and FB2. Its warnings are left out: they aren't marks of a failed copy |
 | **Files that Calibre doesn't know** | Warning | A book's file that no record names, also one in the folder of a book that Calibre has. Each is one of three: **the same file** as a book in the records, **the same text** as one, or **the only copy here**. Two such files that are the same say so of each other, and a damaged EPUB or FB2 is said to be damaged |
 | **Folders without a book** | Warning | No record names the folder, and no book is in it; at most a cover and `metadata.opf` |
 | **Traces of syncing** | Warning | Conflict copies (`*.sync-conflict-*` of Syncthing), files that didn't finish (`.syncthing.*.tmp`, `*.part`, `*.crdownload`), and empty files that no record names. The names that MEGA uses are added once they were seen on real files |

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import {
-  counted, day, done, moment, place, steps, summary,
+  brief, counted, day, done, moment, place, steps, summary,
   type Finding, type Group, type Outcome, type Progress, type Snapshot,
 } from './library-report'
 import { attempt, button, el, redraw, whenReleased } from './shared/dom'
@@ -60,18 +60,18 @@ export class LibraryCheckPage {
     this.element.append(el('div', 'page-head', crumbs, this.buttons), this.path, this.error, this.status, this.content)
   }
 
-  /** The groups of findings of the last check, when there is a result. */
-  get found(): Group[] | undefined {
-    return this.outcome?.report.groups
+  /** What came of the last check, in a few words. */
+  get brief(): string | undefined {
+    return this.outcome ? brief(this.outcome) : undefined
   }
 
   /** Follows a check that runs already, or has the result of one that is over. */
   async load(): Promise<void> {
-    const before = this.check
     this.check = await invoke<Check | null>('library_check')
     if (!this.check) this.outcome = null
     else if (this.check.running) void this.watch()
-    else if (!this.outcome || before?.running) await this.read()
+    // A snapshot may have been deleted meanwhile.
+    else await this.read()
   }
 
   /** Checks the library of a catalog, or a copy of it in another folder. */
@@ -186,7 +186,7 @@ export class LibraryCheckPage {
     if (kept !== null) plain.push(['The snapshot is saved. The next checks are compared with it.'])
     if (copyOf) {
       const end = isAnother
-        ? '. The library in it is another one, so it isn’t compared with the snapshots.'
+        ? '. It is another library, or its own id can’t be read, so it isn’t compared with the snapshots.'
         : '. It isn’t added to Catalogs and is compared with the snapshots of that library.'
       plain.push([isAnother ? 'This was checked as a copy of ' : 'This is a copy of the library in ', el('span', 'mono', copyOf), end])
     }

@@ -159,8 +159,15 @@ impl Checked {
         // Those of the library now that stand for one of the snapshot.
         let mut told = HashSet::new();
 
-        for old in then.files.iter().filter(|old| !here.contains(old.hash.as_str())) {
+        let before: HashSet<&str> = then.files.iter().map(|old| old.hash.as_str()).collect();
+        for old in &then.files {
             let at_path = now.get(&key(&old.path)).copied();
+            // Its contents may be here twice, and one of the two be another now. But
+            // two files that only changed places are what they were.
+            let is_new = at_path.is_some_and(|file| !before.contains(file.hash.as_str()));
+            if here.contains(old.hash.as_str()) && !is_new {
+                continue;
+            }
             if at_path.is_none() && self.here.contains(&key(&old.path)) {
                 // It is there and can't be read: that is said already.
                 continue;
@@ -179,7 +186,6 @@ impl Checked {
             }
         }
 
-        let before: HashSet<&str> = then.files.iter().map(|old| old.hash.as_str()).collect();
         for file in self.files.iter().filter(|file| !before.contains(file.hash.as_str()) && !told.contains(file.path.as_str())) {
             let (kind, text) = match once.get(file.hash.as_str()) {
                 Some(taken) => (Kind::Back, format!("Was here on {}", day(*taken))),
@@ -333,6 +339,17 @@ mod tests {
                 "New loose.txt: 3 bytes",
             ]
         );
+    }
+
+    #[test]
+    fn a_change_is_told_also_when_the_old_contents_are_elsewhere() {
+        let kept = Shelf::new();
+        kept.keep(DAY);
+        let library = &kept.0;
+        let pdf = library.file(3, "pdf");
+        library.copy(&pdf, "copy.pdf");
+        library.write(&pdf, "overwritten");
+        assert_eq!(kept.since(DAY), ["Changed Old Maps - J. Doe.pdf: The file, not its record"]);
     }
 
     #[test]

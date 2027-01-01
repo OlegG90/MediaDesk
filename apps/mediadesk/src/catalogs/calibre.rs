@@ -39,7 +39,16 @@ async fn books(path: PathBuf) -> Result<Books, String> {
 /// Reads again how many books there are. What was read last stays when it can't be.
 pub(super) async fn refresh(desk: &Desk, catalog: &Catalog) -> Result<(), String> {
     let books = books(PathBuf::from(&catalog.url)).await?;
-    change(desk, catalog, |catalog| catalog.books = Some(books))
+    change(desk, catalog, |catalog| keep(catalog, books))
+}
+
+/// Keeps what was read of the library. Its id stays when a broken database no
+/// longer says it: the snapshots are wanted just then.
+fn keep(catalog: &mut Catalog, mut books: Books) {
+    if let Some(before) = catalog.books.take().filter(|_| books.library.is_empty()) {
+        books.library = before.library;
+    }
+    catalog.books = Some(books);
 }
 
 /// The folder at an address the user gave, opened once Windows has signed in to
@@ -85,8 +94,20 @@ pub(crate) fn snapshots(desk: State<Desk>, snapshots: State<Snapshots>, id: Stri
 
 /// Deletes the snapshot of the library that was made at that time.
 #[tauri::command(async)]
-pub(crate) fn delete_snapshot(desk: State<Desk>, snapshots: State<Snapshots>, id: String, taken: u64) -> CmdResult<()> {
-    snapshots.delete(&library_of(&desk, &id)?, taken)
+pub(crate) fn delete_snapshot(
+    desk: State<Desk>,
+    check: State<LibraryCheck>,
+    snapshots: State<Snapshots>,
+    id: String,
+    taken: u64,
+) -> CmdResult<()> {
+    let library = library_of(&desk, &id)?;
+    snapshots.delete(&library, taken)?;
+    // The check can be kept again.
+    if let Some(run) = check.0.lock().unwrap().as_mut().filter(|run| run.library == library && run.kept == Some(taken)) {
+        run.kept = None;
+    }
+    Ok(())
 }
 
 /// The check that runs, or the last one: there is one at a time.
@@ -97,7 +118,7 @@ struct Run {
     job: Arc<Job>,
     /// The id of the catalog.
     catalog: String,
-    /// The library's own id, as the catalog has it.
+    /// The library's own id, as the catalog has it, or as the check has read it since.
     library: String,
     /// The folder that is checked.
     folder: PathBuf,
@@ -163,6 +184,10 @@ impl LibraryCheck {
     fn end(&self, job: &Arc<Job>, outcome: Result<Checked, String>) {
         let mut run = self.0.lock().unwrap();
         if let Some(run) = run.as_mut().filter(|run| Arc::ptr_eq(&run.job, job)) {
+            // Calibre gives a library a new id when it is made anew.
+            if let Some(checked) = outcome.as_ref().ok().filter(|checked| run.copy_of.is_none() && !checked.library().is_empty()) {
+                run.library = checked.library().into();
+            }
             run.outcome = Some(outcome);
         }
     }
@@ -201,7 +226,7 @@ pub(crate) async fn check_library(
         if let (Ok(checked), false) = (&checked, is_copy) {
             let books = Books { library: checked.library().into(), count: checked.report.books };
             // A count that couldn’t be kept is read again with the page.
-            let _ = change(&app.state::<Desk>(), &catalog, |catalog| catalog.books = Some(books));
+            let _ = change(&app.state::<Desk>(), &catalog, |catalog| keep(catalog, books));
         }
         app.state::<LibraryCheck>().end(&job, checked);
     });
@@ -243,7 +268,7 @@ pub(crate) fn library_report(
 
 fn result(run: &Run, checked: &Checked, snapshots: &Snapshots, since: Option<u64>, zone: i64) -> Outcome {
     let is_another = run.copy_of.is_some() && checked.library() != run.library;
-    let mut all = if is_another { Vec::new() } else { snapshots.of(checked.library()) };
+    let mut all = if is_another { Vec::new() } else { snapshots.of(&run.library) };
     // It doesn't differ from itself.
     all.retain(|one| Some(one.taken) != run.kept);
     let since = since.filter(|since| all.iter().any(|one| one.taken == *since)).or(all.last().map(|one| one.taken));
@@ -332,6 +357,15 @@ mod tests {
         // No key is looked for, so none has to be there.
         super::super::remove(&desk, "catalog-1").unwrap();
         assert_eq!(desk.store.read(|s| s.catalogs.len()), 1);
+    }
+
+    #[test]
+    fn a_broken_database_does_not_lose_the_id() {
+        let mut catalog = Catalog { id: "c".into(), service: "calibre".into(), url: "D:".into(), user: None, libraries: vec![], books: Some(books()) };
+        keep(&mut catalog, Books { library: String::new(), count: 2 });
+        assert_eq!(catalog.books, Some(Books { library: "an-id".into(), count: 2 }));
+        keep(&mut catalog, Books { library: "other".into(), count: 1 });
+        assert_eq!(catalog.books, Some(Books { library: "other".into(), count: 1 }));
     }
 
     #[test]

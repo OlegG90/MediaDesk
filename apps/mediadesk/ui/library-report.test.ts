@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { done, place, steps, summary, type Group, type Progress, type Report } from './library-report'
+import { brief, done, place, steps, summary, type Group, type Progress, type Report } from './library-report'
 
 const group = (weight: Group['weight'], count: number): Group => ({
   kind: 'missing',
@@ -21,6 +21,18 @@ describe('summary', () => {
   it('doesn’t call a part of a check all of it', () => {
     expect(summary({ ...report, stopped: true })).toContain('so far')
     expect(summary({ ...report, damage: 'malformed' })).toContain('the database isn’t whole')
+  })
+})
+
+describe('brief', () => {
+  const outcome = { report, snapshots: [], since: null, changes: [], isAnother: false, canKeep: true, kept: null }
+
+  it('says all that matters of a check', () => {
+    expect(brief(outcome)).toBe('nothing wrong')
+    expect(brief({ ...outcome, report: { ...report, stopped: true } })).toBe('the check was stopped; nothing wrong so far')
+    expect(brief({ ...outcome, report: { ...report, damage: 'x' }, changes: [group('error', 2), group(null, 1)] })).toBe(
+      'the database isn’t whole; nothing wrong; 2 files gone since the snapshot',
+    )
   })
 })
 

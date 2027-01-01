@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { LibraryCheckPage, SnapshotsDialog } from './library-check'
-import { counted, day, done, weighed, type Snapshot } from './library-report'
+import { counted, day, done, type Snapshot } from './library-report'
 import { pickInto } from './media/sources'
 import { attempt, button, el, find, redraw, whenReleased } from './shared/dom'
 import { FormDialog } from './shared/form-dialog'
@@ -290,8 +290,8 @@ export class CatalogsPage {
       const what = check.copyOf ? 'The copy' : 'The library'
       if (check.running) lines.push(el('div', '', `${what} is being checked: ${Math.floor(done(check.progress) * 100)}%`))
       else {
-        const found = this.check.found
-        lines.push(el('div', '', found ? `${what} was checked: ${weighed(found)}` : `${what} couldn’t be checked`))
+        const brief = this.check.brief
+        lines.push(el('div', '', brief ? `${what} was checked: ${brief}` : `${what} couldn’t be checked`))
         quiet('Show result', () => this.openCheck(() => this.check.show()))
       }
     }

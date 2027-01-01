@@ -48,12 +48,15 @@ pub(super) struct OnDisk {
 pub(super) struct Disk {
     pub files: Vec<OnDisk>,
     pub folders: Vec<String>,
-    /// The folders for what the user keeps with a book. What is in them is theirs.
-    pub data: Vec<String>,
+    /// What is in a folder and isn't looked into: links, folders that begin with
+    /// a dot, and those for what the user keeps with a book.
+    pub skipped: Vec<String>,
+    /// Folders that can't be listed, with why.
+    pub closed: Vec<(String, String)>,
 }
 
-/// Lists the library. A folder in it that can't be read is left out: what should
-/// be there is looked for by its name later. `go_on` is asked before each folder.
+/// Lists the library. Fails when its own folder can't be listed. `go_on` is asked
+/// before each folder.
 pub(super) fn walk(root: &Path, go_on: &dyn Fn() -> bool) -> io::Result<Disk> {
     let mut disk = Disk::default();
     let mut waiting = vec![String::new()];
@@ -62,27 +65,34 @@ pub(super) fn walk(root: &Path, go_on: &dyn Fn() -> bool) -> io::Result<Disk> {
             break;
         }
         let is_top = folder.is_empty();
-        let Ok(items) = std::fs::read_dir(root.join(&folder)).and_then(|items| items.collect::<io::Result<Vec<_>>>()) else {
-            if is_top {
-                std::fs::read_dir(root)?;
+        let items = match std::fs::read_dir(root.join(&folder)).and_then(|items| items.collect::<io::Result<Vec<_>>>()) {
+            Ok(items) => items,
+            Err(e) if is_top => return Err(e),
+            Err(e) => {
+                disk.closed.push((folder, e.to_string()));
+                continue;
             }
-            continue;
         };
+        if !is_top {
+            disk.folders.push(folder.clone());
+        }
         for item in items {
             let Ok(meta) = item.metadata() else { continue };
             let name = item.file_name().to_string_lossy().into_owned();
             let small = name.to_lowercase();
             let path = if is_top { name } else { format!("{folder}/{name}") };
             if meta.is_dir() {
-                let is_foreign = small.starts_with('.') || FOREIGN.contains(&small.as_str());
-                if !is_top && small == DATA {
-                    disk.data.push(path);
-                } else if !is_foreign && !is_link_or_system(&meta) {
-                    disk.folders.push(path.clone());
-                    waiting.push(path);
+                if FOREIGN.contains(&small.as_str()) {
+                    continue;
                 }
+                let is_skipped = small.starts_with('.') || (!is_top && small == DATA) || is_link_or_system(&meta);
+                if is_skipped { &mut disk.skipped } else { &mut waiting }.push(path);
             } else if !(is_top && is_own(&small)) && !LITTER.contains(&small.as_str()) && !small.ends_with(PART) {
-                // A link says its own size, not that of its file.
+                // A link says its own size, not that of its file, and may be one to a folder.
+                if meta.is_symlink() && item.path().is_dir() {
+                    disk.skipped.push(path);
+                    continue;
+                }
                 let size = if meta.is_symlink() { item.path().metadata().map_or(0, |meta| meta.len()) } else { meta.len() };
                 disk.files.push(OnDisk { path, size });
             }

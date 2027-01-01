@@ -99,6 +99,19 @@ export function summary({ books, files, damage, groups, stopped, brokenOff }: Re
   return `Nothing was changed. ${counted(books, 'book')} and ${counted(files, 'file')} ${were} checked; ${database}. ${end}`
 }
 
+/** What the card of a library says of its last check. */
+export function brief({ report, changes }: Outcome): string {
+  const { groups, damage, stopped, brokenOff } = report
+  const gone = sum(changes, 'error')
+  const parts = [
+    stopped ? 'the check was stopped' : brokenOff ? 'the check broke off' : '',
+    damage === null ? '' : 'the database isn’t whole',
+    weighed(groups) + (stopped || brokenOff ? ' so far' : ''),
+    gone ? `${counted(gone, 'file')} gone since the snapshot` : '',
+  ]
+  return parts.filter(Boolean).join('; ')
+}
+
 export interface Step {
   label: string
   note: string
