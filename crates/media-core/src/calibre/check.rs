@@ -806,7 +806,8 @@ mod tests {
         assert_eq!((look.missing.len(), look.read.iter().filter(|(file, _)| file.book.is_none()).count()), (1, 1));
         library.rename("aside", &pdf);
         library.record(6, "New", &["J. Doe"], &["PDF"]);
-        let other = before.map(|(size, time)| (size, time + 1));
+        // No size that a database can have: times are in seconds, and the next one may have come.
+        let other = before.map(|(size, time)| (size + 1, time));
         look.look_again(other);
         assert_eq!(look.finish(true).report.groups, []);
     }
