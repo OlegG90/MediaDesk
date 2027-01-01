@@ -2,7 +2,7 @@
 //! files are changed, never the database.
 
 use super::check::{Checked, Job};
-use super::files::{below, folder_of, has_no_book, key, COVER_FILE};
+use super::files::{below, folder_of, has_no_book, is_within, key, COVER_FILE};
 use super::records::{self, Book, Records, DATABASE};
 use super::report::{grouped, Case, Finding, Fix, Kind, Stamp};
 use crate::books::{self, BookEdit, GapKind, Mend};
@@ -10,7 +10,7 @@ use crate::carry::{change_after, TakeAway};
 use crate::checks::{self, Remedy};
 use crate::tools::stamp;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::io;
 use std::path::Path;
 
@@ -174,27 +174,16 @@ impl Now {
     }
 }
 
-/// Fails when something is wrong that wasn't before. The lines a finding names
-/// may be others by now.
+/// Fails when something is wrong that wasn't before.
 fn nothing_new(before: &[checks::Finding], after: &[checks::Finding]) -> Result<(), String> {
-    let count = |all: &[checks::Finding]| {
-        let mut counts = HashMap::<_, usize>::new();
-        for one in all {
-            let place: String = one.place.chars().filter(|one| !one.is_ascii_digit()).collect();
-            *counts.entry((one.text.clone(), place)).or_default() += 1;
-        }
-        counts
-    };
-    let before = count(before);
-    match count(after).into_iter().find(|(what, many)| before.get(what).is_none_or(|old| many > old)) {
-        Some(((text, _), _)) => Err(format!("the new file would have something wrong that this one hasn’t, so it was left as it was: {text}")),
+    match checks::newly_wrong(before, after) {
+        Some(one) => Err(format!("the new file would have something wrong that this one hasn’t, so it was left as it was: {}", one.text)),
         None => Ok(()),
     }
 }
 
 fn delete_folder(folder: &Path, path: &str, now: &Records, bin: Option<TakeAway>) -> Result<(), String> {
-    let inside = key(path) + "/";
-    if now.books.iter().any(|book| (key(&book.folder) + "/").starts_with(&inside)) {
+    if now.books.iter().any(|book| is_within(&key(&book.folder), &key(path))) {
         return Err("Calibre has a book there by now".into());
     }
     if path.is_empty() || !has_no_book(folder) {
@@ -214,32 +203,14 @@ fn take(path: &Path, bin: Option<TakeAway>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::super::check::check;
-    use super::super::sample::Sample;
+    use super::super::sample::{Sample, State};
     use super::*;
-    use sha2::{Digest, Sha256};
-    use std::collections::BTreeMap;
     use std::path::PathBuf;
     use tempfile::{tempdir, TempDir};
 
-    /// Every file of the library with what is in it.
-    fn state(library: &Sample) -> BTreeMap<String, Vec<u8>> {
-        let (mut all, mut waiting) = (BTreeMap::new(), vec![library.root().to_path_buf()]);
-        while let Some(folder) = waiting.pop() {
-            for item in std::fs::read_dir(folder).unwrap().map(|item| item.unwrap().path()) {
-                if item.is_dir() {
-                    waiting.push(item);
-                } else {
-                    let name = item.strip_prefix(library.root()).unwrap().to_string_lossy().replace('\\', "/");
-                    all.insert(name, Sha256::digest(std::fs::read(item).unwrap()).to_vec());
-                }
-            }
-        }
-        all
-    }
-
     /// The paths that are no longer as they were.
-    fn changed(before: &BTreeMap<String, Vec<u8>>, library: &Sample) -> Vec<String> {
-        let after = state(library);
+    fn changed(before: &State, library: &Sample) -> Vec<String> {
+        let after = library.state();
         let all: std::collections::BTreeSet<_> = before.keys().chain(after.keys()).collect();
         all.into_iter().filter(|path| before.get(*path) != after.get(*path)).cloned().collect()
     }
@@ -294,11 +265,11 @@ mod tests {
         library.write(&finished, "a co");
         library.write(&trace("gone.epub.part"), "half");
         library.write(&trace("empty.epub"), "");
-        let before = state(&library);
+        let before = library.state();
         let mut checked = checked(&library);
-        let ticked = [(trace("empty.epub"), true), (same.clone(), true), (finished.clone(), true)];
-        let unticked = [(trace("gone.epub.part"), false), (other.clone(), false)];
-        assert_eq!(offered(&checked, Kind::Traces, Fix::Delete), [finished_last(ticked), unticked.to_vec()].concat());
+        let ticked = vec![(trace("empty.epub"), true), (same.clone(), true), (finished.clone(), true)];
+        let unticked = vec![(trace("gone.epub.part"), false), (other.clone(), false)];
+        assert_eq!(offered(&checked, Kind::Traces, Fix::Delete), [ticked, unticked].concat());
         // Only those that were chosen, and they can be had back.
         let bin = Bin::new();
         let chosen = [same.clone(), finished.clone()];
@@ -311,14 +282,7 @@ mod tests {
         assert_eq!(offered(&checked, Kind::Traces, Fix::Delete).len(), 3);
         assert_eq!(all(&mut checked, Kind::Traces, Fix::Delete, None).done, 3);
         assert_eq!(checked.report.groups, []);
-        assert_eq!(state(&library), state(&Sample::whole()).into_keys().map(|path| (path.clone(), before[&path].clone())).collect());
-    }
-
-    /// In the order of the paths, which the page shows them in.
-    fn finished_last(ticked: [(String, bool); 3]) -> Vec<(String, bool)> {
-        let mut all = ticked.to_vec();
-        all.sort_by_key(|(path, _)| path.to_lowercase());
-        all
+        assert_eq!(library.state(), Sample::whole().state().into_keys().map(|path| (path.clone(), before[&path].clone())).collect());
     }
 
     #[test]
@@ -357,7 +321,7 @@ mod tests {
         library.record(5, "Left", &["Somebody"], &[]);
         library.open().execute("UPDATE books SET path = 'Somebody/Left (11)' WHERE id = 5", []).unwrap();
         library.write("Nobody/Left (10)/new.epub", "new");
-        let before = state(&library);
+        let before = library.state();
         let fixed = all(&mut checked, Kind::Unknown, Fix::Delete, None);
         assert_eq!(whys(&fixed), ["it has changed since the check", "Calibre has it among its books by now"]);
         assert_eq!((fixed.done, changed(&before, &library)), (1, vec![at("c.pdf")]));
@@ -380,7 +344,7 @@ mod tests {
     #[test]
     fn deletes_folders_without_a_book() {
         let library = Sample::whole();
-        let before = state(&library);
+        let before = library.state();
         library.write("Nobody/Left (9)/cover.jpg", "a cover");
         let mut checked = checked(&library);
         let bin = Bin::new();
@@ -396,7 +360,7 @@ mod tests {
         library.epub(&epub, "River Stones", "Marko S. Made-Up, Jr. Sample", "river");
         library.fb2(&fb2, "Степ", "Невідомо", "степ");
         library.open().execute("INSERT OR IGNORE INTO authors (name) VALUES ('Олена Вигадана')", []).unwrap();
-        let before = state(&library);
+        let before = library.state();
         let mut checked = checked(&library);
         // One name with both people isn't the two of the record.
         assert_eq!(offered(&checked, Kind::Named, Fix::Tags), [(epub.clone(), false), (fb2.clone(), false)]);
@@ -438,7 +402,7 @@ mod tests {
         library.open().execute("UPDATE books SET title = 'Another one, and longer' WHERE id = 2", []).unwrap();
         // The same second and the same size would hide it.
         library.open().execute_batch("CREATE TABLE more (x); INSERT INTO more VALUES (zeroblob(20000))").unwrap();
-        let before = state(&library);
+        let before = library.state();
         assert_eq!(whys(&all(&mut checked, Kind::Named, Fix::Tags, None)), ["its record has changed since the check"]);
         assert_eq!(changed(&before, &library), Vec::<String>::new());
     }
@@ -462,7 +426,7 @@ mod tests {
         let texts: Vec<_> = checked.report.groups[0].findings().map(|one| one.text.as_str()).collect();
         assert_eq!(texts, ["The picture of the cover isn’t in the file (#c.jpg)", "2 pictures aren’t in the file (#a.jpg, #b.jpg)"]);
         // What is beside the book may be no picture.
-        let before = state(&library);
+        let before = library.state();
         assert_eq!(whys(&all(&mut checked, Kind::Pictures, Fix::Cover, None)), ["cover.jpg isn’t a JPEG picture"]);
         assert_eq!(changed(&before, &library), Vec::<String>::new());
         // The cover has a fix of its own, and stays when the others go.
@@ -472,7 +436,7 @@ mod tests {
         std::fs::write(library.place(&fb2), whole).unwrap();
         let mut checked = super::tests::checked(&library);
         std::fs::write(library.place(&format!("{}/cover.jpg", library.folder(2))), b"\xFF\xD8\xFF made up").unwrap();
-        let before = state(&library);
+        let before = library.state();
         assert_eq!(all(&mut checked, Kind::Pictures, Fix::Cover, None).done, 1);
         assert_eq!(offered(&checked, Kind::Pictures, Fix::Cover), []);
         assert_eq!(all(&mut checked, Kind::Pictures, Fix::Gaps, None).done, 1);
@@ -492,7 +456,7 @@ mod tests {
         let (epub, fb2) = (library.file(1, "epub"), library.file(2, "fb2"));
         crate::books::sample::identified(&library.place(&epub), "River Stones", "Marko Made-Up &amp; Sample, Jr.", "river", " ");
         rewrite(&library, &fb2, "<book-title>Степова зоря</book-title>", "");
-        let before = state(&library);
+        let before = library.state();
         let mut checked = checked(&library);
         assert_eq!(offered(&checked, Kind::Damaged, Fix::Repair), [(epub.clone(), true)]);
         assert_eq!(offered(&checked, Kind::Damaged, Fix::Tags), [(fb2.clone(), true)]);

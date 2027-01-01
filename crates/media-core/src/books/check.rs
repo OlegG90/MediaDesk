@@ -1,6 +1,6 @@
 //! Check books, the check for EPUB and FB2.
 
-use super::{epub, is_epub, look, FORMATS};
+use super::{look, mend, Mend, FORMATS};
 use crate::checks::{Check, Checked};
 use crate::library::Entry;
 use crate::media::FileKind;
@@ -31,10 +31,7 @@ impl Check for CheckBooks {
     }
 
     fn repair(&self, file: &Entry, to: &Path) -> Result<(), String> {
-        if !is_epub(&file.name) {
-            return Err("an FB2 can't be repaired".into());
-        }
-        epub::repair(&file.path, to)
+        mend(&file.path, to, &file.name, Mend::Repair)
     }
 }
 
@@ -42,7 +39,7 @@ impl Check for CheckBooks {
 mod tests {
     use super::super::archive::Archive;
     use super::super::sample::{self, FB2, OPF};
-    use super::super::{mend, GapKind, Mend};
+    use super::super::{epub, GapKind};
     use super::*;
     use crate::checks::{Remedy, Weight};
     use std::path::PathBuf;

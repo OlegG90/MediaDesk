@@ -163,18 +163,14 @@ export class LibraryCheckPage {
     }
     if (!check.running && outcome) this.showIgnored(outcome)
     else this.ignored.replaceChildren()
+    if (check.running) redraw(this.buttons, [act('', 'Stop', () => void invoke('stop_library_check').catch(console.error))], idOf)
     if (check.running && check.fixing) {
       const { read, files, reading } = check.progress
-      redraw(this.buttons, [act('', 'Stop', () => void invoke('stop_library_check').catch(console.error))], idOf)
       this.say('The files that you ticked are being changed. Stop leaves the rest as they are.')
-      const bar = el('progress')
-      bar.setAttribute('aria-label', 'Progress')
-      bar.value = done(check.progress, true)
-      this.content.replaceChildren(bar, el('p', 'note muted', files ? `${read.toLocaleString('en')} of ${files.toLocaleString('en')} · ${place(reading)}` : ''))
+      this.content.replaceChildren(progressBar(done(check.progress, true)), el('p', 'note muted', files ? `${read.toLocaleString('en')} of ${files.toLocaleString('en')} · ${place(reading)}` : ''))
       return
     }
     if (check.running) {
-      redraw(this.buttons, [act('', 'Stop', () => void invoke('stop_library_check').catch(console.error))], idOf)
       this.say('Checking. Nothing is changed in the library, and you can go on with other work in Media Desk.')
       this.content.replaceChildren(...this.progress(check.progress))
       return
@@ -197,16 +193,13 @@ export class LibraryCheckPage {
   }
 
   private progress(progress: Progress): HTMLElement[] {
-    const bar = el('progress')
-    bar.setAttribute('aria-label', 'Progress')
-    bar.value = done(progress)
     const looks = { done: ['check', 'good'], now: ['clock', 'accent'], later: undefined } as const
     const rows = steps(progress).map(({ label, note, state }) => {
       const look = looks[state]
       const sign = el('span', `sign ${look?.[1] ?? ''}`, ...(look ? [icon(look[0], state === 'done' ? 'Done' : 'Now')] : []))
       return el('li', state, sign, el('span', 'grow', label), el('span', 'note muted', note))
     })
-    return [bar, el('ol', 'check-steps', ...rows)]
+    return [progressBar(done(progress)), el('ol', 'check-steps', ...rows)]
   }
 
   /** What is to be known before the findings are read. */
@@ -265,7 +258,7 @@ export class LibraryCheckPage {
     })
     toggle.dataset.id = 'ignored'
     toggle.setAttribute('aria-expanded', String(isOpen))
-    const rows = ignored.flatMap(({ kind, label, parts }) =>
+    const rows = (isOpen ? ignored : []).flatMap(({ kind, label, parts }) =>
       parts.flatMap(({ findings }) =>
         findings.map((finding) => {
           const back = button('quiet', ['Take back'], () => void this.ignore(kind, finding, false))
@@ -323,8 +316,7 @@ export class LibraryCheckPage {
   private part(kind: string, id: string, { what, fix, findings }: Part, now?: Outcome): HTMLElement {
     const can = fix !== null && !!now?.fixes.includes(fix)
     const keyOf = (finding: Finding): string => `${kind} ${fix} ${finding.path}`
-    // What can't be had back is ticked only by the user.
-    const isOn = (finding: Finding): boolean => this.ticks.get(keyOf(finding)) ?? (finding.ticked && !!now?.hasBin)
+    const isOn = (finding: Finding): boolean => this.ticks.get(keyOf(finding)) ?? finding.ticked
     const tick = (name: string, dataId: string, on: boolean, change: (on: boolean) => void): HTMLInputElement => {
       const box = el('input')
       box.type = 'checkbox'
@@ -410,6 +402,13 @@ export class LibraryCheckPage {
   private async save(): Promise<void> {
     await attempt(this.error, () => invoke('save_findings', { since: this.since, zone: zone() }))
   }
+}
+
+function progressBar(value: number): HTMLProgressElement {
+  const bar = el('progress')
+  bar.setAttribute('aria-label', 'Progress')
+  bar.value = value
+  return bar
 }
 
 /** A snapshot by its day, with the time where the day has more of them. */

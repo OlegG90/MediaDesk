@@ -178,6 +178,11 @@ pub(super) fn folder_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)
 }
 
+/// Whether the path is the folder, or in it.
+pub(super) fn is_within(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 /// The path in small letters, for Windows, which doesn't tell them apart.
 pub(super) fn key(path: &str) -> String {
     path.to_lowercase()

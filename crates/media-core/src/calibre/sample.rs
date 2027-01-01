@@ -3,8 +3,13 @@
 use super::records::DATABASE;
 use crate::books::sample as books;
 use rusqlite::{params, Connection};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 use tempfile::{tempdir, TempDir};
+
+/// The contents and the time of every file, by its path.
+pub type State = BTreeMap<String, (Vec<u8>, Option<SystemTime>)>;
 
 /// A library in a folder of its own, gone with it.
 pub struct Sample(TempDir);
@@ -114,6 +119,21 @@ impl Sample {
     pub fn rename(&self, from: &str, to: &str) {
         std::fs::create_dir_all(self.place(to).parent().unwrap()).unwrap();
         std::fs::rename(self.place(from), self.place(to)).unwrap();
+    }
+
+    /// The contents and the time of everything in it, by its path.
+    pub fn state(&self) -> State {
+        let (mut all, mut waiting) = (BTreeMap::new(), vec![self.root().to_path_buf()]);
+        while let Some(path) = waiting.pop() {
+            let meta = path.metadata().unwrap();
+            let name = path.strip_prefix(self.root()).unwrap().to_string_lossy().replace('\\', "/");
+            if meta.is_dir() {
+                waiting.extend(std::fs::read_dir(&path).unwrap().map(|item| item.unwrap().path()));
+                continue;
+            }
+            all.insert(name, (std::fs::read(&path).unwrap(), meta.modified().ok()));
+        }
+        all
     }
 
     pub fn remove(&self, path: &str) {

@@ -85,8 +85,8 @@ pub(super) enum Case {
     Leftover,
     /// Of syncing, and the only one of its kind.
     Differs,
-    SameFile,
-    SameText,
+    /// The same as a file of a book.
+    Copy,
     OnlyCopy,
     NoBook,
     Twice,
@@ -110,8 +110,7 @@ impl Case {
             Case::Gap => ("Nobody has these pictures here. Another copy of the book may have them.", Some(Fix::Gaps), false),
             Case::Leftover => ("Nothing is lost with these.", Some(Fix::Delete), true),
             Case::Differs => ("Look at these first: they aren’t the same as a file that is here.", Some(Fix::Delete), false),
-            Case::SameFile => ("Calibre has these books: the same file, or the same text.", Some(Fix::Delete), true),
-            Case::SameText => (Case::SameFile.words().0, Some(Fix::Delete), false),
+            Case::Copy => ("Calibre has these books: the same file, or the same text.", Some(Fix::Delete), true),
             Case::OnlyCopy => ("The only copies here. Add them in Calibre, then check again.", None, false),
             Case::NoBook => ("No book is lost with these.", Some(Fix::Delete), true),
             Case::Twice => ("Remove the one you don’t need in Calibre.", None, false),
@@ -208,8 +207,7 @@ pub(super) fn grouped(found: Vec<(Kind, Finding)>) -> Vec<Group> {
     }
     let group = |(kind, mut findings): (Kind, Vec<Finding>)| {
         // By what can be done, and by path in that.
-        let place = |one: &Finding| if one.case == Case::SameText { Case::SameFile } else { one.case };
-        findings.sort_by_cached_key(|one| (place(one), one.path.to_lowercase()));
+        findings.sort_by_cached_key(|one| (one.case, one.path.to_lowercase()));
         let mut parts: Vec<Part> = Vec::new();
         for finding in findings {
             let (what, fix, _) = finding.case.words();
@@ -246,6 +244,12 @@ impl Report {
     /// Whether the check ran to its end.
     pub fn is_whole(&self) -> bool {
         !self.stopped && self.broken_off.is_none()
+    }
+
+    /// Leaves it to the user to tick anything, where nothing can be had back.
+    pub fn untick(&mut self) {
+        let parts = self.groups.iter_mut().flat_map(|group| &mut group.parts);
+        parts.flat_map(|part| &mut part.findings).for_each(|one| one.ticked = false);
     }
 
     /// Whether what it says may be acted on: a broken database may have more

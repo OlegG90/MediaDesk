@@ -350,13 +350,17 @@ fn result(run: &Run, checked: &Checked, snapshots: &Snapshots, off: &[String], s
     all.retain(|one| Some(one.taken) != run.kept);
     let since = since.filter(|since| all.iter().any(|one| one.taken == *since)).or(all.last().map(|one| one.taken));
     let mut report = checked.report.clone();
+    let has_bin = has_bin(&run.folder);
+    if !has_bin {
+        report.untick();
+    }
     let ignored = if is_another { Vec::new() } else { report.leave_out(&snapshots.ignored(&run.library)) };
     Outcome {
         report,
         ignored,
         can_ignore: run.copy_of.is_none() && !checked.library().is_empty(),
         fixes: fixes(run, checked, off),
-        has_bin: has_bin(&run.folder),
+        has_bin,
         fixed: run.fixed.clone(),
         snapshots: all.iter().map(calibre::Snapshot::kept).collect(),
         changes: since.map(|since| checked.since(&all, since, zone)).unwrap_or_default(),

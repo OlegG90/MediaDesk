@@ -1,6 +1,6 @@
 //! The check of a library: its records against its folder, and every book read.
 
-use super::files::{self, below, folder_of, key, name_of, nature, original, Disk, Nature, OnDisk, Trace};
+use super::files::{self, below, folder_of, is_within, key, name_of, nature, original, Disk, Nature, OnDisk, Trace};
 use super::records::{self, Book, Records, DATABASE};
 use super::report::{day, grouped, size, Case, Change, Finding, Kind, Report, Stamp};
 use crate::books::{self, BookTags, Gap, GapKind};
@@ -390,14 +390,15 @@ impl All {
     /// Compares what syncing left with the files it stands beside: with all of
     /// them, or with those that changed.
     pub fn look_at_traces(&mut self, job: &Job, changed: Option<&HashSet<String>>) {
+        let damaged: HashSet<_> = self.read.iter().filter(|(_, seen)| !seen.wrong.is_empty()).map(|(file, _)| key(&file.path)).collect();
         for (trace, finding) in std::mem::take(&mut self.traces) {
             let is_same = changed.is_some_and(|all| original(&finding.path).is_none_or(|path| !all.contains(&key(&path))));
-            let finding = if is_same || job.is_stopped() { finding } else { self.look_at_trace(trace, &finding.path, job) };
+            let finding = if is_same || job.is_stopped() { finding } else { self.look_at_trace(trace, &finding.path, &damaged, job) };
             self.traces.push((trace, finding));
         }
     }
 
-    fn look_at_trace(&self, trace: Trace, path: &str, job: &Job) -> Finding {
+    fn look_at_trace(&self, trace: Trace, path: &str, damaged: &HashSet<String>, job: &Job) -> Finding {
         let was = below(&self.root, path).and_then(|path| stamp(&path).ok());
         let tell = |text: String, case: Case| Finding::new(name_of(path), path, text).is(case).at(was);
         let what = trace.words();
@@ -419,7 +420,7 @@ impl All {
                 let is = |(bytes, mtime): Stamp| format!("{} of {}", size(bytes), day(mtime.saturating_add_signed(job.zone * 60)));
                 tell(format!("{what} with other contents: {}; {name} is {}", is(was), is(twin)), Case::Differs)
             }
-            (_, Some(twin)) if twin.0 == 0 || self.read.iter().any(|(file, seen)| key(&file.path) == key(&other) && !seen.wrong.is_empty()) => {
+            (_, Some(twin)) if twin.0 == 0 || damaged.contains(&key(&other)) => {
                 tell(format!("{what}; {name} isn’t whole either"), Case::Differs)
             }
             (_, Some(twin)) => copy(tell(format!("{what}; {name} is there"), Case::Leftover), twin),
@@ -546,10 +547,10 @@ impl All {
         }
         let tell = |(file, seen): &(ReadFile, Seen)| {
             let other = || others[&file.hash].iter().find(|path| **path != &file.path);
-            let same_file = hashes.get(&file.hash).map(|same| (*same, Case::SameFile));
-            let same = same_file.or_else(|| Some((*texts.get(seen.text.as_ref()?)?, Case::SameText)));
-            let text = if let Some((same, case)) = same {
-                format!("The same {} as {}", if case == Case::SameFile { "file" } else { "text" }, name_of(&same.path))
+            let same_file = hashes.get(&file.hash).copied();
+            let same = same_file.or_else(|| texts.get(seen.text.as_ref()?).copied());
+            let text = if let Some(same) = same {
+                format!("The same {} as {}", if same_file.is_some() { "file" } else { "text" }, name_of(&same.path))
             } else if !is_whole {
                 "Not compared with all the books".into()
             } else if let Some(other) = other() {
@@ -558,9 +559,10 @@ impl All {
                 "The only copy here".into()
             };
             let text = if seen.wrong.is_empty() { text } else { format!("{text}. It is damaged: {}", seen.what()) };
-            let case = same.map_or(Case::OnlyCopy, |(_, case)| case);
-            let twin = same.map(|(same, _)| (same.path.clone(), same.stamp()));
-            (Kind::Unknown, Finding { twin, ..file.finding(text).is(case) })
+            let case = if same.is_some() { Case::Copy } else { Case::OnlyCopy };
+            let twin = same.map(|same| (same.path.clone(), same.stamp()));
+            // The same text may be in a better file.
+            (Kind::Unknown, Finding { twin, ticked: same_file.is_some(), ..file.finding(text).is(case) })
         };
         unknown.iter().copied().map(tell).collect()
     }
@@ -753,11 +755,6 @@ fn above(path: &str) -> impl Iterator<Item = String> {
     ends.into_iter().map(move |end| path[..end].to_string())
 }
 
-/// Whether the path is the folder, or in it.
-fn is_within(path: &str, folder: &str) -> bool {
-    path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-}
-
 /// The letters and figures alone, in small letters.
 fn plain(text: &str) -> String {
     text.chars().filter(|one| one.is_alphanumeric()).flat_map(char::to_lowercase).collect()
@@ -809,23 +806,6 @@ mod tests {
         found(&report, kind)
     }
 
-    /// The hash and the time of everything in the library.
-    fn state(library: &Sample) -> Vec<(PathBuf, String, Option<std::time::SystemTime>)> {
-        let (mut all, mut waiting) = (Vec::new(), vec![library.root().to_path_buf()]);
-        while let Some(path) = waiting.pop() {
-            let meta = path.metadata().unwrap();
-            let hash = if meta.is_dir() {
-                waiting.extend(std::fs::read_dir(&path).unwrap().map(|item| item.unwrap().path()));
-                String::new()
-            } else {
-                hex(&Sha256::digest(std::fs::read(&path).unwrap()))
-            };
-            all.push((path, hash, meta.modified().ok()));
-        }
-        all.sort();
-        all
-    }
-
     #[test]
     fn nothing_is_found_in_a_whole_library_and_nothing_is_changed() {
         let library = Sample::whole();
@@ -833,11 +813,11 @@ mod tests {
         let db = library.open();
         db.pragma_update(None, "journal_mode", "WAL").unwrap();
         db.execute("UPDATE books SET last_modified = 'later' WHERE id = 1", []).unwrap();
-        let before = state(&library);
+        let before = library.state();
         let job = Job::default();
         let report = check(library.root(), &job).unwrap().report;
         assert_eq!(report, Report { books: 3, files: 4, damage: None, changed: false, stopped: false, broken_off: None, groups: vec![] });
-        assert_eq!(state(&library), before);
+        assert_eq!(library.state(), before);
         let progress = job.progress();
         assert_eq!((progress.records, progress.read, progress.files), (Some((3, 4)), 4, 4));
         assert_eq!(progress.bytes, progress.all_bytes);
@@ -851,11 +831,11 @@ mod tests {
         library.copy(&library.file(1, "epub"), "Nobody/Extra.epub");
         library.write("Nobody/Left (9)/cover.jpg", "a cover");
         library.write("Nobody/a.epub.part", "half");
-        let before = state(&library);
+        let before = library.state();
         let report = checked(&library).report;
         let kinds: Vec<_> = report.groups.iter().map(|group| group.kind).collect();
         assert_eq!(kinds, [Kind::Missing, Kind::Damaged, Kind::Unknown, Kind::Empty, Kind::Traces]);
-        assert_eq!(state(&library), before);
+        assert_eq!(library.state(), before);
     }
 
     #[test]

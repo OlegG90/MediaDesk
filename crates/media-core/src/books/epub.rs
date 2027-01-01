@@ -387,8 +387,8 @@ impl Package {
             return Ok(Vec::new());
         }
         let cover = self.cover().map(|item| item.outer.start);
-        let texts = texts(zip)?;
-        let is_named = |name: &str| texts.iter().any(|(_, text)| names(text, name));
+        let texts: Vec<_> = texts(zip)?.iter().map(|(_, text)| searchable(&text.text)).collect();
+        let is_named = |name: &str| texts.iter().any(|text| names(text, name));
         let gaps = missing.into_iter().map(|(item, name)| {
             let kind = match () {
                 () if cover == Some(item.outer.start) => GapKind::Cover,
@@ -410,20 +410,23 @@ impl Package {
 
 /// Whether the text has the name of the picture, wherever it stands: one that may
 /// be shown isn't called useless.
-fn names(text: &str, picture: &str) -> bool {
-    let name = picture.rsplit('/').next().unwrap_or_default().to_lowercase();
-    unquoted(text).replace("&amp;", "&").to_lowercase().contains(&name)
+fn names(searchable: &str, picture: &str) -> bool {
+    searchable.contains(&picture.rsplit('/').next().unwrap_or_default().to_lowercase())
+}
+
+fn searchable(text: &str) -> String {
+    unquoted(text).replace("&amp;", "&").to_lowercase()
 }
 
 /// The pages and the styles of the book that can be read, with their names.
-fn texts(zip: &mut Archive) -> Result<Vec<(String, String)>, Trouble> {
+fn texts(zip: &mut Archive) -> Result<Vec<(String, Text)>, Trouble> {
     let is_text = |name: &&String| !name.starts_with("META-INF/") && TEXTS.iter().any(|end| name.to_lowercase().ends_with(end));
     let names: Vec<_> = zip.names().iter().filter(is_text).cloned().collect();
     let mut all = Vec::new();
     for name in names {
         match zip.read(&name).expect("the name is from the zip") {
             Err(Trouble::Broken(_)) => {}
-            bytes => all.extend(Text::decode(&bytes?).ok().map(|text| (name, text.text))),
+            bytes => all.extend(Text::decode(&bytes?).ok().map(|text| (name, text))),
         }
     }
     Ok(all)
@@ -646,8 +649,7 @@ pub(super) fn take_gaps(from: &Path, to: &Path, cover: bool) -> Result<(), Strin
         let gaps: Vec<_> = package.gaps(&mut zip)?.into_iter().filter(|(_, gap)| gap.kind.is_taken(cover)).collect();
         let names: HashSet<_> = gaps.iter().map(|(_, gap)| gap.name.as_str()).collect();
         let mut new = BTreeMap::new();
-        for (name, _) in texts(&mut zip)? {
-            let Ok(text) = Text::decode(&zip.read(&name).expect("it was read")?) else { continue };
+        for (name, text) in texts(&mut zip)? {
             if let Some(changed) = without(&name, &text, &names).map_err(Trouble::Broken)? {
                 new.extend(instead(&name, &text, &changed));
             }
@@ -677,7 +679,7 @@ fn without(name: &str, text: &Text, pictures: &HashSet<&str>) -> Result<Option<S
     }
     let root = match text.parse(true) {
         Ok(root) => root,
-        Err(e) if pictures.iter().any(|picture| names(source, picture)) => return Err(format!("{name}, which names it, isn’t well-formed: {}", e.why)),
+        Err(e) if pictures.iter().any(|picture| names(&searchable(source), picture)) => return Err(format!("{name}, which names it, isn’t well-formed: {}", e.why)),
         Err(_) => return Ok(None),
     };
     // What is in an object is shown in place of a picture that isn't there.

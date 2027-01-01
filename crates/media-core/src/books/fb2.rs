@@ -116,7 +116,8 @@ fn rewrite(from: &Path, to: &Path, change: impl FnOnce(&str) -> Result<String, S
 pub(super) fn put_cover(from: &Path, to: &Path, picture: &[u8]) -> Result<(), String> {
     rewrite(from, to, |source| {
         let root = whole(source)?;
-        let (image, id, data) = gaps(source, &root).into_iter().find(|one| one.kind == GapKind::Cover).map(|one| (one.image, one.id, one.data)).ok_or("its cover isn’t missing")?;
+        let cover = gaps(source, &root).into_iter().find(|one| one.kind == GapKind::Cover);
+        let Missing { href, image, data, .. } = cover.ok_or("its cover isn’t missing")?;
         let picture = BASE64_STANDARD.encode(picture);
         if let Some(data) = data {
             return Ok(changed(source, vec![data.with_attribute(source, "content-type", JPEG), (data.inner.clone(), picture)]));
@@ -124,12 +125,12 @@ pub(super) fn put_cover(from: &Path, to: &Path, picture: &[u8]) -> Result<(), St
         let mut changes = Vec::new();
         // The book may name nothing where the cover is to be.
         let is_free = |id: &str| !root.all().any(|one| one.attribute("id") == Some(id));
-        let id = if id.is_empty() {
+        let id = if id_of(href).is_empty() {
             let free = std::iter::once("cover.jpg".to_string()).chain((2u32..).map(|n| format!("cover-{n}.jpg"))).find(|id| is_free(id)).expect("the numbers don't run out");
             changes.push(image.with_attribute(source, image.whole_name("href").unwrap_or("href"), &format!("#{free}")));
             free
         } else {
-            id.to_string()
+            id_of(href).to_string()
         };
         let name = format!("{}binary", root.prefix());
         let new = format!("\n<{name} id=\"{}\" content-type=\"{JPEG}\">{picture}</{name}>", quick_xml::escape::escape(id.as_str()));
@@ -299,13 +300,16 @@ pub(super) fn missing_tags(tags: &BookTags, place: &str) -> Vec<Finding> {
 /// A picture that the text names and that can't be shown.
 struct Missing<'a> {
     href: &'a str,
-    /// What it names, which may be nothing.
-    id: &'a str,
     /// Where it is named first.
     image: &'a Element,
     /// What is there under this name, when that is no picture.
     data: Option<&'a Element>,
     kind: GapKind,
+}
+
+/// The id of the picture that a link names, which may be empty.
+fn id_of(href: &str) -> &str {
+    href.trim_start_matches('#')
 }
 
 fn gaps<'a>(source: &str, root: &'a Element) -> Vec<Missing<'a>> {
@@ -314,11 +318,10 @@ fn gaps<'a>(source: &str, root: &'a Element) -> Vec<Missing<'a>> {
     let mut seen = HashSet::new();
     let tell = |image: &'a Element| {
         let href = image.attribute("href").filter(|href| seen.insert(*href))?;
-        let id = href.trim_start_matches('#');
-        let data = data.get(id).copied();
+        let data = data.get(id_of(href)).copied();
         let kind = if cover == Some(image.outer.start) { GapKind::Cover } else { GapKind::Shown };
         let is_whole = data.is_some_and(|data| is_base64(&source[data.inner.clone()]));
-        (!is_whole).then_some(Missing { href, id, image, data, kind })
+        (!is_whole).then_some(Missing { href, image, data, kind })
     };
     root.all().filter(|one| one.is("image")).filter_map(tell).collect()
 }
